@@ -17,7 +17,7 @@ from tvhub.core import (
     press_post_launch_key,
 )
 from tvhub.letterboxd import Letterboxd, LbdError
-from tvhub.models import LogRequest
+from tvhub.models import LogRequest, StreamOffer
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
 
@@ -186,6 +186,35 @@ def test_play_open_has_no_keypress(env) -> None:
     fake.calls.clear()
     hub.play(fid, "tubi", "open")
     assert fake.calls == [("POST", "/launch/41468")]
+
+
+def test_play_appletv_opens_channel_without_content_id(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["appletv"], sleep=lambda s: None)
+    hub.startup()
+    fid = film_id(hub)
+    fake.calls.clear()
+    hub.play(fid, "appletv", "open")
+    assert fake.calls == [("POST", "/launch/551012")]
+
+
+def test_play_disney_deep_link_presses_select_once_after_settle(tmp_path: Path) -> None:
+    disney = StreamOffer(
+        "disneyplus", "Disney Plus", "https://www.disneyplus.com/browse/entity-328b0ec7-6e50-4ead-aa7f-c8bb92e6f08a"
+    )
+    fake = FakeRoku()
+    sleeps: list[float] = []
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(offers=[disney]),
+              lambda: Roku("x", transport=fake.transport), ["disney"], sleep=sleeps.append)
+    hub.startup()
+    fid = film_id(hub)
+    fake.calls.clear()
+    hub.play(fid, "disney", "deep_link")
+    launch = ("POST", "/launch/291097?contentId=328b0ec7-6e50-4ead-aa7f-c8bb92e6f08a&mediaType=movie")
+    assert [c for c in fake.calls if c[0] == "POST"] == [launch, ("POST", "/keypress/Select")]
+    assert sleeps[0] == rule_for("disney").post_launch_settle_s
+    assert len(sleeps) == 1 + round(rule_for("disney").post_launch_retry_s / POST_LAUNCH_PLAYER_POLL_S)
 
 
 def test_play_rejects_unknown_film_and_unplayable_service(env) -> None:
