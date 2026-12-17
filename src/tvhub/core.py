@@ -31,6 +31,7 @@ from .resolver import (
     rule_for,
     service_sort_key,
 )
+from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError
 from .toutv import TouTv, TouTvError
 
@@ -110,6 +111,7 @@ class Hub:
         sleep: Callable[[float], None] = time.sleep,
         slug_resolver: Callable[[str], str] = resolve_slug,
         toutv: TouTv | None = None,
+        pluto: Pluto | None = None,
         service_rank: Mapping[str, int] | None = None,
         deepseek: object | None = None,
         recommend_config: RecommendConfig | None = None,
@@ -123,6 +125,7 @@ class Hub:
         self.sleep = sleep
         self.slug_resolver = slug_resolver
         self.toutv = toutv if toutv is not None else TouTv()
+        self.pluto = pluto if pluto is not None else Pluto()
         self.service_rank = dict(service_rank or {})
         rec_config = recommend_config or RecommendConfig()
         llm = deepseek if deepseek is not None else DeepSeekClient(model=rec_config.model)
@@ -208,6 +211,14 @@ class Hub:
             hits.append(replace(hit, available=names))
         return hits
 
+    def _offer_links(self, offers: list) -> dict[str, tuple[str, str]]:
+        links = links_from_offers(offers)
+        if "pluto" in links:
+            slug, media_type = links.pop("pluto")
+            if "pluto" in self.subscribed and (content_id := self.pluto.content_id(slug)) is not None:
+                links["pluto"] = (content_id, media_type)
+        return links
+
     def _toutv_film_titles(self, *, fetch_if_empty: bool = False) -> set[str]:
         with self._db() as conn:
             rows = library.list_toutv_titles(conn, "film")
@@ -262,7 +273,7 @@ class Hub:
         if "toutv" in self.subscribed and _normalize_title(film["title"]) in self._toutv_film_titles(fetch_if_empty=True):
             offered.add("toutv")
         with self._db() as conn:
-            for service_id, (content_id, media_type) in links_from_offers(offers).items():
+            for service_id, (content_id, media_type) in self._offer_links(offers).items():
                 library.upsert_auto_link(conn, film_id, service_id, content_id, media_type)
             plans = build_plans(
                 library.list_services(conn, subscribed_only=True),
