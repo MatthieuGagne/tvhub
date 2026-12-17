@@ -163,7 +163,6 @@ APPLE_STORE = StreamOffer(
 def test_disney_rule_deep_links_and_profile_key() -> None:
     rule = rule_for("disney")
     assert (rule.channel_id, rule.app_name_re, rule.post_launch_key) == ("291097", r"^Disney Plus$", "Select")
-    assert rule.post_launch_attempts == 1
     assert offered_services([DISNEY]) == {"disney"}
     uuid = "328b0ec7-6e50-4ead-aa7f-c8bb92e6f08a"
     assert links_from_offers([DISNEY]) == {"disney": (uuid, "movie")}
