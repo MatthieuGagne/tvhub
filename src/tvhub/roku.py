@@ -9,6 +9,7 @@ import httpx
 
 ECP_PORT = 8060
 ECP_TIMEOUT_S = 2.0
+ECP_LAUNCH_TIMEOUT_S = 10.0  # Checkpoint 7a: a cold-start launch of Prime took >2 s
 SSDP_ADDR = ("239.255.255.250", 1900)
 SSDP_REQUEST = (
     "M-SEARCH * HTTP/1.1\r\n"
@@ -55,9 +56,13 @@ class Roku:
             base_url=f"http://{ip}:{ECP_PORT}", timeout=ECP_TIMEOUT_S, transport=transport
         )
 
-    def _request(self, method: str, path: str) -> httpx.Response:
+    def _request(self, method: str, path: str, timeout: float | None = None) -> httpx.Response:
+        content = b"" if method == "POST" else None
         try:
-            resp = self._client.request(method, path, content=b"" if method == "POST" else None)
+            if timeout is None:
+                resp = self._client.request(method, path, content=content)
+            else:
+                resp = self._client.request(method, path, content=content, timeout=timeout)
         except httpx.TransportError as e:
             raise RokuUnreachable(f"{method} {path}: {e}") from e
         if resp.status_code == 403:
@@ -82,7 +87,7 @@ class Roku:
         path = f"/launch/{channel_id}"
         if params:
             path += "?" + urlencode(params)
-        self._request("POST", path)
+        self._request("POST", path, timeout=ECP_LAUNCH_TIMEOUT_S)
 
     def apps(self) -> list[App]:
         return [App(a.get("id", ""), (a.text or "").strip()) for a in self._xml("/query/apps").iter("app")]

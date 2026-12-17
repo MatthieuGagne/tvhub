@@ -1,3 +1,4 @@
+import httpx
 import pytest
 
 from fake_roku import FakeRoku
@@ -34,6 +35,19 @@ def test_launch_with_params(roku: Roku, fake: FakeRoku) -> None:
 def test_launch_without_params(roku: Roku, fake: FakeRoku) -> None:
     roku.launch("13")
     assert fake.calls == [("POST", "/launch/13")]
+
+
+def test_launch_uses_longer_timeout_than_other_calls() -> None:
+    timeouts: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        timeouts.append(request.extensions["timeout"]["read"])
+        return httpx.Response(200)
+
+    roku = Roku("10.0.0.5", transport=httpx.MockTransport(handler))
+    roku.launch("13")
+    roku.keypress("Select")
+    assert timeouts == [10.0, 2.0]
 
 
 def test_apps(roku: Roku) -> None:
