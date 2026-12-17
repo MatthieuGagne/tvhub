@@ -22,7 +22,35 @@
   let logging = $state<Session | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
-  let view = $state<'playlists' | 'diary' | 'lookup' | 'toutv' | 'recommended'>('lookup');
+  type View = 'playlists' | 'diary' | 'lookup' | 'toutv' | 'recommended';
+  let view = $state<View>('lookup');
+
+  type NavState = { view: View; ref: string; results: SearchHit[] | null; detail: FilmDetail | null };
+
+  function snapshot(): NavState {
+    return $state.snapshot({ view, ref, results, detail }) as NavState;
+  }
+
+  // Record the current screen as a new browser history entry so Back returns to the previous one.
+  function push() {
+    history.pushState(snapshot(), '');
+  }
+
+  function go(next: View) {
+    if (view === next) return;
+    view = next;
+    push();
+  }
+
+  function restore(event: PopStateEvent) {
+    const s = event.state as NavState | null;
+    if (!s) return;
+    view = s.view;
+    ref = s.ref;
+    results = s.results;
+    detail = s.detail;
+    error = null;
+  }
 
   function fmt(seconds: number | null): string {
     if (seconds === null) return '?';
@@ -39,7 +67,10 @@
       error = describe(e);
     }
   }
-  onMount(refresh);
+  onMount(() => {
+    history.replaceState(snapshot(), '');
+    refresh();
+  });
 
   async function openFilm(slug: string) {
     ref = slug;
@@ -49,6 +80,7 @@
     results = null;
     try {
       detail = await api.film(slug);
+      push();
     } catch (e) {
       error = describe(e);
     } finally {
@@ -71,6 +103,7 @@
         detail = null;
         results = (await api.search(q)).results;
       }
+      push();
     } catch (e) {
       error = describe(e);
     } finally {
@@ -84,6 +117,7 @@
     results = null;
     try {
       detail = await api.film(`tmdb:${hit.tmdb_id}`);
+      push();
     } catch (e) {
       error = describe(e);
     } finally {
@@ -125,6 +159,8 @@
   }
 </script>
 
+<svelte:window onpopstate={restore} />
+
 <main>
   <header>
     <h1>tvhub</h1>
@@ -156,11 +192,11 @@
   {/if}
 
   <nav class="row">
-    <button class:primary={view === 'lookup'} onclick={() => (view = 'lookup')}>Lookup</button>
-    <button class:primary={view === 'playlists'} onclick={() => (view = 'playlists')}>Playlists</button>
-    <button class:primary={view === 'recommended'} onclick={() => (view = 'recommended')}>Recommended</button>
-    <button class:primary={view === 'diary'} onclick={() => (view = 'diary')}>Diary</button>
-    <button class:primary={view === 'toutv'} onclick={() => (view = 'toutv')}>TOU.TV</button>
+    <button class:primary={view === 'lookup'} onclick={() => go('lookup')}>Lookup</button>
+    <button class:primary={view === 'playlists'} onclick={() => go('playlists')}>Playlists</button>
+    <button class:primary={view === 'recommended'} onclick={() => go('recommended')}>Recommended</button>
+    <button class:primary={view === 'diary'} onclick={() => go('diary')}>Diary</button>
+    <button class:primary={view === 'toutv'} onclick={() => go('toutv')}>TOU.TV</button>
   </nav>
 
   {#if view === 'playlists'}
