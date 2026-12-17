@@ -13,7 +13,10 @@ dependencies = [
 tvhub = "tvhub.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "httpx2>=2.18.1",
+    "pytest>=8",
+]
 
 [build-system]
 requires = ["hatchling"]
