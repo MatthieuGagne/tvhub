@@ -154,8 +154,11 @@ export const api = {
   diary: () => call<DiaryEntry[]>('GET', '/api/diary'),
   toutvTitles: (kind: TouTvKind) => call<TouTvTitle[]>('GET', `/api/toutv/titles?kind=${kind}`),
   toutvRefresh: () => call<TouTvTitle[]>('POST', '/api/toutv/refresh'),
-  toutvLaunch: (slug: string) =>
-    call<{ slug: string; kind: TouTvKind }>('POST', `/api/toutv/titles/${encodeURIComponent(slug)}/launch`),
+  toutvLaunch: (kind: TouTvKind, slug: string) =>
+    call<{ slug: string; kind: TouTvKind }>(
+      'POST',
+      `/api/toutv/titles/${kind}/${encodeURIComponent(slug)}/launch`,
+    ),
 };
 
 const MESSAGES: Record<string, string> = {

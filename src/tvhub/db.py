@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS toutv_title (
     fetched_at TEXT NOT NULL,
     PRIMARY KEY (kind, slug)
 );
+DROP TABLE IF EXISTS toutv_film;
 """
 
 

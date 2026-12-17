@@ -134,9 +134,9 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
     def toutv_refresh() -> list[dict]:
         return hub.refresh_toutv_titles()
 
-    @app.post("/api/toutv/titles/{slug}/launch")
-    def toutv_launch(slug: str) -> dict:
-        return hub.launch_toutv(slug)
+    @app.post("/api/toutv/titles/{kind}/{slug}/launch")
+    def toutv_launch(kind: Literal["film", "serie"], slug: str) -> dict:
+        return hub.launch_toutv(kind, slug)
 
     if static_dir is not None and static_dir.is_dir():
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="ui")

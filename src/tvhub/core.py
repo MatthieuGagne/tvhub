@@ -376,9 +376,9 @@ class Hub:
     def refresh_toutv_titles(self) -> list[dict]:
         return self._fetch_toutv_titles()
 
-    def launch_toutv(self, slug: str) -> dict:
+    def launch_toutv(self, kind: TouTvKind, slug: str) -> dict:
         with self._db() as conn:
-            title = library.get_toutv_title(conn, slug)
+            title = library.get_toutv_title(conn, kind, slug)
         if title is None:
             raise NotFound(f"TOU.TV title {slug!r}")
         channel_id = rule_for("toutv").channel_id

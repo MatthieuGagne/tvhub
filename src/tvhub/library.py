@@ -256,8 +256,10 @@ def list_toutv_titles(conn: sqlite3.Connection, kind: TouTvKind) -> list[sqlite3
     ).fetchall()
 
 
-def get_toutv_title(conn: sqlite3.Connection, slug: str) -> sqlite3.Row | None:
-    return conn.execute(f"SELECT {_TOUTV_COLUMNS} FROM toutv_title WHERE slug = ?", (slug,)).fetchone()
+def get_toutv_title(conn: sqlite3.Connection, kind: TouTvKind, slug: str) -> sqlite3.Row | None:
+    return conn.execute(
+        f"SELECT {_TOUTV_COLUMNS} FROM toutv_title WHERE kind = ? AND slug = ?", (kind, slug)
+    ).fetchone()
 
 
 def replace_toutv_titles(conn: sqlite3.Connection, titles: Sequence[TouTvTitle], now: str) -> None:

@@ -61,7 +61,7 @@
     message = null;
     busy = true;
     try {
-      await api.toutvLaunch(title.slug);
+      await api.toutvLaunch(title.kind, title.slug);
       message = 'Opened on TOU.TV';
     } catch (e) {
       error = describe(e);

@@ -348,7 +348,7 @@ def test_toutv_launch_sends_film_as_movie(tmp_path: Path) -> None:
     client, fake = make_toutv_client(tmp_path, StubTouTv())
     assert client.get("/api/toutv/titles").status_code == 200
     fake.calls.clear()
-    r = client.post(f"/api/toutv/titles/{TOUTV_FILMS[0].slug}/launch")
+    r = client.post(f"/api/toutv/titles/film/{TOUTV_FILMS[0].slug}/launch")
     assert r.status_code == 200
     assert fake.calls == [
         ("POST", "/launch/634176?contentId=calamity-une-enfance-de-martha-jane-cannary&mediaType=movie"),
@@ -359,7 +359,7 @@ def test_toutv_launch_sends_series_as_series(tmp_path: Path) -> None:
     client, fake = make_toutv_client(tmp_path, StubTouTv())
     assert client.get("/api/toutv/titles", params={"kind": "serie"}).status_code == 200
     fake.calls.clear()
-    r = client.post(f"/api/toutv/titles/{TOUTV_SERIES[0].slug}/launch")
+    r = client.post(f"/api/toutv/titles/serie/{TOUTV_SERIES[0].slug}/launch")
     assert r.status_code == 200
     assert fake.calls == [
         ("POST", "/launch/634176?contentId=antigang&mediaType=series"),
@@ -370,9 +370,25 @@ def test_toutv_launch_unknown_slug_is_404(tmp_path: Path) -> None:
     client, fake = make_toutv_client(tmp_path, StubTouTv())
     assert client.get("/api/toutv/titles").status_code == 200
     fake.calls.clear()
-    r = client.post("/api/toutv/titles/nope/launch")
+    r = client.post("/api/toutv/titles/film/nope/launch")
     assert (r.status_code, r.json()["error"]) == (404, "not_found")
     assert fake.calls == []
+
+
+def test_toutv_launch_same_slug_dispatches_by_kind(tmp_path: Path) -> None:
+    stub = StubTouTv([
+        TouTvTitle("film", "shared", "1", "Shared", "Drame | 90 min", "Member"),
+        TouTvTitle("serie", "shared", "2", "Shared", "Drame | 2 saisons", "Member"),
+    ])
+    client, fake = make_toutv_client(tmp_path, stub)
+    assert client.get("/api/toutv/titles", params={"kind": "serie"}).status_code == 200
+    fake.calls.clear()
+    assert client.post("/api/toutv/titles/film/shared/launch").status_code == 200
+    assert client.post("/api/toutv/titles/serie/shared/launch").status_code == 200
+    assert fake.calls == [
+        ("POST", "/launch/634176?contentId=shared&mediaType=movie"),
+        ("POST", "/launch/634176?contentId=shared&mediaType=series"),
+    ]
 
 
 def test_toutv_fetch_failure_maps_to_502_and_keeps_cache(tmp_path: Path) -> None:

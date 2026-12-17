@@ -43,6 +43,18 @@ def test_session_status_is_constrained(tmp_path: Path) -> None:
             )
 
 
+def test_obsolete_toutv_film_table_is_dropped(tmp_path: Path) -> None:
+    path = tmp_path / "t.db"
+    conn = db.connect(path)
+    with conn:
+        conn.execute("CREATE TABLE toutv_film (slug TEXT PRIMARY KEY)")
+    conn.close()
+    conn = db.connect(path)
+    tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert "toutv_film" not in tables and "toutv_title" in tables
+    conn.close()
+
+
 def test_import_run_is_single_row(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "t.db")
     with conn:
