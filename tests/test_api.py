@@ -15,6 +15,7 @@ from tvhub.importer import ExportNetworkError, slug_from_location
 from tvhub.justwatch import JustWatchError, JustWatchMatch
 from tvhub.letterboxd import Letterboxd, LbdMissing
 from tvhub.models import SearchHit, TouTvTitle
+from tvhub.resolver import rule_for
 from tvhub.roku import Roku
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -111,6 +112,55 @@ def test_close(setup) -> None:
     assert r.json()["status"] == "unfinished"
     r = client.post(f"/api/sessions/{session_id}/close", json={"status": "unfinished"})
     assert (r.status_code, r.json()["error"]) == (409, "conflict")
+
+
+def test_play_returns_before_prime_post_launch_finishes(tmp_path: Path) -> None:
+    import socket
+    import threading
+    import time
+
+    import httpx
+    import uvicorn
+
+    fake = FakeRoku()
+    settle_started = threading.Event()
+    release = threading.Event()
+    settle_s = rule_for("prime").post_launch_settle_s
+
+    def sleep(seconds: float) -> None:
+        if seconds == settle_s:
+            settle_started.set()
+            release.wait(5)
+
+    hub = Hub(
+        tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
+        lambda: Roku("x", transport=fake.transport), ["tubi", "prime"], sleep=sleep,
+    )
+    hub.startup()
+    fid = hub.film_detail(SLUG)["film"]["id"]
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(create_app(hub), host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 5
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert server.started
+        r = httpx.post(
+            f"http://127.0.0.1:{port}/api/films/{fid}/play",
+            json={"service_id": "prime", "kind": "deep_link"}, timeout=1.5,
+        )
+        assert r.status_code == 200
+        # The response arrives while the post-launch settle sleep is still blocking the background task.
+        assert settle_started.wait(2)
+        assert hub.session(r.json()["session_id"])["launch_check"] == "pending"
+    finally:
+        release.set()
+        server.should_exit = True
+        thread.join(5)
 
 
 def test_error_mapping(setup) -> None:
@@ -225,7 +275,7 @@ def test_film_lookup_by_tmdb_ref(tmp_path: Path) -> None:
     assert ["film", "charade", "--format", "json"] in calls
 
 
-def test_film_lookup_by_unknown_tmdb_maps_to_502(tmp_path: Path) -> None:
+def test_film_lookup_by_unknown_tmdb_maps_to_404(tmp_path: Path) -> None:
     def no_film(args: list[str]) -> str:
         if args[0] == "web":
             return '<meta property="og:url" content="https://letterboxd.com/tmdb/999/">'
@@ -233,7 +283,18 @@ def test_film_lookup_by_unknown_tmdb_maps_to_502(tmp_path: Path) -> None:
 
     client = make_client(tmp_path, no_film)
     r = client.get("/api/films", params={"ref": "tmdb:999"})
-    assert (r.status_code, r.json()["error"]) == (502, "letterboxd_error")
+    assert (r.status_code, r.json()["error"]) == (404, "not_found")
+
+
+def test_film_lookup_by_unknown_slug_maps_to_404(tmp_path: Path) -> None:
+    def no_film(args: list[str]) -> str:
+        if args[0] == "film":
+            return "{}"  # lbd placeholder output for a missing slug: no uid
+        return ""
+
+    client = make_client(tmp_path, no_film)
+    r = client.get("/api/films", params={"ref": "does-not-exist"})
+    assert (r.status_code, r.json()["error"]) == (404, "not_found")
 
 
 def test_serves_ui(setup) -> None:

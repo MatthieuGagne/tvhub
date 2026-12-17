@@ -210,7 +210,8 @@ def test_play_disney_deep_link_presses_select_once_after_settle(tmp_path: Path) 
     hub.startup()
     fid = film_id(hub)
     fake.calls.clear()
-    hub.play(fid, "disney", "deep_link")
+    _, plan = hub.play(fid, "disney", "deep_link")
+    hub.post_launch(plan)
     launch = ("POST", "/launch/291097?contentId=328b0ec7-6e50-4ead-aa7f-c8bb92e6f08a&mediaType=movie")
     assert [c for c in fake.calls if c[0] == "POST"] == [launch, ("POST", "/keypress/Select")]
     assert sleeps[0] == rule_for("disney").post_launch_settle_s
@@ -335,6 +336,22 @@ def test_startup_does_not_raise_when_pending_post_fails(tmp_path: Path) -> None:
     hub.startup()  # must log a warning, not raise
 
 
+def test_play_returns_before_prime_post_launch_steps(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    sleeps: list[float] = []
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tubi", "prime"], sleep=sleeps.append)
+    hub.startup()
+    fid = film_id(hub)
+    fake.calls.clear()
+    session_id, plan = hub.play(fid, "prime", "deep_link")
+    assert fake.calls == [("POST", f"/launch/13?contentId={PRIME_GTI}&mediaType=movie")]
+    assert sleeps == []
+    assert hub.session(session_id)["launch_check"] == "pending"
+    hub.post_launch(plan)
+    assert f"/keypress/{rule_for('prime').post_launch_key}" in [path for _, path in fake.calls]
+
+
 def test_play_prime_presses_post_launch_key(tmp_path: Path) -> None:
     fake = FakeRoku()
     sleeps: list[float] = []
@@ -349,7 +366,8 @@ def test_play_prime_presses_post_launch_key(tmp_path: Path) -> None:
     hub.startup()
     fid = film_id(hub)
     fake.calls.clear()
-    hub.play(fid, "prime", "deep_link")
+    _, plan = hub.play(fid, "prime", "deep_link")
+    hub.post_launch(plan)
     rule = rule_for("prime")
     assert fake.calls == [
         ("POST", f"/launch/13?contentId={PRIME_GTI}&mediaType=movie"),
@@ -366,7 +384,8 @@ def test_play_prime_skips_key_when_player_already_playing(env) -> None:
     fid = film_id(hub)
     fake.state = "play"
     fake.calls.clear()
-    hub.play(fid, "prime", "deep_link")
+    _, plan = hub.play(fid, "prime", "deep_link")
+    hub.post_launch(plan)
     rule = rule_for("prime")
     assert fake.calls == [
         ("POST", f"/launch/13?contentId={PRIME_GTI}&mediaType=movie"),
@@ -395,7 +414,8 @@ def test_play_prime_waits_for_channel_then_settles_before_key(tmp_path: Path) ->
     hub.startup()
     fid = film_id(hub)
     fake.calls.clear()
-    hub.play(fid, "prime", "deep_link")
+    _, plan = hub.play(fid, "prime", "deep_link")
+    hub.post_launch(plan)
     rule = rule_for("prime")
     assert sleeps == [0.5, 0.5, rule.post_launch_settle_s, POST_LAUNCH_PLAYER_POLL_S]
     assert fake.calls == [
@@ -423,7 +443,8 @@ def test_play_prime_stops_pressing_key_once_player_opens(tmp_path: Path) -> None
     hub.startup()
     fid = film_id(hub)
     fake.calls.clear()
-    hub.play(fid, "prime", "deep_link")
+    _, plan = hub.play(fid, "prime", "deep_link")
+    hub.post_launch(plan)
     rule = rule_for("prime")
     assert [path for _, path in fake.calls].count(f"/keypress/{rule.post_launch_key}") == 1
     assert [path for _, path in fake.calls].count("/query/media-player") == 4
@@ -446,7 +467,8 @@ def test_play_prime_presses_again_when_polls_stay_close(tmp_path: Path) -> None:
     hub.startup()
     fid = film_id(hub)
     fake.calls.clear()
-    hub.play(fid, "prime", "deep_link")
+    _, plan = hub.play(fid, "prime", "deep_link")
+    hub.post_launch(plan)
     assert [path for _, path in fake.calls].count(f"/keypress/{rule.post_launch_key}") == 2
     assert [path for _, path in fake.calls].count("/query/media-player") == polls_per_attempt + 4
     assert sleeps == [rule.post_launch_settle_s] + [POST_LAUNCH_PLAYER_POLL_S] * (polls_per_attempt + 3)
@@ -460,7 +482,8 @@ def test_play_prime_stops_pressing_key_at_max_attempts(tmp_path: Path) -> None:
     hub.startup()
     fid = film_id(hub)
     fake.calls.clear()
-    hub.play(fid, "prime", "deep_link")
+    _, plan = hub.play(fid, "prime", "deep_link")
+    hub.post_launch(plan)
     rule = rule_for("prime")
     assert rule.post_launch_attempts == 3
     polls = round(rule.post_launch_retry_s / POST_LAUNCH_PLAYER_POLL_S)
@@ -495,7 +518,8 @@ def test_transient_media_player_error_does_not_stop_retries(tmp_path: Path, capl
     fid = film_id(hub)
     fake.calls.clear()
     with caplog.at_level("WARNING", logger="tvhub.core"):
-        hub.play(fid, "prime", "deep_link")
+        _, plan = hub.play(fid, "prime", "deep_link")
+        hub.post_launch(plan)
     rule = rule_for("prime")
     assert [path for _, path in fake.calls].count(f"/keypress/{rule.post_launch_key}") == rule.post_launch_attempts
     warnings = [r for r in caplog.records if "media-player query failed" in r.getMessage()]
@@ -514,7 +538,8 @@ def test_play_prime_skips_key_when_channel_never_activates(tmp_path: Path, caplo
     fid = film_id(hub)
     fake.calls.clear()
     with caplog.at_level("WARNING", logger="tvhub.core"):
-        session_id, _ = hub.play(fid, "prime", "deep_link")
+        session_id, plan = hub.play(fid, "prime", "deep_link")
+        hub.post_launch(plan)
     assert not any(path.startswith("/keypress/") for _, path in fake.calls)
     assert [path for _, path in fake.calls].count("/query/active-app") == round(
         POST_LAUNCH_CHANNEL_TIMEOUT_S / POST_LAUNCH_POLL_INTERVAL_S

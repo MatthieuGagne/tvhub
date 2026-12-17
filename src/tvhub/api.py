@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from .core import Conflict, Hub, NotFound
 from .importer import ExportNetworkError
 from .justwatch import JustWatchError
-from .letterboxd import LbdError, LbdMissing
+from .letterboxd import LbdError, LbdMissing, LbdNotFound
 from .models import LogRequest
 from .roku import RokuControlDisabled, RokuError, RokuUnreachable
 from .toutv import TouTvError
@@ -43,6 +43,7 @@ _ERRORS: list[tuple[type[Exception], int, str]] = [
     (RokuUnreachable, 503, "tv_unreachable"),
     (RokuError, 502, "tv_unreachable"),
     (LbdMissing, 503, "letterboxd_unavailable"),
+    (LbdNotFound, 404, "not_found"),
     (LbdError, 502, "letterboxd_error"),
     (JustWatchError, 502, "justwatch_error"),
     (TouTvError, 502, "toutv_error"),
@@ -78,6 +79,7 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
     @app.post("/api/films/{film_id}/play")
     def play(film_id: int, body: PlayBody, background: BackgroundTasks) -> dict:
         session_id, plan = hub.play(film_id, body.service_id, body.kind)
+        background.add_task(hub.post_launch, plan)
         background.add_task(hub.verify_launch, session_id, plan)
         return {"session_id": session_id, "plan": plan}
 
