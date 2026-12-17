@@ -4,7 +4,8 @@ from pathlib import Path
 import pytest
 
 from fake_roku import FakeRoku
-from stub_justwatch import StubJustWatch
+from stub_justwatch import POSTER_URL, StubJustWatch
+from tvhub import db, library
 from tvhub.core import POST_LAUNCH_WAIT_S, VERIFY_DELAY_S, Conflict, Hub, NotFound
 from tvhub.letterboxd import Letterboxd, LbdError
 from tvhub.models import LogRequest
@@ -68,6 +69,50 @@ def test_film_detail_returns_tubi_plan(env) -> None:
     assert (detail["film"]["tmdb_id"], detail["film"]["justwatch_id"]) == (10331, "tm1")
 
 
+def test_film_detail_stores_justwatch_poster(env) -> None:
+    hub, *_ = env
+    detail = hub.film_detail(SLUG)
+    assert detail["film"]["poster_url"] == POSTER_URL
+    conn = db.connect(hub.db_path)
+    try:
+        row = library.get_film_by_slug(conn, SLUG)
+    finally:
+        conn.close()
+    assert row["poster_url"] == POSTER_URL
+    assert "letterboxd.com" not in row["poster_url"]
+
+
+def test_film_detail_clears_poster_when_justwatch_has_none(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(poster_url=None),
+              lambda: Roku("x", transport=fake.transport), ["tubi"], sleep=lambda s: None)
+    hub.startup()
+    detail = hub.film_detail(SLUG)
+    assert detail["film"]["poster_url"] is None
+    conn = db.connect(hub.db_path)
+    try:
+        assert library.get_film_by_slug(conn, SLUG)["poster_url"] is None
+    finally:
+        conn.close()
+
+
+def test_film_detail_clears_legacy_letterboxd_poster_for_cached_match(env) -> None:
+    hub, *_ = env
+    fid = hub.film_detail(SLUG)["film"]["id"]
+    conn = db.connect(hub.db_path)
+    try:
+        with conn:
+            library.set_film_poster(conn, fid, "https://letterboxd.com/film/night-of-the-living-dead/image-230/")
+    finally:
+        conn.close()
+    assert hub.film_detail(SLUG)["film"]["poster_url"] is None
+    conn = db.connect(hub.db_path)
+    try:
+        assert library.get_film(conn, fid)["poster_url"] is None
+    finally:
+        conn.close()
+
+
 def test_film_detail_uses_cache_and_stored_justwatch_id(env) -> None:
     hub, _, runner, _ = env
     hub.film_detail(SLUG)
@@ -84,6 +129,7 @@ def test_film_not_on_justwatch_has_no_plans(tmp_path: Path) -> None:
     hub.startup()
     detail = hub.film_detail(SLUG)
     assert (detail["plans"], detail["offers"], detail["film"]["justwatch_id"]) == ([], [], None)
+    assert detail["film"]["poster_url"] is None
     assert hub.justwatch.offer_calls == []
 
 

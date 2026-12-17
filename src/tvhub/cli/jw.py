@@ -18,12 +18,12 @@ def register(sub: argparse._SubParsersAction) -> None:
 def _offers(config: Config, args: argparse.Namespace) -> None:
     info = make_letterboxd(config).film(slug_from_ref(args.ref))
     jw = make_justwatch(config)
-    jw_id = jw.find_id(info.title, info.year, info.tmdb_id)
-    print(f"{info.title} ({info.year}) · tmdb {info.tmdb_id} · justwatch {jw_id}")
-    if jw_id is None:
+    match = jw.find_id(info.title, info.year, info.tmdb_id)
+    print(f"{info.title} ({info.year}) · tmdb {info.tmdb_id} · justwatch {match.id if match else None}")
+    if match is None:
         print("not found on JustWatch")
         return
-    offers = jw.offers(jw_id)
+    offers = jw.offers(match.id)
     if not offers:
         print(f"no playable offers in {config.country}")
     for offer in offers:

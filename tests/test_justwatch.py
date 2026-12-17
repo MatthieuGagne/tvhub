@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from tvhub.justwatch import JustWatch, JustWatchError
+from tvhub.justwatch import JustWatch, JustWatchError, JustWatchMatch, build_poster_url
 from tvhub.models import StreamOffer
 
 SEARCH = {
@@ -11,8 +11,10 @@ SEARCH = {
         {"node": {"id": "tm1538012", "content": {"title": "The Christmas Charade", "originalReleaseYear": 2024,
                                                  "externalIds": {"tmdbId": "1359867"}}}},
         {"node": {"id": "tm28600", "content": {"title": "Charade", "originalReleaseYear": 1963,
+                                               "posterUrl": "/poster/242552339/{profile}/charade.{format}",
                                                "externalIds": {"tmdbId": "4808"}}}},
         {"node": {"id": "tm999", "content": {"title": "Charade", "originalReleaseYear": 2002,
+                                             "posterUrl": None,
                                              "externalIds": {"tmdbId": None}}}},
     ]}}
 }
@@ -47,11 +49,19 @@ def make(api: FakeJustWatchApi) -> JustWatch:
     return JustWatch(country="CA", transport=httpx.MockTransport(api.handle))
 
 
+POSTER = "https://images.justwatch.com/poster/242552339/s332/charade.jpg"
+
+
 def test_find_id_by_tmdb() -> None:
     api = FakeJustWatchApi([SEARCH])
-    assert make(api).find_id("Charade", 1963, 4808) == "tm28600"
+    assert make(api).find_id("Charade", 1963, 4808) == JustWatchMatch("tm28600", POSTER)
     variables = api.requests[0]["variables"]
     assert variables["q"] == "Charade" and variables["c"] == "CA"
+
+
+def test_build_poster_url_substitutes_placeholders() -> None:
+    assert build_poster_url("/poster/242552339/{profile}/charade.{format}") == POSTER
+    assert build_poster_url(None) is None
 
 
 def test_find_id_tmdb_mismatch_returns_none() -> None:
@@ -64,12 +74,16 @@ def test_find_id_tolerates_null_external_ids() -> None:
         {"node": {"id": "tm28600", "content": {"title": "Charade", "originalReleaseYear": 1963,
                                                "externalIds": {"tmdbId": "4808"}}}},
     ]}}}
-    assert make(FakeJustWatchApi([search])).find_id("Charade", 1963, 4808) == "tm28600"
+    assert make(FakeJustWatchApi([search])).find_id("Charade", 1963, 4808) == JustWatchMatch("tm28600", None)
 
 
 def test_find_id_falls_back_to_title_and_year_without_tmdb() -> None:
-    assert make(FakeJustWatchApi([SEARCH])).find_id("charade", 2002, None) == "tm999"
+    assert make(FakeJustWatchApi([SEARCH])).find_id("charade", 2002, None) == JustWatchMatch("tm999", None)
     assert make(FakeJustWatchApi([SEARCH])).find_id("Charade", 1999, None) is None
+
+
+def test_find_id_null_poster() -> None:
+    assert make(FakeJustWatchApi([SEARCH])).find_id("Charade", 2002, None).poster_url is None
 
 
 def test_offers_keep_playable_and_dedupe() -> None:

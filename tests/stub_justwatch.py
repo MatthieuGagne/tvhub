@@ -1,6 +1,9 @@
 """Stand-in for tvhub.justwatch.JustWatch in Hub/API tests."""
 
+from tvhub.justwatch import JustWatchMatch
 from tvhub.models import StreamOffer
+
+POSTER_URL = "https://images.justwatch.com/poster/123/s332/night-of-the-living-dead.jpg"
 
 OFFERS = [
     StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/675222"),
@@ -14,15 +17,20 @@ OFFERS = [
 
 
 class StubJustWatch:
-    def __init__(self, offers: list[StreamOffer] = OFFERS, jw_id: str | None = "tm1") -> None:
+    def __init__(
+        self, offers: list[StreamOffer] = OFFERS, jw_id: str | None = "tm1", poster_url: str | None = POSTER_URL
+    ) -> None:
         self.offer_list = list(offers)
         self.jw_id = jw_id
+        self.poster_url = poster_url
         self.find_calls: list[tuple[str, int | None, int | None]] = []
         self.offer_calls: list[str] = []
 
-    def find_id(self, title: str, year: int | None, tmdb_id: int | None) -> str | None:
+    def find_id(self, title: str, year: int | None, tmdb_id: int | None) -> JustWatchMatch | None:
         self.find_calls.append((title, year, tmdb_id))
-        return self.jw_id
+        if self.jw_id is None:
+            return None
+        return JustWatchMatch(id=self.jw_id, poster_url=self.poster_url)
 
     def offers(self, jw_id: str) -> list[StreamOffer]:
         self.offer_calls.append(jw_id)

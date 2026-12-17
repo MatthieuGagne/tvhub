@@ -7,7 +7,7 @@ from fake_roku import FakeRoku
 from stub_justwatch import StubJustWatch
 from tvhub.api import create_app
 from tvhub.core import Hub
-from tvhub.justwatch import JustWatchError
+from tvhub.justwatch import JustWatchError, JustWatchMatch
 from tvhub.letterboxd import Letterboxd, LbdMissing
 from tvhub.roku import Roku
 
@@ -117,7 +117,7 @@ def test_letterboxd_missing_maps_to_503(tmp_path: Path) -> None:
 
 def test_justwatch_failure_maps_to_502(tmp_path: Path) -> None:
     class DownJustWatch(StubJustWatch):
-        def find_id(self, title: str, year: int | None, tmdb_id: int | None) -> str | None:
+        def find_id(self, title: str, year: int | None, tmdb_id: int | None) -> JustWatchMatch | None:
             raise JustWatchError("JustWatch unreachable: no route")
 
     fake = FakeRoku()

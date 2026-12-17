@@ -117,7 +117,7 @@
   {#if detail}
     <div class="card">
       <div class="film">
-        {#if detail.film.poster_url}<img src={detail.film.poster_url} alt="" />{:else}<div></div>{/if}
+        {#if detail.film.poster_url}<img src={detail.film.poster_url} alt="" />{:else}<div class="poster-placeholder" aria-hidden="true"></div>{/if}
         <div>
           <strong>{detail.film.title}</strong>
           <div class="muted">

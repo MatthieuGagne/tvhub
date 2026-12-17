@@ -1,5 +1,6 @@
 """Streaming availability from the JustWatch GraphQL API (unofficial, no key)."""
 
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -8,13 +9,28 @@ from .models import StreamOffer
 
 JW_URL = "https://apis.justwatch.com/graphql"
 JW_TIMEOUT_S = 10.0
+POSTER_BASE_URL = "https://images.justwatch.com"
+POSTER_PROFILE = "s332"
+POSTER_FORMAT = "jpg"
 PLAYABLE_MONETIZATION = frozenset({"FLATRATE", "FREE", "ADS"})
+
+
+@dataclass(frozen=True)
+class JustWatchMatch:
+    id: str
+    poster_url: str | None
+
+
+def build_poster_url(path: str | None) -> str | None:
+    if not path:
+        return None
+    return POSTER_BASE_URL + path.replace("{profile}", POSTER_PROFILE).replace("{format}", POSTER_FORMAT)
 
 _SEARCH = """
 query($c: Country!, $l: Language!, $q: String!) {
   popularTitles(country: $c, first: 10, filter: {searchQuery: $q, objectTypes: [MOVIE]}) {
     edges { node { id ... on Movie {
-      content(country: $c, language: $l) { title originalReleaseYear externalIds { tmdbId } }
+      content(country: $c, language: $l) { title originalReleaseYear posterUrl externalIds { tmdbId } }
     } } }
   }
 }"""
@@ -27,6 +43,11 @@ query($id: ID!, $c: Country!) {
     }
   } }
 }"""
+
+
+def _match(node: dict[str, Any]) -> JustWatchMatch:
+    content = node.get("content") or {}
+    return JustWatchMatch(id=node["id"], poster_url=build_poster_url(content.get("posterUrl")))
 
 
 class JustWatchError(Exception):
@@ -54,20 +75,21 @@ class JustWatch:
             raise JustWatchError("JustWatch: " + "; ".join(str(err.get("message")) for err in body["errors"]))
         return body.get("data") or {}
 
-    def find_id(self, title: str, year: int | None, tmdb_id: int | None) -> str | None:
+    def find_id(self, title: str, year: int | None, tmdb_id: int | None) -> JustWatchMatch | None:
         data = self._query(_SEARCH, {"c": self.country, "l": self.language, "q": title})
         nodes = [edge["node"] for edge in (data.get("popularTitles") or {}).get("edges", [])]
         if tmdb_id is not None:
             wanted = str(tmdb_id)
-            return next(
-                (n["id"] for n in nodes
+            node = next(
+                (n for n in nodes
                  if ((n.get("content") or {}).get("externalIds") or {}).get("tmdbId") == wanted),
                 None,
             )
+            return _match(node) if node is not None else None
         for node in nodes:
             content = node.get("content") or {}
             if (content.get("title") or "").casefold() == title.casefold() and content.get("originalReleaseYear") == year:
-                return node["id"]
+                return _match(node)
         return None
 
     def offers(self, jw_id: str) -> list[StreamOffer]:

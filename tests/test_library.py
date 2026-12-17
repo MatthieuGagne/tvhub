@@ -24,13 +24,14 @@ def conn(tmp_path: Path):
 def test_upsert_film_is_idempotent_and_updates(conn) -> None:
     with conn:
         a = library.upsert_film(conn, INFO, NOW)
-        library.set_justwatch_id(conn, a, "tm123")
+        library.set_justwatch_match(conn, a, "tm123", "https://images.justwatch.com/poster/1/s332/film.jpg")
         b = library.upsert_film(conn, FilmInfo("the-thing", "The Thing (1982)", 1982, None, 109, None, 1091), LATER)
     assert a == b
     row = library.get_film(conn, a)
     assert row["title"] == "The Thing (1982)"
     assert row["fetched_at"] == LATER
     assert (row["tmdb_id"], row["justwatch_id"]) == (1091, "tm123")  # re-fetch keeps the JustWatch match
+    assert row["poster_url"] == "https://images.justwatch.com/poster/1/s332/film.jpg"
     assert library.get_film_by_slug(conn, "the-thing")["id"] == a
     assert library.get_film_by_slug(conn, "nope") is None
 

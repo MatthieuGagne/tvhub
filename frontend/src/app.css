@@ -26,7 +26,8 @@ button { cursor: pointer; min-height: 44px; }
 button.primary { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
 button:disabled { opacity: 0.5; }
 .film { display: grid; grid-template-columns: 96px 1fr; gap: 1rem; }
-.film img { width: 96px; border-radius: 6px; }
+.film img, .film .poster-placeholder { width: 96px; border-radius: 6px; }
+.film .poster-placeholder { aspect-ratio: 2 / 3; background: var(--border); }
 .muted { color: var(--muted); }
 .error { border-color: var(--bad); color: var(--bad); }
 .dot { width: 0.75rem; height: 0.75rem; border-radius: 50%; display: inline-block; margin-right: 0.4rem; background: var(--muted); }

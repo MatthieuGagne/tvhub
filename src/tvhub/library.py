@@ -17,7 +17,7 @@ def upsert_film(conn: sqlite3.Connection, info: FilmInfo, now: str) -> int:
         """INSERT INTO film (letterboxd_slug, title, year, poster_url, runtime, director, tmdb_id, fetched_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(letterboxd_slug) DO UPDATE SET
-             title = excluded.title, year = excluded.year, poster_url = excluded.poster_url,
+             title = excluded.title, year = excluded.year,
              runtime = excluded.runtime, director = excluded.director, tmdb_id = excluded.tmdb_id,
              fetched_at = excluded.fetched_at""",
         (info.slug, info.title, info.year, info.poster_url, info.runtime, info.director, info.tmdb_id, now),
@@ -33,8 +33,17 @@ def get_film_by_slug(conn: sqlite3.Connection, slug: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM film WHERE letterboxd_slug = ?", (slug,)).fetchone()
 
 
-def set_justwatch_id(conn: sqlite3.Connection, film_id: int, justwatch_id: str) -> None:
-    conn.execute("UPDATE film SET justwatch_id = ? WHERE id = ?", (justwatch_id, film_id))
+def set_justwatch_match(
+    conn: sqlite3.Connection, film_id: int, justwatch_id: str, poster_url: str | None
+) -> None:
+    conn.execute(
+        "UPDATE film SET justwatch_id = ?, poster_url = ? WHERE id = ?",
+        (justwatch_id, poster_url, film_id),
+    )
+
+
+def set_film_poster(conn: sqlite3.Connection, film_id: int, poster_url: str | None) -> None:
+    conn.execute("UPDATE film SET poster_url = ? WHERE id = ?", (poster_url, film_id))
 
 
 def sync_services(conn: sqlite3.Connection, rules: Sequence[ServiceRule], subscribed: Sequence[str]) -> None:

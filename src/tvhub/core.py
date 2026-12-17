@@ -5,13 +5,13 @@ import sqlite3
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
 from . import db, library
-from .justwatch import JustWatch
+from .justwatch import POSTER_BASE_URL, JustWatch
 from .letterboxd import Letterboxd, LbdError, slug_from_ref
 from .models import LogRequest, Plan, PlanKind
 from .resolver import RULES, build_plans, links_from_offers, offered_services, plan_for
@@ -88,19 +88,30 @@ class Hub:
         with self._db() as conn:
             row = library.get_film_by_slug(conn, slug)
         if row is None or self._is_stale(row["fetched_at"]):
-            info = self.letterboxd.film(slug)
+            info = replace(self.letterboxd.film(slug), poster_url=None)
             with self._db() as conn:
                 film_id = library.upsert_film(conn, info, self.now())
         else:
             film_id = row["id"]
         with self._db() as conn:
             film = dict(library.get_film(conn, film_id))
+        if film["justwatch_id"] is not None and film["poster_url"] and not film["poster_url"].startswith(POSTER_BASE_URL):
+            # Never serve the 403 Letterboxd image URL for films matched before posters came from JustWatch.
+            with self._db() as conn:
+                library.set_film_poster(conn, film_id, None)
+            film["poster_url"] = None
         if film["justwatch_id"] is None:
-            jw_id = self.justwatch.find_id(film["title"], film["year"], film["tmdb_id"])
-            if jw_id is not None:
-                with self._db() as conn:
-                    library.set_justwatch_id(conn, film_id, jw_id)
-                film["justwatch_id"] = jw_id
+            match = self.justwatch.find_id(film["title"], film["year"], film["tmdb_id"])
+            with self._db() as conn:
+                if match is not None:
+                    library.set_justwatch_match(conn, film_id, match.id, match.poster_url)
+                else:
+                    library.set_film_poster(conn, film_id, None)
+            if match is not None:
+                film["justwatch_id"] = match.id
+                film["poster_url"] = match.poster_url
+            else:
+                film["poster_url"] = None
         offers = self.justwatch.offers(film["justwatch_id"]) if film["justwatch_id"] else []
         with self._db() as conn:
             for service_id, (content_id, media_type) in links_from_offers(offers).items():
