@@ -175,11 +175,14 @@
         <p class="muted">No films found</p>
       {:else}
         {#each results as hit (hit.tmdb_id)}
-          <button type="button" class="result" disabled={busy} onclick={() => openHit(hit)}>
+          <button type="button" class="result" class:available={hit.available.length > 0} disabled={busy} onclick={() => openHit(hit)}>
             {#if hit.poster_url}<img src={hit.poster_url} alt="" />{:else}<div class="poster-placeholder" aria-hidden="true"></div>{/if}
             <span>
               <strong>{hit.title}</strong>
               {#if hit.year}<span class="muted"> ({hit.year})</span>{/if}
+            </span>
+            <span class="access" class:ok={hit.available.length > 0}>
+              {hit.available.length ? hit.available.join(' · ') : 'Not on your services'}
             </span>
           </button>
         {/each}

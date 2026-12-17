@@ -63,6 +63,20 @@ def test_deep_link_plans_come_before_open_plans() -> None:
     assert [(p.service_id, p.kind) for p in plans] == [("tubi", "deep_link"), ("prime", "open")]
 
 
+def test_service_rank_beats_playability_tier_and_config_order() -> None:
+    services = [svc("prime", 0, "13"), svc("tubi", 1, "41468")]
+    links = [Link("prime", PRIME_GTI, "movie", "auto", True)]
+    # Crave is open-only but ranked 1, so it beats a higher-priority verified deep link.
+    plans = build_plans(
+        [svc("crave", 2, "1"), *services], [Link("tubi", "675222", "movie", "auto", True), *links],
+        offered={"crave", "prime", "tubi"}, ranks={"crave": 1},
+    )
+    assert [p.service_id for p in plans] == ["crave", "prime", "tubi"]
+    # Same rank falls back to tier, then config order.
+    tied = build_plans(services, links, offered={"prime", "tubi"}, ranks={"prime": 1, "tubi": 1})
+    assert [p.service_id for p in tied] == ["prime", "tubi"]
+
+
 def test_prime_link_from_gti() -> None:
     assert links_from_offers([PRIME])["prime"] == (PRIME_GTI, "movie")
     assert rule_for("prime").post_launch_key == "Select"
@@ -213,20 +227,21 @@ def test_tv5_plan_has_no_content_id() -> None:
     assert plan_for(svc("tv5", channel="712085"), [], "open").content_id is None
 
 
-def test_toutv_always_offered_when_subscribed() -> None:
+def test_toutv_open_plan_when_offered_and_subscribed() -> None:
     services = [svc("tubi", 0, "41468"), svc("toutv", 1, "634176")]
-    plans = build_plans(services, [Link("tubi", "675222", "movie", "auto", True)], offered={"tubi"})
-    assert [(p.service_id, p.kind) for p in plans] == [("tubi", "deep_link"), ("toutv", "open")]
+    plans = build_plans(services, [Link("tubi", "675222", "movie", "auto", True)], offered={"tubi", "toutv"})
+    assert [(p.service_id, p.kind, p.content_id) for p in plans] == [
+        ("tubi", "deep_link", "675222"), ("toutv", "open", None)
+    ]
 
 
 def test_toutv_not_offered_when_unsubscribed() -> None:
     services = [svc("toutv", 1, "634176", subscribed=False)]
-    assert build_plans(services, [], offered=set()) == []
+    assert build_plans(services, [], offered={"toutv"}) == []
 
 
-def test_toutv_always_offered_even_without_justwatch_offers() -> None:
-    plans = build_plans([svc("toutv", 0, "634176")], [], offered=set())
-    assert [(p.service_id, p.kind, p.content_id) for p in plans] == [("toutv", "open", None)]
+def test_toutv_not_offered_when_not_in_catalog() -> None:
+    assert build_plans([svc("toutv", 0, "634176")], [], offered=set()) == []
 
 
 SHUDDER = StreamOffer("shudder", "Shudder", "https://watch.shudder.com/interstitial/826433")

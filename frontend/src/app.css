@@ -28,7 +28,10 @@ button:disabled { opacity: 0.5; }
 .film { display: grid; grid-template-columns: 96px 1fr; gap: 1rem; }
 .film img, .film .poster-placeholder { width: 96px; border-radius: 6px; }
 .film .poster-placeholder { aspect-ratio: 2 / 3; background: var(--border); }
-.result { display: grid; grid-template-columns: 48px 1fr; gap: 0.75rem; align-items: center; text-align: left; }
+.result { display: grid; grid-template-columns: 48px 1fr auto; gap: 0.75rem; align-items: center; text-align: left; }
+.result.available { border-color: var(--ok); }
+.result .access { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+.result .access.ok { color: var(--ok); }
 .result img, .result .poster-placeholder { width: 48px; border-radius: 4px; }
 .result .poster-placeholder { aspect-ratio: 2 / 3; background: var(--border); }
 .muted { color: var(--muted); }

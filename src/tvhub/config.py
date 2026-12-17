@@ -1,5 +1,5 @@
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_SERVICES: tuple[str, ...] = ("tubi", "prime", "crave")
@@ -14,6 +14,7 @@ class Config:
     services: tuple[str, ...] = DEFAULT_SERVICES
     lbd: str = "lbd"
     country: str = "CA"
+    service_rank: dict[str, int] = field(default_factory=dict)  # lower is better; 1 = first pick
 
 
 def load_config(path: Path) -> Config:
@@ -29,4 +30,5 @@ def load_config(path: Path) -> Config:
         services=tuple(data.get("services", defaults.services)),
         lbd=data.get("lbd", defaults.lbd),
         country=data.get("country", defaults.country),
+        service_rank={str(k): int(v) for k, v in dict(data.get("service_rank", {})).items()},
     )

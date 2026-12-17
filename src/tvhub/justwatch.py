@@ -31,6 +31,9 @@ query($c: Country!, $l: Language!, $q: String!) {
   popularTitles(country: $c, first: 10, filter: {searchQuery: $q, objectTypes: [MOVIE]}) {
     edges { node { id ... on Movie {
       content(country: $c, language: $l) { title originalReleaseYear posterUrl externalIds { tmdbId } }
+      offers(country: $c, platform: WEB) {
+        monetizationType standardWebURL package { clearName technicalName }
+      }
     } } }
   }
 }"""
@@ -48,6 +51,21 @@ query($id: ID!, $c: Country!) {
 def _match(node: dict[str, Any]) -> JustWatchMatch:
     content = node.get("content") or {}
     return JustWatchMatch(id=node["id"], poster_url=build_poster_url(content.get("posterUrl")))
+
+
+def _playable_offers(raw_offers: list[dict[str, Any]] | None) -> list[StreamOffer]:
+    result: list[StreamOffer] = []
+    seen: set[tuple[str, str]] = set()
+    for offer in raw_offers or []:
+        if offer.get("monetizationType") not in PLAYABLE_MONETIZATION:
+            continue
+        package = offer.get("package") or {}
+        key = (package.get("technicalName", ""), offer.get("standardWebURL", ""))
+        if not all(key) or key in seen:
+            continue
+        seen.add(key)
+        result.append(StreamOffer(service_id=key[0], service_name=package.get("clearName", key[0]), target_url=key[1]))
+    return result
 
 
 class JustWatchError(Exception):
@@ -92,10 +110,11 @@ class JustWatch:
                 return _match(node)
         return None
 
-    def search(self, query: str) -> list[SearchHit]:
+    def search(self, query: str) -> list[tuple[SearchHit, tuple[StreamOffer, ...]]]:
+        """Return each hit with its playable JustWatch offers."""
         data = self._query(_SEARCH, {"c": self.country, "l": self.language, "q": query})
         nodes = [edge["node"] for edge in (data.get("popularTitles") or {}).get("edges", [])]
-        hits: list[SearchHit] = []
+        hits: list[tuple[SearchHit, tuple[StreamOffer, ...]]] = []
         for node in nodes:
             content = node.get("content") or {}
             raw_tmdb = ((content.get("externalIds") or {}).get("tmdbId"))
@@ -105,27 +124,20 @@ class JustWatch:
                 tmdb_id = int(raw_tmdb)
             except (TypeError, ValueError):
                 continue
-            hits.append(SearchHit(
-                title=content.get("title") or "",
-                year=content.get("originalReleaseYear"),
-                poster_url=build_poster_url(content.get("posterUrl")),
-                tmdb_id=tmdb_id,
-                justwatch_id=node["id"],
+            node_offers = tuple(_playable_offers(node.get("offers")))
+            hits.append((
+                SearchHit(
+                    title=content.get("title") or "",
+                    year=content.get("originalReleaseYear"),
+                    poster_url=build_poster_url(content.get("posterUrl")),
+                    tmdb_id=tmdb_id,
+                    justwatch_id=node["id"],
+                ),
+                node_offers,
             ))
         return hits
 
     def offers(self, jw_id: str) -> list[StreamOffer]:
         data = self._query(_OFFERS, {"id": jw_id, "c": self.country})
         node = data.get("node") or {}
-        result: list[StreamOffer] = []
-        seen: set[tuple[str, str]] = set()
-        for offer in node.get("offers") or []:
-            if offer.get("monetizationType") not in PLAYABLE_MONETIZATION:
-                continue
-            package = offer.get("package") or {}
-            key = (package.get("technicalName", ""), offer.get("standardWebURL", ""))
-            if not all(key) or key in seen:
-                continue
-            seen.add(key)
-            result.append(StreamOffer(service_id=key[0], service_name=package.get("clearName", key[0]), target_url=key[1]))
-        return result
+        return _playable_offers(node.get("offers"))

@@ -25,3 +25,11 @@ def test_values_are_read(tmp_path: Path) -> None:
     assert cfg.lbd == "C:/bin/lbd.exe"
     assert cfg.host == "0.0.0.0"
     assert cfg.country == "US"
+    assert cfg.service_rank == {}
+
+
+def test_service_rank_is_read(tmp_path: Path) -> None:
+    p = tmp_path / "config.toml"
+    p.write_text('services = ["tubi", "crave"]\n[service_rank]\ncrave = 1\ntubi = 2\n', encoding="utf-8")
+    cfg = load_config(p)
+    assert cfg.service_rank == {"crave": 1, "tubi": 2}

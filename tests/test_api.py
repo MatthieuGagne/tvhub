@@ -14,7 +14,7 @@ from tvhub.core import Hub
 from tvhub.importer import ExportNetworkError, slug_from_location
 from tvhub.justwatch import JustWatchError, JustWatchMatch
 from tvhub.letterboxd import Letterboxd, LbdMissing
-from tvhub.models import SearchHit, TouTvTitle
+from tvhub.models import SearchHit, StreamOffer, TouTvTitle
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
 
@@ -228,8 +228,59 @@ def test_search_returns_results(tmp_path: Path) -> None:
         "title": "Charade", "year": 1963,
         "poster_url": "https://images.justwatch.com/poster/1/s332/charade.jpg",
         "tmdb_id": 4808, "justwatch_id": "tm28600",
+        "available": [],
     }]}
     assert jw.search_calls == ["charade"]
+
+
+def test_search_marks_subscribed_services_and_toutv_catalog_matches(tmp_path: Path) -> None:
+    class SearchJustWatch(StubJustWatch):
+        def search(self, query: str) -> list[tuple[SearchHit, tuple[StreamOffer, ...]]]:
+            self.search_calls.append(query)
+            return [
+                (SearchHit("TOOTSIE", 1982, None, 10661, "tm10661"), (
+                    StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"),
+                    StreamOffer("netflix", "Netflix", "https://www.netflix.com/title/1"),
+                )),
+                (SearchHit("Charade", 1963, None, 4808, "tm28600"), (
+                    StreamOffer("crave", "Crave", "https://www.crave.ca/en/movie/1"),
+                )),
+            ]
+
+    fake = FakeRoku()
+    # TOU.TV ranks first in config, but Tubi deep-links, so Tubi comes first without a ranking.
+    hub = Hub(tmp_path / "t.db", Letterboxd(runner), SearchJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["toutv", "tubi"], toutv=StubTouTv())
+    hub.startup()
+    hub.refresh_toutv_titles()
+    r = TestClient(create_app(hub)).get("/api/search", params={"q": "tootsie"})
+    assert r.status_code == 200
+    assert [hit["available"] for hit in r.json()["results"]] == [["Tubi", "ICI TOU.TV"], []]
+
+    fake = FakeRoku()
+    ranked = Hub(tmp_path / "t2.db", Letterboxd(runner), SearchJustWatch(),
+                 lambda: Roku("x", transport=fake.transport), ["toutv", "tubi"], toutv=StubTouTv(),
+                 service_rank={"toutv": 1})
+    ranked.startup()
+    ranked.refresh_toutv_titles()
+    r = TestClient(create_app(ranked)).get("/api/search", params={"q": "tootsie"})
+    assert [hit["available"] for hit in r.json()["results"]] == [["ICI TOU.TV", "Tubi"], []]
+
+
+def test_film_detail_offers_toutv_only_when_film_is_in_catalog(tmp_path: Path) -> None:
+    in_catalog = TouTvTitle("film", "night-of-the-living-dead", "1", "Night of the Living Dead", "", "Member")
+
+    def detail_plan_ids(name: str, stub: StubTouTv) -> list[str]:
+        fake = FakeRoku()
+        hub = Hub(tmp_path / name, Letterboxd(runner), StubJustWatch(),
+                  lambda: Roku("x", transport=fake.transport), ["tubi", "toutv"], toutv=stub)
+        hub.startup()
+        r = TestClient(create_app(hub)).get("/api/films", params={"ref": SLUG})
+        assert r.status_code == 200
+        return [p["service_id"] for p in r.json()["plans"]]
+
+    assert "toutv" in detail_plan_ids("t1.db", StubTouTv([in_catalog]))
+    assert "toutv" not in detail_plan_ids("t2.db", StubTouTv())
 
 
 def test_search_empty_query_is_bad_request(tmp_path: Path) -> None:

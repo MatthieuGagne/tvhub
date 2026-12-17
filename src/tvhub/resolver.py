@@ -1,6 +1,7 @@
 """Per-service deep-link rules and play-plan ordering. Pure: no I/O."""
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .models import Link, Plan, PlanKind, ServiceState, StreamOffer
@@ -19,7 +20,6 @@ class ServiceRule:
     post_launch_settle_s: float = 0.0
     post_launch_attempts: int = 1
     post_launch_retry_s: float = 0.0
-    always_offered: bool = False  # no JustWatch offer: open-plan for every film when subscribed
 
 
 RULES: tuple[ServiceRule, ...] = (
@@ -107,9 +107,8 @@ RULES: tuple[ServiceRule, ...] = (
         channel_id="634176",
         app_name_re=r"^ICI TOU\.TV$",
         offer_service_re=r"(?!)",  # not in JustWatch CA
-        url_re=r"(?!)",  # 2026-12-17: not in JustWatch CA; always offered via always_offered
+        url_re=r"(?!)",  # 2026-12-17: not in JustWatch CA; core adds "toutv" to offered when the film is in the TOU.TV catalog
         post_launch_key=None,
-        always_offered=True,
     ),
     ServiceRule(
         id="shudder",
@@ -137,8 +136,12 @@ def rule_for(service_id: str) -> ServiceRule:
     return _BY_ID[service_id]
 
 
+def _rule_for_package(package_id: str) -> ServiceRule | None:
+    return next((r for r in RULES if re.search(r.offer_service_re, package_id)), None)
+
+
 def _rule_for_offer(offer: StreamOffer) -> ServiceRule | None:
-    return next((r for r in RULES if re.search(r.offer_service_re, offer.service_id)), None)
+    return _rule_for_package(offer.service_id)
 
 
 def offered_services(offers: list[StreamOffer]) -> set[str]:
@@ -181,18 +184,33 @@ def _plan(service: ServiceState, link: Link | None) -> Plan:
     )
 
 
-def build_plans(services: list[ServiceState], links: list[Link], offered: set[str]) -> list[Plan]:
+OPEN_TIER = 3  # after manual links (0), verified auto links (1) and unverified auto links (2)
+
+
+def service_sort_key(
+    service_id: str, priority: int, tier: int, ranks: Mapping[str, int]
+) -> tuple[float, int, int, str]:
+    """Ranked services first (lower rank wins), then playability tier, then config order."""
+    rank = ranks.get(service_id)
+    return (float(rank) if rank is not None else float("inf"), tier, priority, service_id)
+
+
+def build_plans(
+    services: list[ServiceState], links: list[Link], offered: set[str], ranks: Mapping[str, int] | None = None
+) -> list[Plan]:
+    ranks = ranks or {}
     playable = sorted((s for s in services if s.subscribed and s.channel_id is not None), key=lambda s: s.priority)
-    deep: list[tuple[int, int, Plan]] = []
-    open_plans: list[Plan] = []
+    entries: list[tuple[tuple[float, int, int, str], Plan]] = []
     for service in playable:
         link = best_link(links, service.id)
         if link is not None:
-            deep.append((_tier(link), service.priority, _plan(service, link)))
-        elif service.id in offered or rule_for(service.id).always_offered:
-            open_plans.append(_plan(service, None))
-    deep.sort(key=lambda t: (t[0], t[1]))
-    return [p for _, _, p in deep] + open_plans
+            key = service_sort_key(service.id, service.priority, _tier(link), ranks)
+            entries.append((key, _plan(service, link)))
+        elif service.id in offered:
+            key = service_sort_key(service.id, service.priority, OPEN_TIER, ranks)
+            entries.append((key, _plan(service, None)))
+    entries.sort(key=lambda e: e[0])
+    return [p for _, p in entries]
 
 
 def plan_for(service: ServiceState, links: list[Link], kind: PlanKind) -> Plan:

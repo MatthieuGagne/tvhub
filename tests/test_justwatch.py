@@ -68,12 +68,37 @@ def test_search_parses_charade_fixture() -> None:
     results = make(api).search("charade")
     assert api.requests[0]["variables"] == {"c": "CA", "l": "en", "q": "charade"}
     assert results == [
-        SearchHit("Charade", 1963, "https://images.justwatch.com/poster/302748328/s332/charade.jpg", 4808, "tm28600"),
-        SearchHit("The Christmas Charade", 2024,
-                  "https://images.justwatch.com/poster/321536699/s332/the-christmas-charade.jpg", 1359867, "tm1538012"),
-        SearchHit("Somebody Killed Her Husband", 1978,
-                  "https://images.justwatch.com/poster/154276936/s332/somebody-killed-her-husband.jpg", 120520, "tm15853"),
+        (SearchHit("Charade", 1963, "https://images.justwatch.com/poster/302748328/s332/charade.jpg", 4808, "tm28600"), ()),
+        (SearchHit("The Christmas Charade", 2024,
+                   "https://images.justwatch.com/poster/321536699/s332/the-christmas-charade.jpg", 1359867, "tm1538012"), ()),
+        (SearchHit("Somebody Killed Her Husband", 1978,
+                   "https://images.justwatch.com/poster/154276936/s332/somebody-killed-her-husband.jpg", 120520, "tm15853"), ()),
     ]
+
+
+def test_search_reads_inline_playable_offers() -> None:
+    search = {"data": {"popularTitles": {"edges": [
+        {"node": {"id": "tm1", "content": {"title": "Tootsie", "originalReleaseYear": 1982,
+                                           "posterUrl": None, "externalIds": {"tmdbId": "10661"}},
+                  "offers": [
+                      {"monetizationType": "FLATRATE", "standardWebURL": "https://tubitv.com/movies/1",
+                       "package": {"clearName": "Tubi TV", "technicalName": "tubitv"}},
+                      {"monetizationType": "FLATRATE", "standardWebURL": "https://tubitv.com/movies/1",
+                       "package": {"clearName": "Tubi TV", "technicalName": "tubitv"}},
+                      {"monetizationType": "BUY", "standardWebURL": "https://www.crave.ca/en/movie/1",
+                       "package": {"clearName": "Crave", "technicalName": "crave"}},
+                      {"monetizationType": "ADS", "standardWebURL": "https://app.primevideo.com/detail?gti=x",
+                       "package": {"clearName": "Amazon Prime Video", "technicalName": "amazonprimevideo"}},
+                  ]}},
+    ]}}}
+    results = make(FakeJustWatchApi([search])).search("tootsie")
+    assert results == [(
+        SearchHit("Tootsie", 1982, None, 10661, "tm1"),
+        (
+            StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"),
+            StreamOffer("amazonprimevideo", "Amazon Prime Video", "https://app.primevideo.com/detail?gti=x"),
+        ),
+    )]
 
 
 def test_search_drops_results_without_tmdb_id() -> None:
@@ -88,7 +113,7 @@ def test_search_drops_results_without_tmdb_id() -> None:
                                            "posterUrl": None, "externalIds": {"tmdbId": 4808}}}},
     ]}}}
     results = make(FakeJustWatchApi([search])).search("x")
-    assert results == [SearchHit("Valid", None, None, 4808, "tm2")]
+    assert results == [(SearchHit("Valid", None, None, 4808, "tm2"), ())]
 
 
 def test_build_poster_url_substitutes_placeholders() -> None:

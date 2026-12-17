@@ -5,7 +5,8 @@ import math
 import re
 import sqlite3
 import time
-from collections.abc import Callable, Iterator, Sequence
+import unicodedata
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
@@ -17,11 +18,25 @@ from .importer import parse_export, resolve_slug
 from .justwatch import POSTER_BASE_URL, JustWatch
 from .letterboxd import Letterboxd, LbdError, slug_from_ref
 from .models import LogRequest, Plan, PlanKind, SearchHit, TouTvKind
-from .resolver import RULES, build_plans, links_from_offers, offered_services, plan_for, rule_for
+from .resolver import (
+    RULES,
+    build_plans,
+    links_from_offers,
+    offered_services,
+    plan_for,
+    rule_for,
+    service_sort_key,
+)
 from .roku import Roku, RokuControlDisabled, RokuError
-from .toutv import TouTv
+from .toutv import TouTv, TouTvError
 
 log = logging.getLogger(__name__)
+
+def _normalize_title(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", text)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return " ".join(stripped.casefold().split())
+
 
 VERIFY_DELAY_S = 8.0
 POST_LAUNCH_POLL_INTERVAL_S = 0.5
@@ -99,6 +114,7 @@ class Hub:
         sleep: Callable[[float], None] = time.sleep,
         slug_resolver: Callable[[str], str] = resolve_slug,
         toutv: TouTv | None = None,
+        service_rank: Mapping[str, int] | None = None,
     ) -> None:
         self.db_path = db_path
         self.letterboxd = letterboxd
@@ -109,6 +125,7 @@ class Hub:
         self.sleep = sleep
         self.slug_resolver = slug_resolver
         self.toutv = toutv if toutv is not None else TouTv()
+        self.service_rank = dict(service_rank or {})
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -159,7 +176,33 @@ class Hub:
         query = query.strip()
         if not query:
             raise ValueError("search query is empty")
-        return self.justwatch.search(query)
+        toutv_films = self._toutv_film_titles() if "toutv" in self.subscribed else set()
+        hits: list[SearchHit] = []
+        for hit, offers in self.justwatch.search(query):
+            offered = offered_services(offers)
+            deep = set(links_from_offers(offers))
+            if "toutv" in self.subscribed and _normalize_title(hit.title) in toutv_films:
+                offered.add("toutv")
+            priority = {s: i for i, s in enumerate(self.subscribed)}
+            ordered = sorted(
+                (s for s in self.subscribed if s in offered),
+                key=lambda s: service_sort_key(s, priority[s], 2 if s in deep else 3, self.service_rank),
+            )
+            names = tuple(rule_for(s).name for s in ordered)
+            hits.append(replace(hit, available=names))
+        return hits
+
+    def _toutv_film_titles(self, *, fetch_if_empty: bool = False) -> set[str]:
+        with self._db() as conn:
+            rows = library.list_toutv_titles(conn, "film")
+        if not rows and fetch_if_empty:
+            try:
+                self._fetch_toutv_titles()
+            except TouTvError as e:
+                log.warning("could not fetch TOU.TV catalog: %s", e)
+            with self._db() as conn:
+                rows = library.list_toutv_titles(conn, "film")
+        return {_normalize_title(row["title"]) for row in rows}
 
     def film_detail(self, ref: str) -> dict:
         cleaned = ref.strip()
@@ -199,13 +242,17 @@ class Hub:
             else:
                 film["poster_url"] = None
         offers = self.justwatch.offers(film["justwatch_id"]) if film["justwatch_id"] else []
+        offered = offered_services(offers)
+        if "toutv" in self.subscribed and _normalize_title(film["title"]) in self._toutv_film_titles(fetch_if_empty=True):
+            offered.add("toutv")
         with self._db() as conn:
             for service_id, (content_id, media_type) in links_from_offers(offers).items():
                 library.upsert_auto_link(conn, film_id, service_id, content_id, media_type)
             plans = build_plans(
                 library.list_services(conn, subscribed_only=True),
                 library.list_links(conn, film_id),
-                offered_services(offers),
+                offered,
+                self.service_rank,
             )
         return {"film": film, "plans": [asdict(p) for p in plans], "offers": [asdict(o) for o in offers]}
 
