@@ -190,6 +190,11 @@
             <span>
               <strong>{hit.title}</strong>
               {#if hit.year}<span class="muted"> ({hit.year})</span>{/if}
+              {#if hit.seen}
+                <span class="seen" title="Already seen">
+                  ✓ Seen{#if hit.rating !== null} · ★ {hit.rating}{/if}{#if hit.liked} <span class="liked" title="Liked">♥</span>{/if}
+                </span>
+              {/if}
             </span>
             <span class="access" class:ok={hit.available.length > 0}>
               {hit.available.length ? hit.available.join(' · ') : 'Not on your services'}

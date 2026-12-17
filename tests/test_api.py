@@ -229,8 +229,43 @@ def test_search_returns_results(tmp_path: Path) -> None:
         "poster_url": "https://images.justwatch.com/poster/1/s332/charade.jpg",
         "tmdb_id": 4808, "justwatch_id": "tm28600",
         "available": [],
+        "seen": False, "rating": None, "liked": False,
     }]}
     assert jw.search_calls == ["charade"]
+
+
+def test_search_marks_seen_films_with_rating_and_like(tmp_path: Path) -> None:
+    from tvhub import db, library
+
+    hits = [
+        SearchHit("Charade", 1963, None, 4808, "tm28600"),  # diary film without tmdb_id: title/year match
+        SearchHit("Tootsie", 1982, None, 10661, "tm10661"),  # matched by tmdb_id despite different title
+        SearchHit("Heat", 1995, None, 949, "tm949"),  # seen_film only: seen, no rating
+        SearchHit("Charade", 2002, None, 1, "tm1"),  # same title, other year: unseen
+    ]
+    client = make_client(tmp_path, runner, StubJustWatch(search_results=hits))
+    conn = db.connect(tmp_path / "t.db")
+    charade = library.ensure_film(conn, "charade", "CHARADE", 1963)
+    tootsie = library.ensure_film(conn, "tootsie", "Tootsie (renamed)", 1982)
+    conn.execute("UPDATE film SET tmdb_id = 10661 WHERE id = ?", (tootsie,))
+    for film_id, date, rating, liked in [
+        (charade, "2020-01-01", 3.0, 1),
+        (charade, "2024-01-01", 4.5, 0),  # latest rating wins; like from any entry
+        (tootsie, "2021-01-01", None, 0),
+    ]:
+        conn.execute(
+            "INSERT INTO diary_entry (film_id, watched_date, rating, liked, origin, post_state)"
+            " VALUES (?, ?, ?, ?, 'letterboxd', 'posted')",
+            (film_id, date, rating, liked),
+        )
+    library.add_seen_film(conn, "heat", "Heat", 1995, "recommendation", "2026-01-01T00:00:00")
+    conn.commit()
+    conn.close()
+
+    results = client.get("/api/search", params={"q": "x"}).json()["results"]
+    assert [(h["seen"], h["rating"], h["liked"]) for h in results] == [
+        (True, 4.5, True), (True, None, False), (True, None, False), (False, None, False),
+    ]
 
 
 def test_search_marks_subscribed_services_and_toutv_catalog_matches(tmp_path: Path) -> None:

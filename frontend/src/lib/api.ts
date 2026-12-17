@@ -31,6 +31,9 @@ export type SearchHit = {
   tmdb_id: number;
   justwatch_id: string;
   available: string[];
+  seen: boolean;
+  rating: number | null;
+  liked: boolean;
 };
 export type SearchResult = { results: SearchHit[] };
 

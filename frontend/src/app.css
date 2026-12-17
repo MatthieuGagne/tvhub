@@ -34,6 +34,8 @@ button:disabled { opacity: 0.5; }
 .result .access.ok { color: var(--ok); }
 .result img, .result .poster-placeholder { width: 48px; border-radius: 4px; }
 .result .poster-placeholder { aspect-ratio: 2 / 3; background: var(--border); }
+.result .seen { display: block; font-size: 0.8rem; color: var(--muted); }
+.result .seen .liked { color: #e25563; }
 .muted { color: var(--muted); }
 .error { border-color: var(--bad); color: var(--bad); }
 .dot { width: 0.75rem; height: 0.75rem; border-radius: 50%; display: inline-block; margin-right: 0.4rem; background: var(--muted); }

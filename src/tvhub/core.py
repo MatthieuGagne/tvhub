@@ -180,8 +180,21 @@ class Hub:
         if not query:
             raise ValueError("search query is empty")
         toutv_films = self._toutv_film_titles() if "toutv" in self.subscribed else set()
+        by_tmdb: dict[int, tuple[float | None, bool]] = {}
+        by_title: dict[tuple[str, int | None], tuple[float | None, bool]] = {}
+        with self._db() as conn:
+            for row in library.watched_films(conn):
+                status = (row["rating"], bool(row["liked"]))
+                if row["tmdb_id"] is not None:
+                    by_tmdb[row["tmdb_id"]] = status
+                by_title[(_normalize_title(row["title"]), row["year"])] = status
+            for row in library.list_seen_films(conn):
+                by_title.setdefault((_normalize_title(row["title"]), row["year"]), (None, False))
         hits: list[SearchHit] = []
         for hit, offers in self.justwatch.search(query):
+            status = by_tmdb.get(hit.tmdb_id) or by_title.get((_normalize_title(hit.title), hit.year))
+            if status is not None:
+                hit = replace(hit, seen=True, rating=status[0], liked=status[1])
             offered = offered_services(offers)
             deep = set(links_from_offers(offers))
             if "toutv" in self.subscribed and _normalize_title(hit.title) in toutv_films:
