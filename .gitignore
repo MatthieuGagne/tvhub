@@ -1,2 +1,10 @@
 .worktrees/
 .superpowers/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+config.toml
+frontend/node_modules/
+frontend/dist/

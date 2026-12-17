@@ -1,0 +1,10 @@
+# Copy to config.toml (git-ignored) and edit.
+# TV IP: on the TV, Settings > Network > About. Or run: uv run tvhub probe discover
+tv_ip = "192.168.1.100"
+host = "0.0.0.0"
+port = 8765
+db_path = "data/tvhub.db"
+# Services you subscribe to, highest priority first. Known: tubi
+services = ["tubi"]
+# lbd executable name or full path
+lbd = "lbd"
