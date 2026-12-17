@@ -20,7 +20,7 @@ from .errors import Conflict, NotFound
 from .importer import parse_export, resolve_slug
 from .justwatch import POSTER_BASE_URL, JustWatch
 from .letterboxd import Letterboxd, LbdError, slug_from_ref
-from .models import LogRequest, Plan, PlanKind, SearchHit, TouTvKind
+from .models import Link, LogRequest, Plan, PlanKind, SearchHit, TouTvKind
 from .recommend import RecommendationEngine
 from .resolver import (
     RULES,
@@ -191,16 +191,20 @@ class Hub:
                 by_title[(_normalize_title(row["title"]), row["year"])] = status
             for row in library.list_seen_films(conn):
                 by_title.setdefault((_normalize_title(row["title"]), row["year"]), (None, False))
+        results = self.justwatch.search(query)
+        with self._db() as conn:
+            stored = library.links_by_tmdb(conn, {h.tmdb_id for h, _ in results if h.tmdb_id is not None})
         hits: list[SearchHit] = []
-        for hit, offers in self.justwatch.search(query):
+        for hit, offers in results:
             status = by_tmdb.get(hit.tmdb_id) or by_title.get((_normalize_title(hit.title), hit.year))
             if status is not None:
                 hit = replace(hit, seen=True, rating=status[0], liked=status[1])
             offered = offered_services(offers)
             if "toutv" in self.subscribed and _normalize_title(hit.title) in toutv_films:
                 offered.add("toutv")
-            ordered = [s for s, _ in rank_services(self.subscribed, [], offered)]
-            names = tuple(rule_for(s).name for s in ordered)
+            current = [Link(s, cid, mt, "auto", False) for s, (cid, mt) in links_from_offers(offers).items()]
+            links = current + stored.get(hit.tmdb_id, [])
+            names = tuple(rule_for(s).name for s, _ in rank_services(self.subscribed, links, offered))
             hits.append(replace(hit, available=names))
         return hits
 

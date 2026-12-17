@@ -17,7 +17,7 @@ from tvhub.core import (
     press_post_launch_key,
 )
 from tvhub.letterboxd import Letterboxd, LbdError
-from tvhub.models import LogRequest, StreamOffer
+from tvhub.models import LogRequest, SearchHit, StreamOffer
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
 
@@ -601,3 +601,30 @@ def test_tv_status(env) -> None:
     assert hub.tv_status() == "connected"
     fake.down = True
     assert hub.tv_status() == "unreachable"
+
+
+def test_search_badge_matches_film_detail_order(tmp_path: Path) -> None:
+    hit = SearchHit("Night of the Living Dead", 1968, None, 10331, "tm1")
+    jw = StubJustWatch(search_results=[hit])
+    jw.search = lambda q: [(hit, tuple(jw.offer_list))]  # search returns the same offers as detail
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), jw,
+              lambda: Roku("x", transport=fake.transport), ["crave", "prime", "tubi"])
+    hub.startup()
+    detail = hub.film_detail(SLUG)
+    [badge] = [h.available for h in hub.search("night")]
+    assert badge == tuple(p["service_name"] for p in detail["plans"])
+
+
+def test_search_badge_lists_service_with_manual_link_but_no_offer(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    conn = db.connect(hub.db_path)
+    conn.execute(
+        "INSERT INTO content_link (film_id, service_id, content_id, media_type, source) "
+        "VALUES (?, 'prime', 'x', 'movie', 'manual')", (fid,))
+    conn.commit()
+    conn.close()
+    hit = SearchHit("Night of the Living Dead", 1968, None, 10331, "tm1")
+    hub.justwatch.search = lambda q: [(hit, ())]
+    assert [h.available for h in hub.search("night")] == [(rule_for("prime").name,)]
