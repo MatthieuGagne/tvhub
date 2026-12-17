@@ -16,7 +16,7 @@ from . import db, library
 from .importer import parse_export, resolve_slug
 from .justwatch import POSTER_BASE_URL, JustWatch
 from .letterboxd import Letterboxd, LbdError, slug_from_ref
-from .models import LogRequest, Plan, PlanKind
+from .models import LogRequest, Plan, PlanKind, SearchHit
 from .resolver import RULES, build_plans, links_from_offers, offered_services, plan_for, rule_for
 from .roku import Roku, RokuControlDisabled, RokuError
 
@@ -152,8 +152,22 @@ class Hub:
     def _is_stale(self, fetched_at: str) -> bool:
         return datetime.fromisoformat(self.now()) - datetime.fromisoformat(fetched_at) > FILM_CACHE_TTL
 
+    def search(self, query: str) -> list[SearchHit]:
+        query = query.strip()
+        if not query:
+            raise ValueError("search query is empty")
+        return self.justwatch.search(query)
+
     def film_detail(self, ref: str) -> dict:
-        slug = slug_from_ref(ref)
+        cleaned = ref.strip()
+        if cleaned.startswith("tmdb:"):
+            try:
+                tmdb_id = int(cleaned[5:])
+            except ValueError:
+                raise ValueError(f"not a TMDB id ref: {ref!r}") from None
+            slug = self.letterboxd.slug_for_tmdb(tmdb_id)
+        else:
+            slug = slug_from_ref(ref)
         with self._db() as conn:
             row = library.get_film_by_slug(conn, slug)
         if row is None or self._is_stale(row["fetched_at"]):

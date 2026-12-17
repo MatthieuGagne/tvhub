@@ -24,6 +24,14 @@ export type Film = {
 
 export type Offer = { service_id: string; service_name: string; target_url: string };
 export type FilmDetail = { film: Film; plans: Plan[]; offers: Offer[] };
+export type SearchHit = {
+  title: string;
+  year: number | null;
+  poster_url: string | null;
+  tmdb_id: number;
+  justwatch_id: string;
+};
+export type SearchResult = { results: SearchHit[] };
 
 export type Session = {
   id: number;
@@ -119,6 +127,7 @@ async function upload<T>(path: string, file: File): Promise<T> {
 export const api = {
   health: () => call<{ tv: TvState }>('GET', '/api/health'),
   film: (ref: string) => call<FilmDetail>('GET', `/api/films?ref=${encodeURIComponent(ref)}`),
+  search: (q: string) => call<SearchResult>('GET', `/api/search?q=${encodeURIComponent(q)}`),
   play: (filmId: number, plan: Plan) =>
     call<{ session_id: number; plan: Plan }>('POST', `/api/films/${filmId}/play`, {
       service_id: plan.service_id,
@@ -142,8 +151,8 @@ const MESSAGES: Record<string, string> = {
     'The TV refused control. Enable Settings > System > Advanced system settings > Control by mobile apps.',
   letterboxd_unavailable: 'lbd is not installed or not on PATH on the server.',
   letterboxd_error: 'Letterboxd request failed.',
-  justwatch_error: 'Could not get streaming availability from JustWatch.',
-  bad_request: 'Bad request.',
+  justwatch_error: 'Could not reach JustWatch.',
+  bad_request: 'Enter a film title or a Letterboxd link.',
   conflict: 'That action is not allowed in the current state.',
 };
 

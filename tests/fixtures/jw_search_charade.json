@@ -1,0 +1,47 @@
+{
+  "data": {
+    "popularTitles": {
+      "edges": [
+        {
+          "node": {
+            "id": "tm28600",
+            "content": {
+              "title": "Charade",
+              "originalReleaseYear": 1963,
+              "posterUrl": "/poster/302748328/{profile}/charade.{format}",
+              "externalIds": {
+                "tmdbId": "4808"
+              }
+            }
+          }
+        },
+        {
+          "node": {
+            "id": "tm1538012",
+            "content": {
+              "title": "The Christmas Charade",
+              "originalReleaseYear": 2024,
+              "posterUrl": "/poster/321536699/{profile}/the-christmas-charade.{format}",
+              "externalIds": {
+                "tmdbId": "1359867"
+              }
+            }
+          }
+        },
+        {
+          "node": {
+            "id": "tm15853",
+            "content": {
+              "title": "Somebody Killed Her Husband",
+              "originalReleaseYear": 1978,
+              "posterUrl": "/poster/154276936/{profile}/somebody-killed-her-husband.{format}",
+              "externalIds": {
+                "tmdbId": "120520"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

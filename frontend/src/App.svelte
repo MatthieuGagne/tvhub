@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, describe, type FilmDetail, type Plan, type Session, type TvState } from './lib/api';
+  import { api, describe, type FilmDetail, type Plan, type SearchHit, type Session, type TvState } from './lib/api';
   import Diary from './lib/Diary.svelte';
   import LogForm from './lib/LogForm.svelte';
   import Playlists from './lib/Playlists.svelte';
@@ -15,6 +15,7 @@
   let prompt = $state<Session | null>(null);
   let ref = $state('');
   let detail = $state<FilmDetail | null>(null);
+  let results = $state<SearchHit[] | null>(null);
   let current = $state<Session | null>(null);
   let logging = $state<Session | null>(null);
   let error = $state<string | null>(null);
@@ -41,15 +42,11 @@
   async function openFilm(slug: string) {
     ref = slug;
     view = 'lookup';
-    await lookup();
-  }
-
-  async function lookup(event?: SubmitEvent) {
-    event?.preventDefault();
     error = null;
     busy = true;
+    results = null;
     try {
-      detail = await api.film(ref);
+      detail = await api.film(slug);
     } catch (e) {
       error = describe(e);
     } finally {
@@ -57,12 +54,46 @@
     }
   }
 
-  async function play(plan: Plan) {
-    if (!detail) return;
+  async function lookup(event?: SubmitEvent) {
+    event?.preventDefault();
+    const q = ref.trim();
+    if (!q) return;
+    const lower = q.toLowerCase();
     error = null;
     busy = true;
     try {
-      const { session_id } = await api.play(detail.film.id, plan);
+      if (lower.includes('letterboxd.com')) {
+        results = null;
+        detail = await api.film(q);
+      } else {
+        detail = null;
+        results = (await api.search(q)).results;
+      }
+    } catch (e) {
+      error = describe(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function openHit(hit: SearchHit) {
+    error = null;
+    busy = true;
+    results = null;
+    try {
+      detail = await api.film(`tmdb:${hit.tmdb_id}`);
+    } catch (e) {
+      error = describe(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function play(filmId: number, plan: Plan) {
+    error = null;
+    busy = true;
+    try {
+      const { session_id } = await api.play(filmId, plan);
       current = await api.session(session_id);
       while (current.launch_check === 'pending') {
         await new Promise((r) => setTimeout(r, 2000));
@@ -129,12 +160,31 @@
   {:else}
   <form class="card" onsubmit={lookup}>
     <div class="row">
-      <input class="grow" placeholder="Letterboxd film URL or slug" bind:value={ref} required />
+      <input class="grow" placeholder="Search films or paste a Letterboxd link" bind:value={ref} required />
       <button class="primary" type="submit" disabled={busy}>Find</button>
     </div>
   </form>
 
+  {#if results !== null}
+    <div class="card">
+      {#if results.length === 0}
+        <p class="muted">No films found</p>
+      {:else}
+        {#each results as hit (hit.tmdb_id)}
+          <button type="button" class="result" disabled={busy} onclick={() => openHit(hit)}>
+            {#if hit.poster_url}<img src={hit.poster_url} alt="" />{:else}<div class="poster-placeholder" aria-hidden="true"></div>{/if}
+            <span>
+              <strong>{hit.title}</strong>
+              {#if hit.year}<span class="muted"> ({hit.year})</span>{/if}
+            </span>
+          </button>
+        {/each}
+      {/if}
+    </div>
+  {/if}
+
   {#if detail}
+    {@const filmId = detail.film.id}
     <div class="card">
       <div class="film">
         {#if detail.film.poster_url}<img src={detail.film.poster_url} alt="" />{:else}<div class="poster-placeholder" aria-hidden="true"></div>{/if}
@@ -152,7 +202,7 @@
         {/if}
       {:else}
         {#each detail.plans as plan, i}
-          <button class:primary={i === 0} disabled={busy} onclick={() => play(plan)}>
+          <button type="button" class:primary={i === 0} disabled={busy} onclick={() => play(filmId, plan)}>
             {plan.kind === 'deep_link' ? 'Play' : 'Open'} on {plan.service_name}{plan.verified ? ' ✓' : ''}
           </button>
         {/each}
