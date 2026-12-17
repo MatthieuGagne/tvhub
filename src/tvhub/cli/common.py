@@ -34,5 +34,5 @@ def make_toutv() -> TouTv:
 def make_hub(config: Config) -> Hub:
     return Hub(
         config.db_path, make_letterboxd(config), make_justwatch(config), lambda: make_roku(config), config.services,
-        toutv=make_toutv(),
+        toutv=make_toutv(), service_rank=config.service_rank,
     )

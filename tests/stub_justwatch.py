@@ -42,6 +42,6 @@ class StubJustWatch:
         self.offer_calls.append(jw_id)
         return list(self.offer_list)
 
-    def search(self, query: str) -> list[SearchHit]:
+    def search(self, query: str) -> list[tuple[SearchHit, tuple[StreamOffer, ...]]]:
         self.search_calls.append(query)
-        return list(self.search_results)
+        return [(hit, ()) for hit in self.search_results]

@@ -30,6 +30,7 @@ export type SearchHit = {
   poster_url: string | null;
   tmdb_id: number;
   justwatch_id: string;
+  available: string[];
 };
 export type SearchResult = { results: SearchHit[] };
 

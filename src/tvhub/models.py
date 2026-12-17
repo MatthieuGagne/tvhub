@@ -21,6 +21,7 @@ class SearchHit:
     poster_url: str | None
     tmdb_id: int
     justwatch_id: str
+    available: tuple[str, ...] = ()  # display names of subscribed services carrying the title
 
 
 TouTvKind = Literal["film", "serie"]
