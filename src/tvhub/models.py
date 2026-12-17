@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import date
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -30,3 +31,38 @@ class LogRequest:
     liked: bool = False
     rewatch: bool = False
     tags: tuple[str, ...] = ()
+
+
+PlanKind = Literal["deep_link", "open"]
+LinkSource = Literal["manual", "auto"]
+
+
+@dataclass(frozen=True)
+class ServiceState:
+    id: str  # tvhub service id, e.g. "tubi"
+    name: str
+    channel_id: str | None
+    subscribed: bool
+    priority: int
+
+
+@dataclass(frozen=True)
+class Link:
+    service_id: str
+    content_id: str
+    media_type: str
+    source: LinkSource
+    verified: bool
+
+
+@dataclass(frozen=True)
+class Plan:
+    service_id: str
+    service_name: str
+    kind: PlanKind
+    channel_id: str
+    content_id: str | None
+    media_type: str | None
+    post_launch_key: str | None
+    link_source: LinkSource | None
+    verified: bool
