@@ -202,7 +202,11 @@ class Hub:
             offered = offered_services(offers)
             if "toutv" in self.subscribed and _normalize_title(hit.title) in toutv_films:
                 offered.add("toutv")
-            current = [Link(s, cid, mt, "auto", False) for s, (cid, mt) in links_from_offers(offers).items()]
+            # Pluto needs an HTTP lookup that film detail does per film; without it the offer is open-only.
+            current = [
+                Link(s, cid, mt, "auto", False)
+                for s, (cid, mt) in links_from_offers(offers).items() if s != "pluto"
+            ]
             links = current + stored.get(hit.tmdb_id, [])
             names = tuple(rule_for(s).name for s, _ in rank_services(self.subscribed, links, offered))
             hits.append(replace(hit, available=names))

@@ -613,6 +613,7 @@ def test_search_badge_matches_film_detail_order(tmp_path: Path) -> None:
     hub.startup()
     detail = hub.film_detail(SLUG)
     [badge] = [h.available for h in hub.search("night")]
+    assert badge == ("Prime Video", "Tubi", "Crave")
     assert badge == tuple(p["service_name"] for p in detail["plans"])
 
 
@@ -628,3 +629,19 @@ def test_search_badge_lists_service_with_manual_link_but_no_offer(env) -> None:
     hit = SearchHit("Night of the Living Dead", 1968, None, 10331, "tm1")
     hub.justwatch.search = lambda q: [(hit, ())]
     assert [h.available for h in hub.search("night")] == [(rule_for("prime").name,)]
+
+
+def test_search_badge_treats_unresolved_pluto_offer_as_open_only(tmp_path: Path) -> None:
+    hit = SearchHit("Night of the Living Dead", 1968, None, 10331, "tm1")
+    offers = (
+        PLUTO_OFFER,
+        StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"),
+    )
+    jw = StubJustWatch()
+    jw.search = lambda q: [(hit, offers)]
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), jw,
+              lambda: Roku("x", transport=fake.transport), ["pluto", "tubi"], pluto=StubPluto({}))
+    hub.startup()
+    [badge] = [h.available for h in hub.search("night")]
+    assert badge == ("Tubi", "Pluto TV")
