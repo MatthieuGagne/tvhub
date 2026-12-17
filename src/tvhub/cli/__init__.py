@@ -7,10 +7,10 @@ import sys
 from pathlib import Path
 
 from ..config import load_config
-from . import jw, lb, play, probe
+from . import jw, lb, play, probe, serve
 from .common import EXPECTED_ERRORS
 
-COMMANDS = (probe, lb, jw, play)
+COMMANDS = (probe, lb, jw, play, serve)
 
 
 def main(argv: list[str] | None = None) -> None:

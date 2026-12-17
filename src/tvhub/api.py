@@ -1,0 +1,101 @@
+"""FastAPI routes. Thin: every route delegates to Hub."""
+
+from datetime import date
+from pathlib import Path
+from typing import Literal
+
+from fastapi import BackgroundTasks, FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .core import Conflict, Hub, NotFound
+from .justwatch import JustWatchError
+from .letterboxd import LbdError, LbdMissing
+from .models import LogRequest
+from .roku import RokuControlDisabled, RokuError, RokuUnreachable
+
+
+class PlayBody(BaseModel):
+    service_id: str
+    kind: Literal["deep_link", "open"]
+
+
+class LogBody(BaseModel):
+    watched_date: date
+    rating: float | None = Field(default=None, ge=0.5, le=5.0, multiple_of=0.5)
+    review: str | None = None
+    liked: bool = False
+    rewatch: bool = False
+    tags: list[str] = []
+
+
+class CloseBody(BaseModel):
+    status: Literal["unfinished", "not_watched"]
+
+
+# FastAPI picks the handler of the most specific class in the exception's MRO.
+_ERRORS: list[tuple[type[Exception], int, str]] = [
+    (RokuControlDisabled, 503, "tv_control_disabled"),
+    (RokuUnreachable, 503, "tv_unreachable"),
+    (RokuError, 502, "tv_unreachable"),
+    (LbdMissing, 503, "letterboxd_unavailable"),
+    (LbdError, 502, "letterboxd_error"),
+    (JustWatchError, 502, "justwatch_error"),
+    (NotFound, 404, "not_found"),
+    (Conflict, 409, "conflict"),
+    (ValueError, 400, "bad_request"),
+]
+
+
+def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
+    app = FastAPI(title="tvhub")
+
+    for exc_type, status, code in _ERRORS:
+
+        def handler(_: Request, exc: Exception, status: int = status, code: str = code) -> JSONResponse:
+            return JSONResponse({"error": code, "detail": str(exc)}, status_code=status)
+
+        app.add_exception_handler(exc_type, handler)
+
+    @app.get("/api/health")
+    def health() -> dict:
+        return {"tv": hub.tv_status()}
+
+    @app.get("/api/films")
+    def film(ref: str) -> dict:
+        return hub.film_detail(ref)
+
+    @app.post("/api/films/{film_id}/play")
+    def play(film_id: int, body: PlayBody, background: BackgroundTasks) -> dict:
+        session_id, plan = hub.play(film_id, body.service_id, body.kind)
+        background.add_task(hub.verify_launch, session_id, plan)
+        return {"session_id": session_id, "plan": plan}
+
+    @app.get("/api/sessions/{session_id}")
+    def session(session_id: int) -> dict:
+        return hub.session(session_id)
+
+    @app.get("/api/prompt")
+    def prompt() -> dict | None:
+        return hub.prompt()
+
+    @app.post("/api/sessions/{session_id}/log")
+    def log_session(session_id: int, body: LogBody) -> dict:
+        req = LogRequest(
+            watched_date=body.watched_date,
+            rating=body.rating,
+            review=(body.review or "").strip() or None,
+            liked=body.liked,
+            rewatch=body.rewatch,
+            tags=tuple(t.strip() for t in body.tags if t.strip()),
+        )
+        return hub.log(session_id, req)
+
+    @app.post("/api/sessions/{session_id}/close")
+    def close(session_id: int, body: CloseBody) -> dict:
+        return hub.close(session_id, body.status)
+
+    if static_dir is not None and static_dir.is_dir():
+        app.mount("/", StaticFiles(directory=static_dir, html=True), name="ui")
+    return app
