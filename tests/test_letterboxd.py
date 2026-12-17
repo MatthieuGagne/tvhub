@@ -23,6 +23,8 @@ class FakeRunner:
 def test_slug_from_ref() -> None:
     assert slug_from_ref("https://letterboxd.com/film/night-of-the-living-dead/") == "night-of-the-living-dead"
     assert slug_from_ref("letterboxd.com/film/drive-2011") == "drive-2011"
+    assert slug_from_ref("Letterboxd.com/film/Charade/") == "charade"
+    assert slug_from_ref("HTTPS://LETTERBOXD.COM/film/charade/") == "charade"
     assert slug_from_ref("  the-thing  ") == "the-thing"
     with pytest.raises(ValueError):
         slug_from_ref("The Thing")

@@ -11,7 +11,7 @@ from .models import FilmInfo, LogRequest
 
 Runner = Callable[[list[str]], str]
 LBD_TIMEOUT_S = 60
-_URL_SLUG_RE = re.compile(r"letterboxd\.com/film/([a-z0-9-]+)")
+_URL_SLUG_RE = re.compile(r"letterboxd\.com/film/([a-z0-9-]+)", re.IGNORECASE)
 _BARE_SLUG_RE = re.compile(r"^[a-z0-9-]+$")
 _TMDB_RE = re.compile(r'data-tmdb-id="(\d+)"')
 _TMDB_SLUG_RE = re.compile(r'<meta property="og:url" content="https://letterboxd\.com/film/([a-z0-9-]+)/"')
@@ -35,7 +35,7 @@ class LbdNotFound(LbdError):
 def slug_from_ref(ref: str) -> str:
     ref = ref.strip()
     if m := _URL_SLUG_RE.search(ref):
-        return m.group(1)
+        return m.group(1).lower()
     if _BARE_SLUG_RE.match(ref):
         return ref
     raise ValueError(f"not a Letterboxd film URL or slug: {ref!r}")

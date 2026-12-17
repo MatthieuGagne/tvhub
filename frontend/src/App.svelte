@@ -44,7 +44,7 @@
     error = null;
     busy = true;
     try {
-      if (lower.includes('letterboxd.com') || lower.includes('boxd.it')) {
+      if (lower.includes('letterboxd.com')) {
         results = null;
         detail = await api.film(q);
       } else {
