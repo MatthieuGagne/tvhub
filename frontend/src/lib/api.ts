@@ -58,6 +58,38 @@ export type LogBody = {
 };
 export type LogResult = { diary_entry_id: number; post_state: 'posted' | 'pending'; error: string | null };
 
+export type ImportStatus = { imported: boolean; imported_at: string | null };
+export type PlaylistSummary = {
+  id: number;
+  name: string;
+  description: string | null;
+  film_count: number;
+  poster_url: string | null;
+};
+export type PlaylistDetail = { playlist: PlaylistSummary; entries: (Film & { position: number })[] };
+export type ImportResult = {
+  playlists: PlaylistSummary[];
+  playlist_count: number;
+  film_count: number;
+  diary_count: number;
+};
+export type DiaryEntry = {
+  id: number;
+  watched_date: string;
+  rating: number | null;
+  liked: number;
+  rewatch: number;
+  review_text: string | null;
+  tags: string | null;
+  letterboxd_url: string | null;
+  origin: string;
+  post_state: string;
+  title: string;
+  year: number | null;
+  letterboxd_slug: string;
+  poster_url: string | null;
+};
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -68,18 +100,28 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+async function parse<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const detail = typeof data?.detail === 'string' ? data.detail : JSON.stringify(data?.detail ?? res.statusText);
     throw new ApiError(res.status, data?.error ?? `http_${res.status}`, detail);
   }
   return data as T;
+}
+
+async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return parse<T>(res);
+}
+
+async function upload<T>(path: string, file: File): Promise<T> {
+  const form = new FormData();
+  form.append('file', file);
+  return parse<T>(await fetch(path, { method: 'POST', body: form }));
 }
 
 export const api = {
@@ -96,6 +138,11 @@ export const api = {
   log: (id: number, body: LogBody) => call<LogResult>('POST', `/api/sessions/${id}/log`, body),
   close: (id: number, status: 'unfinished' | 'not_watched') =>
     call<Session>('POST', `/api/sessions/${id}/close`, { status }),
+  importStatus: () => call<ImportStatus>('GET', '/api/import/status'),
+  importExport: (file: File) => upload<ImportResult>('/api/import', file),
+  playlists: () => call<PlaylistSummary[]>('GET', '/api/playlists'),
+  playlist: (id: number) => call<PlaylistDetail>('GET', `/api/playlists/${id}`),
+  diary: () => call<DiaryEntry[]>('GET', '/api/diary'),
 };
 
 const MESSAGES: Record<string, string> = {
@@ -106,6 +153,7 @@ const MESSAGES: Record<string, string> = {
   letterboxd_error: 'Letterboxd request failed.',
   justwatch_error: 'Could not reach JustWatch.',
   bad_request: 'Enter a film title or a Letterboxd link.',
+  conflict: 'That action is not allowed in the current state.',
 };
 
 export function describe(e: unknown): string {
