@@ -70,12 +70,11 @@
     }
   }
 
-  async function play(plan: Plan) {
-    if (!detail) return;
+  async function play(filmId: number, plan: Plan) {
     error = null;
     busy = true;
     try {
-      const { session_id } = await api.play(detail.film.id, plan);
+      const { session_id } = await api.play(filmId, plan);
       current = await api.session(session_id);
       while (current.launch_check === 'pending') {
         await new Promise((r) => setTimeout(r, 2000));
@@ -155,6 +154,7 @@
   {/if}
 
   {#if detail}
+    {@const filmId = detail.film.id}
     <div class="card">
       <div class="film">
         {#if detail.film.poster_url}<img src={detail.film.poster_url} alt="" />{:else}<div class="poster-placeholder" aria-hidden="true"></div>{/if}
@@ -172,7 +172,7 @@
         {/if}
       {:else}
         {#each detail.plans as plan, i}
-          <button class:primary={i === 0} disabled={busy} onclick={() => play(plan)}>
+          <button type="button" class:primary={i === 0} disabled={busy} onclick={() => play(filmId, plan)}>
             {plan.kind === 'deep_link' ? 'Play' : 'Open'} on {plan.service_name}{plan.verified ? ' ✓' : ''}
           </button>
         {/each}
