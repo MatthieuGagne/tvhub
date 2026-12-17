@@ -8,7 +8,7 @@
   // The button set is data so it can later be filtered and reordered (#27).
   const GROUPS: Button[][] = [
     [
-      { key: 'Power', label: '⏻', title: 'Power' },
+      { key: 'Power', label: '', title: 'Power' },
       { key: 'Back', label: '←', title: 'Back' },
       { key: 'Home', label: '⌂', title: 'Home' },
       { key: 'Info', label: '✱', title: 'Options' },
@@ -71,6 +71,16 @@
     press(key);
   }
 
+  // The field always holds one invisible character: phone keyboards send no delete
+  // event for an empty field, so Backspace would never reach the TV.
+  const SENTINEL = '\u200B';
+
+  function keepSentinel(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    if (input.value !== SENTINEL) input.value = SENTINEL;
+    input.setSelectionRange(1, 1);
+  }
+
   // beforeinput works with phone keyboards, which often report keydown as "Unidentified".
   function onbeforeinput(e: InputEvent) {
     e.preventDefault();
@@ -113,17 +123,29 @@
   {#each GROUPS as group, i (i)}
     <div class="keys">
       {#each group as b (b.key)}
-        <button title={b.title} aria-label={b.title} onclick={() => press(b.key)}>{b.label}</button>
+        <button title={b.title} aria-label={b.title} onclick={() => press(b.key)}>
+          {#if b.key === 'Power'}
+            <svg class="power" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3v9" />
+              <path d="M6.3 6.3a8 8 0 1 0 11.4 0" />
+            </svg>
+          {:else}{b.label}{/if}
+        </button>
       {/each}
     </div>
   {/each}
+  <span class="muted">Type on the TV</span>
   <input
-    placeholder="Type on the TV"
+    aria-label="Type on the TV"
     autocomplete="off"
     autocapitalize="off"
     spellcheck="false"
+    value={SENTINEL}
     {onbeforeinput}
     onkeydown={onfieldkeydown}
+    oninput={keepSentinel}
+    onfocus={keepSentinel}
+    onclick={keepSentinel}
   />
 </div>
 
@@ -156,6 +178,7 @@
   .keys { display: flex; gap: 0.5rem; }
   .keys button { min-width: 64px; font-size: 1.2rem; }
   .remote input { width: 100%; box-sizing: border-box; }
+  .power { width: 1.2rem; height: 1.2rem; fill: none; stroke: var(--bad); stroke-width: 2.4; stroke-linecap: round; vertical-align: middle; }
   .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 0.5rem; }
   .app { padding: 0.25rem; }
   .app.subscribed { border-color: var(--ok); }
