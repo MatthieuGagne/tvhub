@@ -22,6 +22,9 @@ class SearchHit:
     tmdb_id: int
     justwatch_id: str
     available: tuple[str, ...] = ()  # display names of subscribed services carrying the title
+    seen: bool = False
+    rating: float | None = None  # most recent diary rating
+    liked: bool = False
 
 
 TouTvKind = Literal["film", "serie"]

@@ -109,6 +109,19 @@ def list_diary(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def watched_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """One row per diary film: tmdb_id, title, year, latest non-null rating, liked if any entry is."""
+    return conn.execute(
+        """SELECT f.tmdb_id, f.title, f.year,
+                  (SELECT d2.rating FROM diary_entry d2
+                    WHERE d2.film_id = f.id AND d2.rating IS NOT NULL
+                    ORDER BY d2.watched_date DESC, d2.id DESC LIMIT 1) AS rating,
+                  MAX(d.liked) AS liked
+           FROM diary_entry d JOIN film f ON f.id = d.film_id
+           GROUP BY f.id"""
+    ).fetchall()
+
+
 def set_justwatch_match(
     conn: sqlite3.Connection, film_id: int, justwatch_id: str, poster_url: str | None
 ) -> None:
