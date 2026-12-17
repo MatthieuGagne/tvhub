@@ -2,6 +2,7 @@
 
 from ..config import Config
 from ..core import Conflict, Hub, NotFound
+from ..deepseek import DeepSeekClient, DeepSeekError
 from ..justwatch import JustWatch, JustWatchError
 from ..letterboxd import Letterboxd, LbdError, subprocess_runner
 from ..roku import Roku, RokuError, RokuUnreachable
@@ -9,7 +10,7 @@ from ..toutv import TouTv, TouTvError
 
 # Failures the CLI reports as one line instead of a traceback.
 EXPECTED_ERRORS: tuple[type[Exception], ...] = (
-    RokuError, LbdError, JustWatchError, TouTvError, ValueError, NotFound, Conflict
+    RokuError, LbdError, DeepSeekError, JustWatchError, TouTvError, ValueError, NotFound, Conflict
 )
 
 
@@ -35,4 +36,6 @@ def make_hub(config: Config) -> Hub:
     return Hub(
         config.db_path, make_letterboxd(config), make_justwatch(config), lambda: make_roku(config), config.services,
         toutv=make_toutv(), service_rank=config.service_rank,
+        deepseek=DeepSeekClient(model=config.recommend.model),
+        recommend_config=config.recommend,
     )

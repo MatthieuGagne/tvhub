@@ -1,11 +1,21 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { api, describe, type LogResult, type Session } from './api';
+  import { describe, type LogBody, type LogResult } from './api';
 
-  let { session, ondone }: { session: Session; ondone: () => void } = $props();
+  let {
+    title,
+    defaultDate,
+    submit,
+    ondone,
+  }: {
+    title: string;
+    defaultDate: string;
+    submit: (body: LogBody) => Promise<LogResult>;
+    ondone: () => void;
+  } = $props();
 
   const RATINGS = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
-  let watchedDate = $state(untrack(() => new Date(session.started_at).toLocaleDateString('en-CA')));
+  let watchedDate = $state(untrack(() => defaultDate));
   let rating = $state<number | null>(null);
   let review = $state('');
   let liked = $state(false);
@@ -15,12 +25,12 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
 
-  async function submit(event: SubmitEvent) {
+  async function onSubmit(event: SubmitEvent) {
     event.preventDefault();
     busy = true;
     error = null;
     try {
-      result = await api.log(session.id, {
+      result = await submit({
         watched_date: watchedDate,
         rating,
         review: review.trim() || null,
@@ -37,8 +47,8 @@
   }
 </script>
 
-<form class="card" onsubmit={submit}>
-  <strong>Log “{session.title}”</strong>
+<form class="card" onsubmit={onSubmit}>
+  <strong>Log “{title}”</strong>
   <div class="row">
     <label>Watched <input type="date" bind:value={watchedDate} required /></label>
     <label>

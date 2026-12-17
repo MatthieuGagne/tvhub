@@ -6,5 +6,6 @@ __pycache__/
 .pytest_cache/
 data/
 config.toml
+.env
 frontend/node_modules/
 frontend/dist/

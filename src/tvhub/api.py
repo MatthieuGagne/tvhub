@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .core import Conflict, Hub, NotFound
+from .deepseek import DeepSeekError, DeepSeekMissing
 from .importer import ExportNetworkError
 from .justwatch import JustWatchError
 from .letterboxd import LbdError, LbdMissing, LbdNotFound
@@ -37,12 +38,24 @@ class CloseBody(BaseModel):
     status: Literal["unfinished", "not_watched"]
 
 
+class FeedbackBody(BaseModel):
+    status: Literal["seen", "not_seen", "dismissed"]
+    watched_date: date | None = None
+    rating: float | None = Field(default=None, ge=0.5, le=5.0, multiple_of=0.5)
+    review: str | None = None
+    liked: bool = False
+    rewatch: bool = False
+    tags: list[str] = []
+
+
 # FastAPI picks the handler of the most specific class in the exception's MRO.
 _ERRORS: list[tuple[type[Exception], int, str]] = [
     (RokuControlDisabled, 503, "tv_control_disabled"),
     (RokuUnreachable, 503, "tv_unreachable"),
     (RokuError, 502, "tv_unreachable"),
     (LbdMissing, 503, "letterboxd_unavailable"),
+    (DeepSeekMissing, 503, "deepseek_unavailable"),
+    (DeepSeekError, 502, "deepseek_error"),
     (LbdNotFound, 404, "not_found"),
     (LbdError, 502, "letterboxd_error"),
     (JustWatchError, 502, "justwatch_error"),
@@ -127,6 +140,30 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
     @app.get("/api/diary")
     def diary() -> list[dict]:
         return hub.diary()
+
+    @app.get("/api/recommendations")
+    def recommendations() -> dict:
+        return hub.recommendations()
+
+    @app.post("/api/recommendations/refresh")
+    def refresh_recommendations(background: BackgroundTasks) -> dict:
+        batch_id = hub.start_recommendation_refresh()
+        background.add_task(hub.run_recommendation_refresh, batch_id)
+        return {"status": "running", "batch_id": batch_id}
+
+    @app.post("/api/recommendations/{item_id}/feedback")
+    def recommendation_feedback(item_id: int, body: FeedbackBody) -> dict:
+        req = None
+        if body.status == "seen":
+            req = LogRequest(
+                watched_date=body.watched_date or date.today(),
+                rating=body.rating,
+                review=(body.review or "").strip() or None,
+                liked=body.liked,
+                rewatch=body.rewatch,
+                tags=tuple(t.strip() for t in body.tags if t.strip()),
+            )
+        return hub.recommendation_feedback(item_id, body.status, req)
 
     @app.get("/api/toutv/titles")
     def toutv_titles(kind: Literal["film", "serie"] = "film") -> list[dict]:

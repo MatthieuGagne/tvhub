@@ -90,6 +90,46 @@ CREATE TABLE IF NOT EXISTS toutv_title (
     PRIMARY KEY (kind, slug)
 );
 DROP TABLE IF EXISTS toutv_film;
+CREATE TABLE IF NOT EXISTS recommendation_batch (
+    id INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('running', 'ok', 'failed')),
+    model TEXT,
+    error TEXT
+);
+CREATE TABLE IF NOT EXISTS recommendation_item (
+    id INTEGER PRIMARY KEY,
+    batch_id INTEGER NOT NULL REFERENCES recommendation_batch(id),
+    position INTEGER NOT NULL,
+    film_id INTEGER REFERENCES film(id),
+    letterboxd_slug TEXT NOT NULL,
+    title TEXT NOT NULL,
+    year INTEGER,
+    poster_url TEXT,
+    available TEXT,
+    source TEXT NOT NULL CHECK (source IN ('llm', 'letterboxd', 'both')),
+    score REAL NOT NULL,
+    lbd_score REAL,
+    llm_confidence REAL,
+    reason TEXT NOT NULL DEFAULT '',
+    feedback TEXT CHECK (feedback IN ('seen', 'not_seen', 'dismissed')),
+    feedback_at TEXT
+);
+CREATE TABLE IF NOT EXISTS recommendation_exclusion (
+    slug TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    year INTEGER,
+    kind TEXT NOT NULL CHECK (kind IN ('seen', 'not_seen', 'dismissed', 'shown')),
+    created_at TEXT NOT NULL,
+    expires_at TEXT
+);
+CREATE TABLE IF NOT EXISTS seen_film (
+    slug TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    year INTEGER,
+    source TEXT NOT NULL,
+    added_at TEXT NOT NULL
+);
 """
 
 

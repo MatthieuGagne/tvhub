@@ -4,6 +4,7 @@
   import Diary from './lib/Diary.svelte';
   import LogForm from './lib/LogForm.svelte';
   import Playlists from './lib/Playlists.svelte';
+  import Recommended from './lib/Recommended.svelte';
   import TouTv from './lib/TouTv.svelte';
 
   const TV_LABEL: Record<TvState, string> = {
@@ -21,7 +22,7 @@
   let logging = $state<Session | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
-  let view = $state<'playlists' | 'diary' | 'lookup' | 'toutv'>('lookup');
+  let view = $state<'playlists' | 'diary' | 'lookup' | 'toutv' | 'recommended'>('lookup');
 
   function fmt(seconds: number | null): string {
     if (seconds === null) return '?';
@@ -133,7 +134,13 @@
   {#if error}<div class="card error">{error}</div>{/if}
 
   {#if logging}
-    <LogForm session={logging} ondone={logged} />
+    {@const activeLog = logging}
+    <LogForm
+      title={activeLog.title}
+      defaultDate={new Date(activeLog.started_at).toLocaleDateString('en-CA')}
+      submit={(body) => api.log(activeLog.id, body)}
+      ondone={logged}
+    />
   {:else if prompt && prompt.id !== current?.id}
     <div class="card">
       <span>
@@ -151,12 +158,15 @@
   <nav class="row">
     <button class:primary={view === 'lookup'} onclick={() => (view = 'lookup')}>Lookup</button>
     <button class:primary={view === 'playlists'} onclick={() => (view = 'playlists')}>Playlists</button>
+    <button class:primary={view === 'recommended'} onclick={() => (view = 'recommended')}>Recommended</button>
     <button class:primary={view === 'diary'} onclick={() => (view = 'diary')}>Diary</button>
     <button class:primary={view === 'toutv'} onclick={() => (view = 'toutv')}>TOU.TV</button>
   </nav>
 
   {#if view === 'playlists'}
     <Playlists onplay={openFilm} />
+  {:else if view === 'recommended'}
+    <Recommended onopen={openFilm} />
   {:else if view === 'diary'}
     <Diary />
   {:else if view === 'toutv'}

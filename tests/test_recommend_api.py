@@ -1,0 +1,179 @@
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from fake_roku import FakeRoku
+from stub_justwatch import StubJustWatch
+from tvhub.api import create_app
+from tvhub.config import RecommendConfig
+from tvhub.core import Hub
+from tvhub.deepseek import DeepSeekClient
+from tvhub.letterboxd import Letterboxd
+from tvhub.models import SearchHit, StreamOffer
+from tvhub.roku import Roku
+
+
+def runner_factory(logged: list[list[str]]):
+    def runner(args: list[str]) -> str:
+        logged.append(args)
+        if args[0] == "recs":
+            return json.dumps([
+                {
+                    "name": "Alpha", "year": 2000,
+                    "url": "https://letterboxd.com/film/alpha/",
+                    "score": 19.0, "rank": 1, "reasons": [],
+                },
+                {
+                    "name": "Beta", "year": 2001,
+                    "url": "https://letterboxd.com/film/beta/",
+                    "score": 18.0, "rank": 2, "reasons": [],
+                },
+            ])
+        if args[0] == "query":
+            return "[]"
+        if args[0] == "film":
+            slug = args[1]
+            data = {
+                "alpha": ("Alpha", 2000, 101),
+                "beta": ("Beta", 2001, 102),
+            }[slug]
+            return json.dumps({
+                "uid": f"film:{data[2]}", "slug": slug, "name": data[0], "year": data[1],
+                "poster_urls": {"image230": "https://a.ltrbxd.com/x.jpg"},
+                "raw_json": {"runTime": 100}, "directors": ["Dir"],
+            })
+        if args[0] == "web":
+            path = args[2]
+            if path.startswith("/tmdb/"):
+                slug = {"101": "alpha", "102": "beta"}.get(path.strip("/").split("/")[-1], "none")
+                return f'<meta property="og:url" content="https://letterboxd.com/film/{slug}/">'
+            tmdb = {"alpha": 101, "beta": 102}.get(path.strip("/").split("/")[-1], 0)
+            return f'<body data-tmdb-id="{tmdb}">'
+        if args[0] == "log":
+            return json.dumps({"name": "logged"})
+        return ""
+
+    return runner
+
+
+class SearchJustWatch(StubJustWatch):
+    def __init__(self) -> None:
+        super().__init__()
+        self._hits = {
+            "Alpha": SearchHit("Alpha", 2000, "https://images.justwatch.com/a.jpg", 101, "tm-1"),
+            "Beta": SearchHit("Beta", 2001, "https://images.justwatch.com/b.jpg", 102, "tm-2"),
+        }
+        self._offers = (StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"),)
+
+    def search(self, query: str):
+        self.search_calls.append(query)
+        hit = self._hits.get(query)
+        return [(hit, self._offers)] if hit else []
+
+
+class FakeLLM:
+    def __init__(self, responses: list[dict]) -> None:
+        self.responses = list(responses)
+        self.calls: list[tuple[str, str]] = []
+
+    def require_key(self) -> None:
+        return None
+
+    def complete_json(self, system: str, user: str) -> dict:
+        self.calls.append((system, user))
+        return self.responses.pop(0)
+
+
+RESPONSES = [
+    {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits taste"}]},
+    {"picks": [
+        {"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "fits taste"},
+        {"title": "Beta", "year": 2001, "score": 80, "source": "letterboxd", "reason": "lbd pick"},
+    ]},
+]
+
+
+def make_client(tmp_path: Path, llm, logged: list[list[str]]) -> TestClient:
+    fake = FakeRoku()
+    hub = Hub(
+        tmp_path / "t.db",
+        Letterboxd(runner_factory(logged)),
+        SearchJustWatch(),
+        lambda: Roku("x", transport=fake.transport),
+        ["tubi"],
+        sleep=lambda s: None,
+        deepseek=llm,
+        recommend_config=RecommendConfig(batch_size=2, llm_share=0.5, cooldown_days=30),
+    )
+    hub.startup()
+    return TestClient(create_app(hub))
+
+
+def test_recommendations_empty(tmp_path: Path) -> None:
+    client = make_client(tmp_path, FakeLLM(RESPONSES), [])
+    body = client.get("/api/recommendations").json()
+    assert body["batch"] is None
+    assert body["items"] == []
+    assert body["maybe_later"] == []
+
+
+def test_refresh_then_get_lists_resolved_items(tmp_path: Path) -> None:
+    logged: list[list[str]] = []
+    client = make_client(tmp_path, FakeLLM(RESPONSES), logged)
+    r = client.post("/api/recommendations/refresh")
+    assert r.status_code == 200
+    assert r.json()["status"] == "running"
+    body = client.get("/api/recommendations").json()
+    assert body["status"] == "ok"
+    assert [i["title"] for i in body["items"]] == ["Alpha", "Beta"]
+    alpha = body["items"][0]
+    assert alpha["source"] == "both"
+    assert alpha["available"] == "Tubi"
+    assert alpha["feedback"] is None
+
+
+def test_feedback_not_seen_moves_item_to_maybe_later(tmp_path: Path) -> None:
+    client = make_client(tmp_path, FakeLLM(RESPONSES), [])
+    client.post("/api/recommendations/refresh")
+    item_id = client.get("/api/recommendations").json()["items"][0]["id"]
+    r = client.post(f"/api/recommendations/{item_id}/feedback", json={"status": "not_seen"})
+    assert r.status_code == 200
+    assert r.json()["item"]["feedback"] == "not_seen"
+    body = client.get("/api/recommendations").json()
+    assert [i["title"] for i in body["maybe_later"]] == ["Alpha"]
+
+
+def test_feedback_seen_logs_to_letterboxd_and_local_diary(tmp_path: Path) -> None:
+    logged: list[list[str]] = []
+    client = make_client(tmp_path, FakeLLM(RESPONSES), logged)
+    client.post("/api/recommendations/refresh")
+    item_id = client.get("/api/recommendations").json()["items"][0]["id"]
+    r = client.post(
+        f"/api/recommendations/{item_id}/feedback",
+        json={"status": "seen", "watched_date": "2026-12-17", "rating": 4.5, "liked": True},
+    )
+    assert r.status_code == 200
+    assert r.json()["post_state"] == "posted"
+    assert any(args[0] == "log" and "letterboxd.com/film/alpha/" in args[1] for args in logged)
+    diary = client.get("/api/diary").json()
+    assert any(d["title"] == "Alpha" and d["rating"] == 4.5 for d in diary)
+
+
+def test_feedback_errors(tmp_path: Path) -> None:
+    client = make_client(tmp_path, FakeLLM(RESPONSES), [])
+    r = client.post("/api/recommendations/999/feedback", json={"status": "not_seen"})
+    assert (r.status_code, r.json()["error"]) == (404, "not_found")
+    client.post("/api/recommendations/refresh")
+    item_id = client.get("/api/recommendations").json()["items"][0]["id"]
+    r = client.post(f"/api/recommendations/{item_id}/feedback", json={"status": "bogus"})
+    assert r.status_code == 422
+
+
+def test_refresh_missing_key_maps_to_503(tmp_path: Path) -> None:
+    logged: list[list[str]] = []
+    no_key = DeepSeekClient(api_key="")
+    client = make_client(tmp_path, no_key, logged)
+    r = client.post("/api/recommendations/refresh")
+    assert (r.status_code, r.json()["error"]) == (503, "deepseek_unavailable")

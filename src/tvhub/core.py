@@ -14,10 +14,14 @@ from pathlib import Path
 from typing import Literal
 
 from . import db, library
+from .config import RecommendConfig
+from .deepseek import DeepSeekClient
+from .errors import Conflict, NotFound
 from .importer import parse_export, resolve_slug
 from .justwatch import POSTER_BASE_URL, JustWatch
 from .letterboxd import Letterboxd, LbdError, slug_from_ref
 from .models import LogRequest, Plan, PlanKind, SearchHit, TouTvKind
+from .recommend import RecommendationEngine
 from .resolver import (
     RULES,
     build_plans,
@@ -89,14 +93,6 @@ def press_post_launch_key(
                 return
 
 
-class NotFound(Exception):
-    pass
-
-
-class Conflict(Exception):
-    pass
-
-
 def utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -115,6 +111,8 @@ class Hub:
         slug_resolver: Callable[[str], str] = resolve_slug,
         toutv: TouTv | None = None,
         service_rank: Mapping[str, int] | None = None,
+        deepseek: object | None = None,
+        recommend_config: RecommendConfig | None = None,
     ) -> None:
         self.db_path = db_path
         self.letterboxd = letterboxd
@@ -126,6 +124,11 @@ class Hub:
         self.slug_resolver = slug_resolver
         self.toutv = toutv if toutv is not None else TouTv()
         self.service_rank = dict(service_rank or {})
+        rec_config = recommend_config or RecommendConfig()
+        llm = deepseek if deepseek is not None else DeepSeekClient(model=rec_config.model)
+        self.recommender = RecommendationEngine(
+            db_path, letterboxd, justwatch, llm, rec_config, self.subscribed, now=now
+        )
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -410,6 +413,28 @@ class Hub:
     def diary(self) -> list[dict]:
         with self._db() as conn:
             return [dict(r) for r in library.list_diary(conn)]
+
+    # --- recommendations ------------------------------------------------
+
+    def recommendations(self) -> dict:
+        return self.recommender.latest()
+
+    def start_recommendation_refresh(self) -> int:
+        return self.recommender.start_refresh()
+
+    def run_recommendation_refresh(self, batch_id: int) -> None:
+        try:
+            self.recommender.run_refresh(batch_id)
+        except Exception:
+            log.exception("recommendation refresh %s failed", batch_id)
+
+    def refresh_recommendations(self) -> dict:
+        return self.recommender.refresh()
+
+    def recommendation_feedback(
+        self, item_id: int, status: Literal["seen", "not_seen", "dismissed"], req: LogRequest | None = None
+    ) -> dict:
+        return self.recommender.feedback(item_id, status, req)
 
     # --- TOU.TV catalog ------------------------------------------------------
 

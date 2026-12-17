@@ -14,3 +14,12 @@ services = ["tubi", "prime", "crave"]
 lbd = "lbd"
 # JustWatch country for streaming availability (ISO 3166-1 alpha-2)
 country = "CA"
+# Recommendations (on-demand). The DeepSeek key comes from DEEPSEEK_API_KEY
+# (environment variable, or a .env file next to where the server is started).
+# [recommend]
+# model = "deepseek-chat"
+# batch_size = 15
+# lbd_pages = 6
+# llm_share = 0.6
+# surprise_share = 0.33
+# cooldown_days = 30
