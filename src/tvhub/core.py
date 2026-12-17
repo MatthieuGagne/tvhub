@@ -2,6 +2,7 @@
 
 import logging
 import math
+import re
 import sqlite3
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -108,11 +109,30 @@ class Hub:
         with self._db() as conn:
             library.sync_services(conn, RULES, self.subscribed)
         try:
+            self.resolve_channels()
+        except RokuError as e:
+            log.warning("could not resolve Roku channel ids: %s", e)
+        try:
             posted = self.retry_pending()
             if posted:
                 log.info("posted %d pending diary entries", posted)
         except LbdError as e:
             log.warning("pending diary entries not posted: %s", e)
+
+    def resolve_channels(self) -> None:
+        with self._db() as conn:
+            missing = [s for s in library.list_services(conn) if s.channel_id is None]
+        if not missing:
+            return
+        apps = self.roku().apps()
+        with self._db() as conn:
+            for service in missing:
+                pattern = rule_for(service.id).app_name_re
+                app = next((a for a in apps if re.search(pattern, a.name)), None)
+                if app is None:
+                    log.warning("no installed Roku app matches %s (%s)", service.id, pattern)
+                    continue
+                library.set_channel_id(conn, service.id, app.id)
 
     # --- films and plans -----------------------------------------------------
 

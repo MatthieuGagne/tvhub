@@ -89,3 +89,11 @@ def test_diary_pending_roundtrip(conn) -> None:
         e2 = library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 17)), origin="app", post_state="pending")
         library.set_diary_post_state(conn, e2, "posted", NOW)
     assert library.pending_diary_entries(conn) == [(e1, "the-thing", req)]
+
+
+def test_sync_services_keeps_discovered_channel(conn) -> None:
+    with conn:
+        library.sync_services(conn, RULES, ["tubi", "crave"])
+        library.set_channel_id(conn, "crave", "12345")
+        library.sync_services(conn, RULES, ["tubi", "crave"])
+    assert library.get_service(conn, "crave").channel_id == "12345"

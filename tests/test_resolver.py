@@ -116,3 +116,12 @@ def test_plan_for() -> None:
     assert plan_for(tubi, [], "open").kind == "open"
     with pytest.raises(ValueError):
         plan_for(tubi, [], "deep_link")
+
+
+CRAVE = StreamOffer("crave", "Crave", "https://www.crave.ca/en/movie/oppenheimer-61743")
+
+
+def test_crave_rule_discovers_channel() -> None:
+    assert rule_for("crave").channel_id is None
+    assert offered_services([CRAVE]) == {"crave"}
+    assert links_from_offers([CRAVE]) == {}

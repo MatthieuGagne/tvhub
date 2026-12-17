@@ -68,6 +68,26 @@ def film_id(hub: Hub) -> int:
     return hub.film_detail(SLUG)["film"]["id"]
 
 
+def test_startup_resolves_crave_channel_from_apps(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
+              ["tubi", "crave"], sleep=lambda s: None)
+    hub.startup()
+    conn = db.connect(tmp_path / "t.db")
+    assert library.get_service(conn, "crave").channel_id == "99999"
+    conn.close()
+
+
+def test_startup_survives_tv_down_and_crave_has_no_plan(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    fake.down = True
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
+              ["tubi", "crave"], sleep=lambda s: None)
+    hub.startup()  # must not raise
+    services = [p["service_id"] for p in hub.film_detail(SLUG)["plans"]]
+    assert services == ["tubi"]  # Crave has no channel id yet, so no plan
+
+
 def test_film_detail_returns_tubi_plan(env) -> None:
     hub, *_ = env
     detail = hub.film_detail(f"https://letterboxd.com/film/{SLUG}/")

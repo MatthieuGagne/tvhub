@@ -43,6 +43,15 @@ RULES: tuple[ServiceRule, ...] = (
         post_launch_attempts=3,  # C7b: an accepted press can take 4-8 s to show; retry if still close
         post_launch_retry_s=10.0,  # C7b: poll media-player for up to 10 s after each press
     ),
+    ServiceRule(
+        id="crave",
+        name="Crave",
+        channel_id=None,  # discovered from /query/apps
+        app_name_re=r"^Crave",
+        offer_service_re=r"^crave$",
+        url_re=r"(?!)",  # 2026-12-16: the Roku Crave app ignored crave.ca ids (Checkpoint 8a); open-channel only
+        post_launch_key=None,
+    ),
 )
 _BY_ID = {r.id: r for r in RULES}
 
