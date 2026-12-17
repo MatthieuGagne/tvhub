@@ -99,6 +99,27 @@ def test_film_detail_returns_tubi_plan(env) -> None:
     assert (detail["film"]["tmdb_id"], detail["film"]["justwatch_id"]) == (10331, "tm1")
 
 
+def test_film_detail_drops_stored_auto_link_when_offer_disappears(env) -> None:
+    hub, *_ = env
+    assert [p["service_id"] for p in hub.film_detail(SLUG)["plans"]][:1] == ["tubi"]
+    hub.justwatch.offer_list = [o for o in hub.justwatch.offer_list if o.service_id != "tubitv"]
+    assert "tubi" not in [p["service_id"] for p in hub.film_detail(SLUG)["plans"]]
+
+
+def test_film_detail_keeps_manual_link_without_offer(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    conn = db.connect(hub.db_path)
+    conn.execute(
+        "INSERT INTO content_link (film_id, service_id, content_id, media_type, source) "
+        "VALUES (?, 'tubi', '999', 'movie', 'manual')", (fid,))
+    conn.commit()
+    conn.close()
+    hub.justwatch.offer_list = []
+    plans = hub.film_detail(SLUG)["plans"]
+    assert [(p["service_id"], p["link_source"], p["content_id"]) for p in plans] == [("tubi", "manual", "999")]
+
+
 def test_film_detail_stores_justwatch_poster(env) -> None:
     hub, *_ = env
     detail = hub.film_detail(SLUG)
