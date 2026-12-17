@@ -1,0 +1,273 @@
+{
+  "name": "Night of the Living Dead",
+  "year": 1968,
+  "slug": "night-of-the-living-dead",
+  "url": "https://letterboxd.com/film/night-of-the-living-dead/",
+  "uid": "film:46330",
+  "lid": "1WwA",
+  "directors": [
+    "George A. Romero"
+  ],
+  "poster_urls": {
+    "image125": "https://letterboxd.com/film/night-of-the-living-dead/image-125/",
+    "image150": "https://letterboxd.com/film/night-of-the-living-dead/image-150/",
+    "image230": "https://letterboxd.com/film/night-of-the-living-dead/image-230/",
+    "poster_url": "https://letterboxd.com/film/night-of-the-living-dead/image-150/",
+    "og_image": "https://a.ltrbxd.com/resized/sm/upload/j1/z4/q2/vi/bhgMBDnjG9tIVE3RNCD9YeNJHq5-1200-1200-675-675-crop-000000.jpg?v=42c7601897",
+    "twitter_image": "https://a.ltrbxd.com/resized/sm/upload/j1/z4/q2/vi/bhgMBDnjG9tIVE3RNCD9YeNJHq5-1200-1200-675-675-crop-000000.jpg?v=42c7601897"
+  },
+  "cast": [
+    {
+      "name": "Judith O'Dea",
+      "character": "Barbra",
+      "url": "https://letterboxd.com/actor/judith-odea/"
+    },
+    {
+      "name": "Duane Jones",
+      "character": "Ben",
+      "url": "https://letterboxd.com/actor/duane-jones/"
+    },
+    {
+      "name": "Marilyn Eastman",
+      "character": "Helen Cooper",
+      "url": "https://letterboxd.com/actor/marilyn-eastman/"
+    },
+    {
+      "name": "Karl Hardman",
+      "character": "Harry Cooper",
+      "url": "https://letterboxd.com/actor/karl-hardman/"
+    },
+    {
+      "name": "Judith Ridley",
+      "character": "Judy",
+      "url": "https://letterboxd.com/actor/judith-ridley/"
+    },
+    {
+      "name": "Keith Wayne",
+      "character": "Tom",
+      "url": "https://letterboxd.com/actor/keith-wayne/"
+    },
+    {
+      "name": "Kyra Schon",
+      "character": "Karen Cooper / Corpse in House",
+      "url": "https://letterboxd.com/actor/kyra-schon/"
+    },
+    {
+      "name": "Charles Craig",
+      "character": "TV Newscaster / Zombie",
+      "url": "https://letterboxd.com/actor/charles-craig/"
+    },
+    {
+      "name": "S. William Hinzman",
+      "character": "Zombie",
+      "url": "https://letterboxd.com/actor/s-william-hinzman/"
+    },
+    {
+      "name": "Bill Cardille",
+      "character": "Field Reporter",
+      "url": "https://letterboxd.com/actor/bill-cardille/"
+    },
+    {
+      "name": "John Simpson",
+      "character": "Zombie",
+      "url": "https://letterboxd.com/actor/john-simpson-3/"
+    },
+    {
+      "name": "George Kosana",
+      "character": "Sheriff McClelland",
+      "url": "https://letterboxd.com/actor/george-kosana/"
+    },
+    {
+      "name": "Frank Doak",
+      "character": "Scientist",
+      "url": "https://letterboxd.com/actor/frank-doak-1/"
+    },
+    {
+      "name": "A.C. McDonald",
+      "character": "Zombie / Posse Member",
+      "url": "https://letterboxd.com/actor/ac-mcdonald/"
+    },
+    {
+      "name": "Samuel R. Solito",
+      "character": "Zombie / Posse Member",
+      "url": "https://letterboxd.com/actor/samuel-r-solito-1/"
+    },
+    {
+      "name": "Mark Ricci",
+      "character": "Washington Scientist",
+      "url": "https://letterboxd.com/actor/mark-ricci-1/"
+    },
+    {
+      "name": "Lee Hartman",
+      "character": "Zombie / News Reporter",
+      "url": "https://letterboxd.com/actor/lee-hartman/"
+    },
+    {
+      "name": "Ross Harris",
+      "character": "Newscaster/Zombie",
+      "url": "https://letterboxd.com/actor/ross-harris/"
+    },
+    {
+      "name": "Steve Hutsko",
+      "character": "Cardille's Cameraman",
+      "url": "https://letterboxd.com/actor/steve-hutsko/"
+    },
+    {
+      "name": "Phillip Smith",
+      "character": "Zombie / Posse Member",
+      "url": "https://letterboxd.com/actor/phillip-smith-2/"
+    },
+    {
+      "name": "Randy Burr",
+      "character": "Zombie / Posse Member",
+      "url": "https://letterboxd.com/actor/randy-burr/"
+    },
+    {
+      "name": "Jack Givens",
+      "character": "Zombie",
+      "url": "https://letterboxd.com/actor/jack-givens/"
+    },
+    {
+      "name": "Richard Ricci",
+      "character": "Zombie",
+      "url": "https://letterboxd.com/actor/richard-ricci/"
+    },
+    {
+      "name": "Rudy Ricci",
+      "character": "Zombie",
+      "url": "https://letterboxd.com/actor/rudy-ricci/"
+    },
+    {
+      "name": "Paula Richards",
+      "character": "Zombie",
+      "url": "https://letterboxd.com/actor/paula-richards/"
+    }
+  ],
+  "crew": {
+    "Director": [
+      {
+        "name": "George A. Romero",
+        "url": "https://letterboxd.com/director/george-a-romero/"
+      }
+    ],
+    "Producers": [
+      {
+        "name": "Russell Streiner",
+        "url": "https://letterboxd.com/producer/russell-streiner/"
+      },
+      {
+        "name": "Karl Hardman",
+        "url": "https://letterboxd.com/producer/karl-hardman/"
+      }
+    ],
+    "Writers": [
+      {
+        "name": "George A. Romero",
+        "url": "https://letterboxd.com/writer/george-a-romero/"
+      },
+      {
+        "name": "John A. Russo",
+        "url": "https://letterboxd.com/writer/john-a-russo/"
+      }
+    ],
+    "Editors": [
+      {
+        "name": "George A. Romero",
+        "url": "https://letterboxd.com/editor/george-a-romero/"
+      },
+      {
+        "name": "Hugh C. Daly",
+        "url": "https://letterboxd.com/editor/hugh-c-daly/"
+      }
+    ],
+    "Cinematography": [
+      {
+        "name": "George A. Romero",
+        "url": "https://letterboxd.com/cinematography/george-a-romero/"
+      }
+    ],
+    "Lighting": [
+      {
+        "name": "Joseph Unitas",
+        "url": "https://letterboxd.com/lighting/joseph-unitas/"
+      }
+    ],
+    "Additional Photography": [
+      {
+        "name": "S. William Hinzman",
+        "url": "https://letterboxd.com/additional-photography/s-william-hinzman/"
+      }
+    ],
+    "Special Effects": [
+      {
+        "name": "Tony Pantanella",
+        "url": "https://letterboxd.com/special-effects/tony-pantanella/"
+      },
+      {
+        "name": "Regis Survinski",
+        "url": "https://letterboxd.com/special-effects/regis-survinski/"
+      }
+    ],
+    "Stunts": [
+      {
+        "name": "Jacqueline Streiner",
+        "url": "https://letterboxd.com/stunts/jacqueline-streiner/"
+      }
+    ],
+    "Sound": [
+      {
+        "name": "Marshall Booth",
+        "url": "https://letterboxd.com/sound/marshall-booth/"
+      },
+      {
+        "name": "Gary Streiner",
+        "url": "https://letterboxd.com/sound/gary-streiner/"
+      }
+    ],
+    "Makeup": [
+      {
+        "name": "Marilyn Eastman",
+        "url": "https://letterboxd.com/makeup/marilyn-eastman/"
+      },
+      {
+        "name": "Karl Hardman",
+        "url": "https://letterboxd.com/makeup/karl-hardman/"
+      }
+    ],
+    "Hairstyling": [
+      {
+        "name": "Bruce Capristo",
+        "url": "https://letterboxd.com/hairstyling/bruce-capristo/"
+      }
+    ]
+  },
+  "actions": {
+    "watchlist": "/film/night-of-the-living-dead/add-to-watchlist/",
+    "list": "null"
+  },
+  "raw_json": {
+    "result": true,
+    "csrf": "1f293fc85758339d900c",
+    "lid": "1WwA",
+    "uid": "film:46330",
+    "type": "film",
+    "typeName": "film",
+    "id": 46330,
+    "name": "Night of the Living Dead",
+    "image125": "/film/night-of-the-living-dead/image-125/",
+    "image150": "/film/night-of-the-living-dead/image-150/",
+    "image230": "/film/night-of-the-living-dead/image-230/",
+    "releaseYear": 1968,
+    "runTime": 96,
+    "slug": "night-of-the-living-dead",
+    "url": "/film/night-of-the-living-dead/",
+    "filmlistAction": "null",
+    "originalName": null,
+    "watchlistAction": "/film/night-of-the-living-dead/add-to-watchlist/",
+    "directors": [
+      {
+        "name": "George A. Romero"
+      }
+    ]
+  }
+}
