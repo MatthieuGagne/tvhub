@@ -53,7 +53,9 @@ def _ms_to_s(text: str | None) -> int | None:
 class Roku:
     def __init__(self, ip: str, transport: httpx.BaseTransport | None = None) -> None:
         self._client = httpx.Client(
-            base_url=f"http://{ip}:{ECP_PORT}", timeout=ECP_TIMEOUT_S, transport=transport
+            base_url=f"http://{ip}:{ECP_PORT}", timeout=ECP_TIMEOUT_S, transport=transport,
+            # The Roku drops idle keep-alive connections; httpx would reuse a dead pooled one.
+            limits=httpx.Limits(max_keepalive_connections=0),
         )
 
     def _request(self, method: str, path: str, timeout: float | None = None) -> httpx.Response:

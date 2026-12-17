@@ -37,6 +37,14 @@ def test_launch_without_params(roku: Roku, fake: FakeRoku) -> None:
     assert fake.calls == [("POST", "/launch/13")]
 
 
+def test_client_disables_keepalive() -> None:
+    roku = Roku("10.0.0.5")
+    try:
+        assert roku._client._transport._pool._max_keepalive_connections == 0
+    finally:
+        roku._client.close()
+
+
 def test_launch_uses_longer_timeout_than_other_calls() -> None:
     timeouts: list[float] = []
 
