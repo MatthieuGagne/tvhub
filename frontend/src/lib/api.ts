@@ -1,0 +1,105 @@
+export type PlanKind = 'deep_link' | 'open';
+
+export type Plan = {
+  service_id: string;
+  service_name: string;
+  kind: PlanKind;
+  channel_id: string;
+  content_id: string | null;
+  media_type: string | null;
+  post_launch_key: string | null;
+  link_source: 'manual' | 'auto' | null;
+  verified: boolean;
+};
+
+export type Film = {
+  id: number;
+  letterboxd_slug: string;
+  title: string;
+  year: number | null;
+  poster_url: string | null;
+  runtime: number | null;
+  director: string | null;
+};
+
+export type Offer = { service_id: string; service_name: string; target_url: string };
+export type FilmDetail = { film: Film; plans: Plan[]; offers: Offer[] };
+
+export type Session = {
+  id: number;
+  film_id: number;
+  service_id: string;
+  plan: string;
+  status: 'playing' | 'finished' | 'unfinished' | 'not_watched';
+  started_at: string;
+  last_position_s: number | null;
+  duration_s: number | null;
+  launch_check: 'pending' | 'ok' | 'failed';
+  title: string;
+  poster_url: string | null;
+};
+
+export type TvState = 'connected' | 'unreachable' | 'control_disabled';
+export type LogBody = {
+  watched_date: string;
+  rating: number | null;
+  review: string | null;
+  liked: boolean;
+  rewatch: boolean;
+  tags: string[];
+};
+export type LogResult = { diary_entry_id: number; post_state: 'posted' | 'pending'; error: string | null };
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const detail = typeof data?.detail === 'string' ? data.detail : JSON.stringify(data?.detail ?? res.statusText);
+    throw new ApiError(res.status, data?.error ?? `http_${res.status}`, detail);
+  }
+  return data as T;
+}
+
+export const api = {
+  health: () => call<{ tv: TvState }>('GET', '/api/health'),
+  film: (ref: string) => call<FilmDetail>('GET', `/api/films?ref=${encodeURIComponent(ref)}`),
+  play: (filmId: number, plan: Plan) =>
+    call<{ session_id: number; plan: Plan }>('POST', `/api/films/${filmId}/play`, {
+      service_id: plan.service_id,
+      kind: plan.kind,
+    }),
+  session: (id: number) => call<Session>('GET', `/api/sessions/${id}`),
+  prompt: () => call<Session | null>('GET', '/api/prompt'),
+  log: (id: number, body: LogBody) => call<LogResult>('POST', `/api/sessions/${id}/log`, body),
+  close: (id: number, status: 'unfinished' | 'not_watched') =>
+    call<Session>('POST', `/api/sessions/${id}/close`, { status }),
+};
+
+const MESSAGES: Record<string, string> = {
+  tv_unreachable: 'TV not reachable. Is it on and on the same Wi-Fi?',
+  tv_control_disabled:
+    'The TV refused control. Enable Settings > System > Advanced system settings > Control by mobile apps.',
+  letterboxd_unavailable: 'lbd is not installed or not on PATH on the server.',
+  letterboxd_error: 'Letterboxd request failed.',
+  justwatch_error: 'Could not get streaming availability from JustWatch.',
+  bad_request: 'Enter a Letterboxd film URL or slug (e.g. https://letterboxd.com/film/the-thing/).',
+};
+
+export function describe(e: unknown): string {
+  if (e instanceof ApiError) return `${MESSAGES[e.code] ?? e.code} (${e.message})`;
+  return String(e);
+}
