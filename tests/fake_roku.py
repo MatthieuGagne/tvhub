@@ -58,6 +58,10 @@ class FakeRoku:
                 parts.append(f"<duration>{self.duration_ms} ms</duration>")
             parts.append("</player>")
             return httpx.Response(200, text="".join(parts))
+        if route.startswith("/query/icon/"):
+            if route.removeprefix("/query/icon/") not in dict(self.apps):
+                return httpx.Response(404)
+            return httpx.Response(200, content=b"\x89PNG", headers={"content-type": "image/png"})
         if route == "/query/device-info":
             return httpx.Response(
                 200,

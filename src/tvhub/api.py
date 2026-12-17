@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import BackgroundTasks, FastAPI, File, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -176,6 +176,29 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
     @app.post("/api/toutv/titles/{kind}/{slug}/launch")
     def toutv_launch(kind: Literal["film", "serie"], slug: str) -> dict:
         return hub.launch_toutv(kind, slug)
+
+    @app.post("/api/remote/key/{key:path}")
+    def press(key: str) -> dict:
+        hub.press(key)
+        return {"key": key}
+
+    @app.get("/api/remote/apps")
+    def remote_apps() -> list[dict]:
+        return hub.remote_apps()
+
+    @app.get("/api/remote/apps/{app_id}/icon")
+    def app_icon(app_id: str) -> Response:
+        content, media_type = hub.app_icon(app_id)
+        return Response(content, media_type=media_type, headers={"cache-control": "max-age=86400"})
+
+    @app.post("/api/remote/apps/{app_id}/launch")
+    def launch_app(app_id: str) -> dict:
+        hub.launch_app(app_id)
+        return {"app_id": app_id}
+
+    @app.get("/api/now-playing")
+    def now_playing() -> dict:
+        return hub.now_playing()
 
     if static_dir is not None and static_dir.is_dir():
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="ui")

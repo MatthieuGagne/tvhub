@@ -22,6 +22,15 @@ export type Film = {
   director: string | null;
 };
 
+export type RemoteApp = { id: string; name: string; subscribed: boolean };
+export type NowPlaying = {
+  app: { id: string; name: string } | null;
+  state: string;
+  position_s: number | null;
+  duration_s: number | null;
+  film: { session_id: number; title: string; poster_url: string | null } | null;
+};
+
 export type Offer = { service_id: string; service_name: string; target_url: string };
 export type FilmDetail = { film: Film; plans: Plan[]; offers: Offer[] };
 export type SearchHit = {
@@ -215,6 +224,11 @@ export const api = {
       error: res.error ?? null,
     };
   },
+  press: (key: string) => call<{ key: string }>('POST', `/api/remote/key/${encodeURIComponent(key)}`),
+  remoteApps: () => call<RemoteApp[]>('GET', '/api/remote/apps'),
+  appIconUrl: (id: string) => `/api/remote/apps/${encodeURIComponent(id)}/icon`,
+  launchApp: (id: string) => call<{ app_id: string }>('POST', `/api/remote/apps/${encodeURIComponent(id)}/launch`),
+  nowPlaying: () => call<NowPlaying>('GET', '/api/now-playing'),
   toutvTitles: (kind: TouTvKind) => call<TouTvTitle[]>('GET', `/api/toutv/titles?kind=${kind}`),
   toutvRefresh: () => call<TouTvTitle[]>('POST', '/api/toutv/refresh'),
   toutvLaunch: (kind: TouTvKind, slug: string) =>
