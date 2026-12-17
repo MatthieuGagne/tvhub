@@ -40,10 +40,11 @@
     event.preventDefault();
     const q = ref.trim();
     if (!q) return;
+    const lower = q.toLowerCase();
     error = null;
     busy = true;
     try {
-      if (q.includes('letterboxd.com') || q.includes('boxd.it')) {
+      if (lower.includes('letterboxd.com') || lower.includes('boxd.it')) {
         results = null;
         detail = await api.film(q);
       } else {

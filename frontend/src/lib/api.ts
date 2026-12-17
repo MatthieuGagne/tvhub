@@ -105,7 +105,7 @@ const MESSAGES: Record<string, string> = {
   letterboxd_unavailable: 'lbd is not installed or not on PATH on the server.',
   letterboxd_error: 'Letterboxd request failed.',
   justwatch_error: 'Could not reach JustWatch.',
-  bad_request: 'Enter a Letterboxd film URL or slug (e.g. https://letterboxd.com/film/the-thing/).',
+  bad_request: 'Enter a film title or a Letterboxd link.',
 };
 
 export function describe(e: unknown): string {
