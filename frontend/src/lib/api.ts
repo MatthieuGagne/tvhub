@@ -73,6 +73,15 @@ export type ImportResult = {
   film_count: number;
   diary_count: number;
 };
+export type TouTvKind = 'film' | 'serie';
+export type TouTvTitle = {
+  kind: TouTvKind;
+  slug: string;
+  key: string;
+  title: string;
+  info: string;
+  tier: string;
+};
 export type DiaryEntry = {
   id: number;
   watched_date: string;
@@ -143,6 +152,13 @@ export const api = {
   playlists: () => call<PlaylistSummary[]>('GET', '/api/playlists'),
   playlist: (id: number) => call<PlaylistDetail>('GET', `/api/playlists/${id}`),
   diary: () => call<DiaryEntry[]>('GET', '/api/diary'),
+  toutvTitles: (kind: TouTvKind) => call<TouTvTitle[]>('GET', `/api/toutv/titles?kind=${kind}`),
+  toutvRefresh: () => call<TouTvTitle[]>('POST', '/api/toutv/refresh'),
+  toutvLaunch: (kind: TouTvKind, slug: string) =>
+    call<{ slug: string; kind: TouTvKind }>(
+      'POST',
+      `/api/toutv/titles/${kind}/${encodeURIComponent(slug)}/launch`,
+    ),
 };
 
 const MESSAGES: Record<string, string> = {
@@ -152,6 +168,7 @@ const MESSAGES: Record<string, string> = {
   letterboxd_unavailable: 'lbd is not installed or not on PATH on the server.',
   letterboxd_error: 'Letterboxd request failed.',
   justwatch_error: 'Could not reach JustWatch.',
+  toutv_error: 'Could not reach TOU.TV.',
   bad_request: 'Enter a film title or a Letterboxd link.',
   conflict: 'That action is not allowed in the current state.',
 };

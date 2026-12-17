@@ -1,5 +1,5 @@
-from tvhub.models import StreamOffer
-from tvhub.resolver import RULES, links_from_offers, offered_services, rule_for
+from tvhub.models import Link, StreamOffer
+from tvhub.resolver import RULES, build_plans, links_from_offers, offered_services, rule_for
 
 TUBI = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/675222")
 TUBI_NO_ID = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/")
@@ -165,3 +165,65 @@ def test_appletv_rule_is_open_only() -> None:
     assert offered_services([APPLE_STORE]) == set()
     plans = build_plans([svc("appletv", 0, "551012")], [], offered={"appletv"})
     assert [(p.service_id, p.kind, p.content_id) for p in plans] == [("appletv", "open", None)]
+
+
+NFB = StreamOffer("nfb", "NFB Films", "https://www.nfb.ca/film/physics-of-sorrow/")
+NFB_UNDERSCORE = StreamOffer("nfb", "NFB Films", "https://www.nfb.ca/film/amina_profile/")
+TV5 = StreamOffer("tv5unis", "TV5+", "https://www.tv5unis.ca/film/some-slug")
+TELEQUEBEC = StreamOffer("telequebec", "Télé-Québec", "https://www.telequebec.tv/film/some-slug")
+TOUTV = StreamOffer("toutv", "ICI TOU.TV", "https://ici.tou.tv/film/some-slug")
+
+
+def test_new_rules_channels_and_open_only_kinds() -> None:
+    assert rule_for("nfb").channel_id == "27229"
+    assert rule_for("tv5").channel_id == "712085"
+    assert rule_for("telequebec").channel_id == "594974"
+    assert rule_for("toutv").channel_id == "634176"
+    # NFB is a deep link; the others are open only.
+    assert links_from_offers([NFB]) == {"nfb": ("physics-of-sorrow", "movie")}
+    assert links_from_offers([TV5]) == {}
+    assert links_from_offers([TELEQUEBEC]) == {}
+    assert links_from_offers([TOUTV]) == {}
+
+
+def test_offer_matching_by_technical_name_and_unrelated_names_do_not_match() -> None:
+    assert offered_services([NFB]) == {"nfb"}
+    assert offered_services([TV5]) == {"tv5"}
+    assert offered_services([TELEQUEBEC]) == {"telequebec"}
+    assert offered_services([TOUTV]) == set()  # not in JustWatch CA
+    unrelated = [
+        StreamOffer("amazonfilmmovement", "Amazon Film Movement", "https://example.test/x"),
+        StreamOffer("nfbplus", "NFB Plus", "https://example.test/x"),
+        StreamOffer("tv5unisplus", "TV5+ Plus", "https://example.test/x"),
+        StreamOffer("telequebecextra", "Télé-Québec Extra", "https://example.test/x"),
+    ]
+    assert offered_services(unrelated) == set()
+
+
+def test_nfb_slug_extraction_both_samples() -> None:
+    assert links_from_offers([NFB])["nfb"] == ("physics-of-sorrow", "movie")
+    assert links_from_offers([NFB_UNDERSCORE])["nfb"] == ("amina_profile", "movie")
+
+
+def test_tv5_plan_has_no_content_id() -> None:
+    plans = build_plans([svc("tv5", channel="712085")], [], offered={"tv5"})
+    assert [(p.service_id, p.kind, p.content_id, p.media_type, p.post_launch_key) for p in plans] == [
+        ("tv5", "open", None, None, None)
+    ]
+    assert plan_for(svc("tv5", channel="712085"), [], "open").content_id is None
+
+
+def test_toutv_always_offered_when_subscribed() -> None:
+    services = [svc("tubi", 0, "41468"), svc("toutv", 1, "634176")]
+    plans = build_plans(services, [Link("tubi", "675222", "movie", "auto", True)], offered={"tubi"})
+    assert [(p.service_id, p.kind) for p in plans] == [("tubi", "deep_link"), ("toutv", "open")]
+
+
+def test_toutv_not_offered_when_unsubscribed() -> None:
+    services = [svc("toutv", 1, "634176", subscribed=False)]
+    assert build_plans(services, [], offered=set()) == []
+
+
+def test_toutv_always_offered_even_without_justwatch_offers() -> None:
+    plans = build_plans([svc("toutv", 0, "634176")], [], offered=set())
+    assert [(p.service_id, p.kind, p.content_id) for p in plans] == [("toutv", "open", None)]

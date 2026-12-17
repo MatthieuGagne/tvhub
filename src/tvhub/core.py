@@ -16,9 +16,10 @@ from . import db, library
 from .importer import parse_export, resolve_slug
 from .justwatch import POSTER_BASE_URL, JustWatch
 from .letterboxd import Letterboxd, LbdError, slug_from_ref
-from .models import LogRequest, Plan, PlanKind, SearchHit
+from .models import LogRequest, Plan, PlanKind, SearchHit, TouTvKind
 from .resolver import RULES, build_plans, links_from_offers, offered_services, plan_for, rule_for
 from .roku import Roku, RokuControlDisabled, RokuError
+from .toutv import TouTv
 
 log = logging.getLogger(__name__)
 
@@ -97,6 +98,7 @@ class Hub:
         now: Callable[[], str] = utcnow,
         sleep: Callable[[float], None] = time.sleep,
         slug_resolver: Callable[[str], str] = resolve_slug,
+        toutv: TouTv | None = None,
     ) -> None:
         self.db_path = db_path
         self.letterboxd = letterboxd
@@ -106,6 +108,7 @@ class Hub:
         self.now = now
         self.sleep = sleep
         self.slug_resolver = slug_resolver
+        self.toutv = toutv if toutv is not None else TouTv()
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -352,6 +355,38 @@ class Hub:
     def diary(self) -> list[dict]:
         with self._db() as conn:
             return [dict(r) for r in library.list_diary(conn)]
+
+    # --- TOU.TV catalog ------------------------------------------------------
+
+    def _fetch_toutv_titles(self) -> list[dict]:
+        titles = self.toutv.fetch_titles()
+        with self._db() as conn:
+            library.replace_toutv_titles(conn, titles, self.now())
+        return [asdict(t) for t in titles]
+
+    def toutv_titles(self, kind: TouTvKind = "film") -> list[dict]:
+        with self._db() as conn:
+            rows = library.list_toutv_titles(conn, kind)
+        if rows:
+            return [dict(r) for r in rows]
+        self._fetch_toutv_titles()
+        with self._db() as conn:
+            return [dict(r) for r in library.list_toutv_titles(conn, kind)]
+
+    def refresh_toutv_titles(self) -> list[dict]:
+        return self._fetch_toutv_titles()
+
+    def launch_toutv(self, kind: TouTvKind, slug: str) -> dict:
+        with self._db() as conn:
+            title = library.get_toutv_title(conn, kind, slug)
+        if title is None:
+            raise NotFound(f"TOU.TV title {slug!r}")
+        channel_id = rule_for("toutv").channel_id
+        if channel_id is None:
+            raise Conflict("TOU.TV has no Roku channel id")
+        media_type = "movie" if title["kind"] == "film" else "series"
+        self.roku().launch(channel_id, {"contentId": title["slug"], "mediaType": media_type})
+        return {"slug": title["slug"], "kind": title["kind"]}
 
     # --- status --------------------------------------------------------------
 

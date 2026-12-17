@@ -23,6 +23,19 @@ class SearchHit:
     justwatch_id: str
 
 
+TouTvKind = Literal["film", "serie"]
+
+
+@dataclass(frozen=True)
+class TouTvTitle:
+    kind: TouTvKind
+    slug: str
+    key: str
+    title: str
+    info: str
+    tier: str
+
+
 @dataclass(frozen=True)
 class StreamOffer:
     """One playable offer from JustWatch."""

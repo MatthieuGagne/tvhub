@@ -217,6 +217,17 @@ def test_play_disney_deep_link_presses_select_once_after_settle(tmp_path: Path) 
     assert len(sleeps) == 1 + round(rule_for("disney").post_launch_retry_s / POST_LAUNCH_PLAYER_POLL_S)
 
 
+def test_play_tv5_launches_without_content_id(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tv5"], sleep=lambda s: None)
+    hub.startup()
+    fid = film_id(hub)
+    fake.calls.clear()
+    hub.play(fid, "tv5", "open")
+    assert fake.calls == [("POST", "/launch/712085")]
+
+
 def test_play_rejects_unknown_film_and_unplayable_service(env) -> None:
     hub, *_ = env
     with pytest.raises(NotFound):

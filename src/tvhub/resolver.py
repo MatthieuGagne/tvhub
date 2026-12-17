@@ -19,6 +19,7 @@ class ServiceRule:
     post_launch_settle_s: float = 0.0
     post_launch_attempts: int = 1
     post_launch_retry_s: float = 0.0
+    always_offered: bool = False  # no JustWatch offer: open-plan for every film when subscribed
 
 
 RULES: tuple[ServiceRule, ...] = (
@@ -72,6 +73,43 @@ RULES: tuple[ServiceRule, ...] = (
         offer_service_re=r"^appletvplus$",
         url_re=r"(?!)",  # 2026-12-17: the Roku Apple TV app ignores deep links; open-channel only
         post_launch_key=None,
+    ),
+    ServiceRule(
+        id="nfb",
+        name="NFB/ONF",
+        channel_id="27229",
+        app_name_re=r"^NFB Films \(ONF\)$",
+        offer_service_re=r"^nfb$",
+        url_re=r"nfb\.ca/film/([a-z0-9_-]+)",
+        post_launch_key=None,
+    ),
+    ServiceRule(
+        id="tv5",
+        name="TV5+",
+        channel_id="712085",
+        app_name_re=r"^TV5\+$",
+        offer_service_re=r"^tv5unis$",
+        url_re=r"(?!)",  # 2026-12-17: passing a contentId crashes the TV5+ app; open-channel only
+        post_launch_key=None,
+    ),
+    ServiceRule(
+        id="telequebec",
+        name="Télé-Québec",
+        channel_id="594974",
+        app_name_re=r"^Télé-Québec$",
+        offer_service_re=r"^telequebec$",
+        url_re=r"(?!)",  # 2026-12-17: the Roku Télé-Québec app ignores contentIds; open-channel only
+        post_launch_key=None,
+    ),
+    ServiceRule(
+        id="toutv",
+        name="ICI TOU.TV",
+        channel_id="634176",
+        app_name_re=r"^ICI TOU\.TV$",
+        offer_service_re=r"(?!)",  # not in JustWatch CA
+        url_re=r"(?!)",  # 2026-12-17: not in JustWatch CA; always offered via always_offered
+        post_launch_key=None,
+        always_offered=True,
     ),
 )
 _BY_ID = {r.id: r for r in RULES}
@@ -133,7 +171,7 @@ def build_plans(services: list[ServiceState], links: list[Link], offered: set[st
         link = best_link(links, service.id)
         if link is not None:
             deep.append((_tier(link), service.priority, _plan(service, link)))
-        elif service.id in offered:
+        elif service.id in offered or rule_for(service.id).always_offered:
             open_plans.append(_plan(service, None))
     deep.sort(key=lambda t: (t[0], t[1]))
     return [p for _, _, p in deep] + open_plans
