@@ -1,0 +1,62 @@
+"""In-process fake of the Roku ECP HTTP API, for httpx.MockTransport."""
+
+from urllib.parse import unquote
+from xml.sax.saxutils import escape
+
+import httpx
+
+
+class FakeRoku:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []  # (method, path with query)
+        self.apps: list[tuple[str, str]] = [
+            ("41468", "Tubi - Free Movies & TV"),
+            ("13", "Prime Video"),
+            ("99999", "Crave"),
+        ]
+        self.active: tuple[str, str] | None = None  # (id, name); None = home screen
+        self.state = "close"
+        self.position_ms: int | None = None
+        self.duration_ms: int | None = None
+        self.forbid_control = False  # keypress/launch return 403
+        self.down = False  # every request raises ConnectError
+
+    @property
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self._handle)
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        if self.down:
+            raise httpx.ConnectError("unreachable", request=request)
+        path = unquote(request.url.raw_path.decode())
+        self.calls.append((request.method, path))
+        route = request.url.path
+        if request.method == "POST":
+            if self.forbid_control:
+                return httpx.Response(403)
+            if route.startswith("/launch/"):
+                app_id = route.removeprefix("/launch/")
+                name = dict(self.apps).get(app_id, "Unknown")
+                self.active = (app_id, name)
+            return httpx.Response(200)
+        if route == "/query/apps":
+            body = "".join(f'<app id="{i}" type="appl" version="1.0">{escape(n)}</app>' for i, n in self.apps)
+            return httpx.Response(200, text=f"<apps>{body}</apps>")
+        if route == "/query/active-app":
+            inner = "<app>Roku</app>" if self.active is None else f'<app id="{self.active[0]}">{escape(self.active[1])}</app>'
+            return httpx.Response(200, text=f"<active-app>{inner}</active-app>")
+        if route == "/query/media-player":
+            parts = [f'<player error="false" state="{self.state}">']
+            if self.position_ms is not None:
+                parts.append(f"<position>{self.position_ms} ms</position>")
+            if self.duration_ms is not None:
+                parts.append(f"<duration>{self.duration_ms} ms</duration>")
+            parts.append("</player>")
+            return httpx.Response(200, text="".join(parts))
+        if route == "/query/device-info":
+            return httpx.Response(
+                200,
+                text="<device-info><model-name>Sharp Roku TV</model-name>"
+                "<software-version>14.1.4</software-version></device-info>",
+            )
+        return httpx.Response(404)

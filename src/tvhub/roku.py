@@ -1,0 +1,125 @@
+"""Roku External Control Protocol (ECP) client."""
+
+import socket
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from urllib.parse import urlencode, urlsplit
+
+import httpx
+
+ECP_PORT = 8060
+ECP_TIMEOUT_S = 2.0
+SSDP_ADDR = ("239.255.255.250", 1900)
+SSDP_REQUEST = (
+    "M-SEARCH * HTTP/1.1\r\n"
+    "Host: 239.255.255.250:1900\r\n"
+    'Man: "ssdp:discover"\r\n'
+    "ST: roku:ecp\r\n\r\n"
+)
+
+
+class RokuError(Exception):
+    pass
+
+
+class RokuUnreachable(RokuError):
+    pass
+
+
+class RokuControlDisabled(RokuError):
+    pass
+
+
+@dataclass(frozen=True)
+class App:
+    id: str
+    name: str
+
+
+@dataclass(frozen=True)
+class MediaState:
+    state: str  # e.g. "play", "pause", "buffer", "close", "stop"
+    position_s: int | None
+    duration_s: int | None
+
+
+def _ms_to_s(text: str | None) -> int | None:
+    if not text:
+        return None
+    return int(text.split()[0]) // 1000
+
+
+class Roku:
+    def __init__(self, ip: str, transport: httpx.BaseTransport | None = None) -> None:
+        self._client = httpx.Client(
+            base_url=f"http://{ip}:{ECP_PORT}", timeout=ECP_TIMEOUT_S, transport=transport
+        )
+
+    def _request(self, method: str, path: str) -> httpx.Response:
+        try:
+            resp = self._client.request(method, path, content=b"" if method == "POST" else None)
+        except httpx.TransportError as e:
+            raise RokuUnreachable(f"{method} {path}: {e}") from e
+        if resp.status_code == 403:
+            raise RokuControlDisabled(
+                "TV refused control: enable Settings > System > Advanced system settings > Control by mobile apps"
+            )
+        if resp.status_code >= 400:
+            raise RokuError(f"{method} {path} -> HTTP {resp.status_code}")
+        return resp
+
+    def _xml(self, path: str) -> ET.Element:
+        resp = self._request("GET", path)
+        try:
+            return ET.fromstring(resp.text)
+        except ET.ParseError as e:
+            raise RokuError(f"GET {path}: invalid XML: {e}") from e
+
+    def keypress(self, key: str) -> None:
+        self._request("POST", f"/keypress/{key}")
+
+    def launch(self, channel_id: str, params: dict[str, str] | None = None) -> None:
+        path = f"/launch/{channel_id}"
+        if params:
+            path += "?" + urlencode(params)
+        self._request("POST", path)
+
+    def apps(self) -> list[App]:
+        return [App(a.get("id", ""), (a.text or "").strip()) for a in self._xml("/query/apps").iter("app")]
+
+    def active_app(self) -> App | None:
+        app = self._xml("/query/active-app").find("app")
+        if app is None or app.get("id") is None:
+            return None
+        return App(app.get("id", ""), (app.text or "").strip())
+
+    def media_player(self) -> MediaState:
+        root = self._xml("/query/media-player")
+        return MediaState(
+            state=root.get("state", "none"),
+            position_s=_ms_to_s(root.findtext("position")),
+            duration_s=_ms_to_s(root.findtext("duration")),
+        )
+
+    def device_info(self) -> dict[str, str]:
+        return {child.tag: (child.text or "") for child in self._xml("/query/device-info")}
+
+
+def parse_ssdp_location(response: str) -> str | None:
+    for line in response.splitlines():
+        name, _, value = line.partition(":")
+        if name.strip().lower() == "location":
+            return urlsplit(value.strip()).hostname
+    return None
+
+
+def discover(timeout: float = 3.0) -> str | None:
+    """Return the IP of the first Roku answering an SSDP search, or None."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP) as sock:
+        sock.settimeout(timeout)
+        sock.sendto(SSDP_REQUEST.encode(), SSDP_ADDR)
+        try:
+            data, _ = sock.recvfrom(4096)
+        except TimeoutError:
+            return None
+    return parse_ssdp_location(data.decode(errors="replace"))
