@@ -60,7 +60,10 @@ FILES = {
         "3,Heat,1995,https://boxd.it/w1,\n"
     ),
     "deleted/diary.csv": DIARY_HEADER + "2020-01-01,Deleted Film,2020,https://boxd.it/deleted,5,,,2020-01-01\n",
-    "likes/films.csv": FILM_HEADER + "2020-01-01,Liked Film,2020,https://boxd.it/liked\n",
+    "likes/films.csv": FILM_HEADER
+    + "2020-01-01,Heat,1995,https://boxd.it/w1\n"
+    + "2020-01-01,Casablanca,1942,https://boxd.it/w2\n"
+    + "2020-01-01,Liked Film,2020,https://boxd.it/liked\n",
 }
 
 LOCATIONS = {
@@ -115,8 +118,8 @@ def test_parse_export_builds_films_playlists_and_diary() -> None:
     )
     assert plan.diary == (
         DiaryPlan("glass-2019", "2019-05-23", 4.0, False, False, "Great film, really", "noir", "https://boxd.it/d1"),
-        DiaryPlan("heat", "2019-06-01", 4.5, False, True, None, "heist", "https://boxd.it/d2"),
-        DiaryPlan("casablanca", "2019-06-03", 5.0, False, False, None, None, None),
+        DiaryPlan("heat", "2019-06-01", 4.5, True, True, None, "heist", "https://boxd.it/d2"),
+        DiaryPlan("casablanca", "2019-06-03", 5.0, True, False, None, None, None),
         DiaryPlan("dune-2021", "2019-06-05", None, False, False, None, None, None),
     )
     assert len(resolver.calls) == len(set(resolver.calls))

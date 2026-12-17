@@ -137,6 +137,7 @@ def parse_export(data: bytes, resolver: Callable[[str], str] = resolve_slug) -> 
         reviews_rows = _rows(zf, "reviews.csv")
         ratings_rows = _rows(zf, "ratings.csv")
         watched_rows = _rows(zf, "watched.csv")
+        liked_rows = _rows(zf, "likes/films.csv")
         list_names = sorted(
             n for n in zf.namelist()
             if n.startswith("lists/") and n.endswith(".csv") and "/" not in n[len("lists/"):]
@@ -216,6 +217,11 @@ def parse_export(data: bytes, resolver: Callable[[str], str] = resolve_slug) -> 
         if row.get("Letterboxd URI") and row.get("Rating")
     }
 
+    # A like is per film. Liking marks a film watched, so liked URIs are already resolved via watched.csv.
+    liked_slugs = {
+        slug for row in liked_rows if (slug := uri_slug.get(row.get("Letterboxd URI", "")))
+    }
+
     diary: list[DiaryPlan] = []
     logged_slugs: set[str] = set()
     for row in diary_rows:
@@ -232,7 +238,7 @@ def parse_export(data: bytes, resolver: Callable[[str], str] = resolve_slug) -> 
                 slug,
                 row.get("Watched Date") or row.get("Date", ""),
                 rating,
-                liked=False,
+                liked=slug in liked_slugs,
                 rewatch=rewatch,
                 review_text=review.get("Review") or None,
                 tags=tags,
@@ -250,7 +256,7 @@ def parse_export(data: bytes, resolver: Callable[[str], str] = resolve_slug) -> 
             continue
         logged_slugs.add(slug)
         diary.append(
-            DiaryPlan(slug, row.get("Date", ""), ratings.get(uri), False, False, None, None, None)
+            DiaryPlan(slug, row.get("Date", ""), ratings.get(uri), slug in liked_slugs, False, None, None, None)
         )
 
     return ImportPlan(
