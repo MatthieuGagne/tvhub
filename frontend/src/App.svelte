@@ -20,7 +20,7 @@
   let logging = $state<Session | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
-  let view = $state<'playlists' | 'diary' | 'lookup'>('playlists');
+  let view = $state<'playlists' | 'diary' | 'lookup'>('lookup');
 
   function fmt(seconds: number | null): string {
     if (seconds === null) return '?';
@@ -148,9 +148,9 @@
   {/if}
 
   <nav class="row">
+    <button class:primary={view === 'lookup'} onclick={() => (view = 'lookup')}>Lookup</button>
     <button class:primary={view === 'playlists'} onclick={() => (view = 'playlists')}>Playlists</button>
     <button class:primary={view === 'diary'} onclick={() => (view = 'diary')}>Diary</button>
-    <button class:primary={view === 'lookup'} onclick={() => (view = 'lookup')}>Lookup</button>
   </nav>
 
   {#if view === 'playlists'}
