@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from tvhub.api import create_app
 from tvhub.core import Hub
 from tvhub.justwatch import JustWatchError, JustWatchMatch
 from tvhub.letterboxd import Letterboxd, LbdMissing
+from tvhub.models import SearchHit
 from tvhub.roku import Roku
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -126,6 +128,82 @@ def test_justwatch_failure_maps_to_502(tmp_path: Path) -> None:
     hub.startup()
     r = TestClient(create_app(hub)).get("/api/films", params={"ref": SLUG})
     assert (r.status_code, r.json()["error"]) == (502, "justwatch_error")
+
+
+def make_client(tmp_path: Path, runner, jw: StubJustWatch | None = None) -> TestClient:
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(runner), jw or StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tubi"])
+    hub.startup()
+    return TestClient(create_app(hub))
+
+
+def test_search_returns_results(tmp_path: Path) -> None:
+    hit = SearchHit("Charade", 1963, "https://images.justwatch.com/poster/1/s332/charade.jpg", 4808, "tm28600")
+    jw = StubJustWatch(search_results=[hit])
+    client = make_client(tmp_path, runner, jw)
+    r = client.get("/api/search", params={"q": " charade "})
+    assert r.status_code == 200
+    assert r.json() == {"results": [{
+        "title": "Charade", "year": 1963,
+        "poster_url": "https://images.justwatch.com/poster/1/s332/charade.jpg",
+        "tmdb_id": 4808, "justwatch_id": "tm28600",
+    }]}
+    assert jw.search_calls == ["charade"]
+
+
+def test_search_empty_query_is_bad_request(tmp_path: Path) -> None:
+    client = make_client(tmp_path, runner)
+    for params in ({"q": ""}, {"q": "   "}, {}):
+        r = client.get("/api/search", params=params)
+        assert (r.status_code, r.json()["error"]) == (400, "bad_request")
+
+
+def test_search_justwatch_failure_maps_to_502(tmp_path: Path) -> None:
+    class DownJustWatch(StubJustWatch):
+        def search(self, query: str) -> list[SearchHit]:
+            raise JustWatchError("JustWatch unreachable: no route")
+
+    client = make_client(tmp_path, runner, DownJustWatch())
+    r = client.get("/api/search", params={"q": "charade"})
+    assert (r.status_code, r.json()["error"]) == (502, "justwatch_error")
+
+
+def test_film_lookup_by_tmdb_ref(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def tmdb_runner(args: list[str]) -> str:
+        calls.append(args)
+        if args[0] == "film":
+            return json.dumps({
+                "name": "Charade", "year": 1963, "slug": "charade", "uid": "film:1",
+                "directors": ["Stanley Donen"], "poster_urls": {}, "raw_json": {"runTime": 113},
+            })
+        if args[0] == "web":
+            if args[2].startswith("/tmdb/"):
+                return (FIXTURES / "lb_tmdb_4808.html").read_text(encoding="utf-8")
+            return '<body data-tmdb-id="4808">'
+        return ""
+
+    client = make_client(tmp_path, tmdb_runner)
+    r = client.get("/api/films", params={"ref": "tmdb:4808"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["film"]["letterboxd_slug"] == "charade"
+    assert body["film"]["title"] == "Charade"
+    assert ["web", "get", "/tmdb/4808/", "--format", "raw"] in calls
+    assert ["film", "charade", "--format", "json"] in calls
+
+
+def test_film_lookup_by_unknown_tmdb_maps_to_502(tmp_path: Path) -> None:
+    def no_film(args: list[str]) -> str:
+        if args[0] == "web":
+            return '<meta property="og:url" content="https://letterboxd.com/tmdb/999/">'
+        return ""
+
+    client = make_client(tmp_path, no_film)
+    r = client.get("/api/films", params={"ref": "tmdb:999"})
+    assert (r.status_code, r.json()["error"]) == (502, "letterboxd_error")
 
 
 def test_serves_ui(setup) -> None:

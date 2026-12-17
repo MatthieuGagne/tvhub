@@ -1,5 +1,6 @@
 """FastAPI routes. Thin: every route delegates to Hub."""
 
+from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -65,6 +66,10 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
     @app.get("/api/films")
     def film(ref: str) -> dict:
         return hub.film_detail(ref)
+
+    @app.get("/api/search")
+    def search(q: str = "") -> dict:
+        return {"results": [asdict(hit) for hit in hub.search(q)]}
 
     @app.post("/api/films/{film_id}/play")
     def play(film_id: int, body: PlayBody, background: BackgroundTasks) -> dict:

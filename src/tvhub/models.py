@@ -15,6 +15,15 @@ class FilmInfo:
 
 
 @dataclass(frozen=True)
+class SearchHit:
+    title: str
+    year: int | None
+    poster_url: str | None
+    tmdb_id: int
+    justwatch_id: str
+
+
+@dataclass(frozen=True)
 class StreamOffer:
     """One playable offer from JustWatch."""
 

@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 
-from .models import StreamOffer
+from .models import SearchHit, StreamOffer
 
 JW_URL = "https://apis.justwatch.com/graphql"
 JW_TIMEOUT_S = 10.0
@@ -91,6 +91,28 @@ class JustWatch:
             if (content.get("title") or "").casefold() == title.casefold() and content.get("originalReleaseYear") == year:
                 return _match(node)
         return None
+
+    def search(self, query: str) -> list[SearchHit]:
+        data = self._query(_SEARCH, {"c": self.country, "l": self.language, "q": query})
+        nodes = [edge["node"] for edge in (data.get("popularTitles") or {}).get("edges", [])]
+        hits: list[SearchHit] = []
+        for node in nodes:
+            content = node.get("content") or {}
+            raw_tmdb = ((content.get("externalIds") or {}).get("tmdbId"))
+            if raw_tmdb in (None, ""):
+                continue
+            try:
+                tmdb_id = int(raw_tmdb)
+            except (TypeError, ValueError):
+                continue
+            hits.append(SearchHit(
+                title=content.get("title") or "",
+                year=content.get("originalReleaseYear"),
+                poster_url=build_poster_url(content.get("posterUrl")),
+                tmdb_id=tmdb_id,
+                justwatch_id=node["id"],
+            ))
+        return hits
 
     def offers(self, jw_id: str) -> list[StreamOffer]:
         data = self._query(_OFFERS, {"id": jw_id, "c": self.country})
