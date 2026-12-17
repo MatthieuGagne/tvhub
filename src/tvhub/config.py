@@ -24,7 +24,6 @@ class Config:
     services: tuple[str, ...] = DEFAULT_SERVICES
     lbd: str = "lbd"
     country: str = "CA"
-    service_rank: dict[str, int] = field(default_factory=dict)  # lower is better; 1 = first pick
     recommend: RecommendConfig = field(default_factory=RecommendConfig)
 
 
@@ -32,6 +31,11 @@ def load_config(path: Path) -> Config:
     if not path.exists():
         return Config()
     data = tomllib.loads(path.read_text(encoding="utf-8"))
+    if "service_rank" in data:
+        raise ValueError(
+            f"{path}: [service_rank] is no longer supported. Delete it and order the `services` list "
+            "instead: first = most preferred."
+        )
     defaults = Config()
     rec = dict(data.get("recommend", {}))
     rec_defaults = RecommendConfig()
@@ -51,6 +55,5 @@ def load_config(path: Path) -> Config:
         services=tuple(data.get("services", defaults.services)),
         lbd=data.get("lbd", defaults.lbd),
         country=data.get("country", defaults.country),
-        service_rank={str(k): int(v) for k, v in dict(data.get("service_rank", {})).items()},
         recommend=recommend,
     )

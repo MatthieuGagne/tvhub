@@ -160,3 +160,12 @@ def test_sync_services_keeps_discovered_channel(conn) -> None:
         library.set_channel_id(conn, "crave", "12345")
         library.sync_services(conn, RULES, ["tubi", "crave"])
     assert library.get_service(conn, "crave").channel_id == "12345"
+
+
+def test_links_by_tmdb_groups_stored_links(conn) -> None:
+    with conn:
+        fid = library.upsert_film(conn, INFO, NOW)
+        library.upsert_auto_link(conn, fid, "tubi", "675222", "movie")
+    tmdb = library.get_film(conn, fid)["tmdb_id"]
+    assert library.links_by_tmdb(conn, [tmdb, 999]) == {tmdb: [Link("tubi", "675222", "movie", "auto", False)]}
+    assert library.links_by_tmdb(conn, []) == {}

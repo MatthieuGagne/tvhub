@@ -1,7 +1,7 @@
 """SQLite queries. No business rules; callers own transactions (`with conn:`)."""
 
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import date
 
 from .importer import ImportPlan
@@ -195,6 +195,23 @@ def list_links(conn: sqlite3.Connection, film_id: int) -> list[Link]:
             "SELECT * FROM content_link WHERE film_id = ? ORDER BY service_id, source", (film_id,)
         )
     ]
+
+
+def links_by_tmdb(conn: sqlite3.Connection, tmdb_ids: Iterable[int]) -> dict[int, list[Link]]:
+    ids = list(tmdb_ids)
+    if not ids:
+        return {}
+    out: dict[int, list[Link]] = {}
+    rows = conn.execute(
+        f"""SELECT f.tmdb_id, l.* FROM content_link l JOIN film f ON f.id = l.film_id
+            WHERE f.tmdb_id IN ({','.join('?' * len(ids))}) ORDER BY l.service_id, l.source""",
+        ids,
+    )
+    for r in rows:
+        out.setdefault(r["tmdb_id"], []).append(
+            Link(r["service_id"], r["content_id"], r["media_type"], r["source"], r["verified_at"] is not None)
+        )
+    return out
 
 
 def mark_verified(conn: sqlite3.Connection, film_id: int, service_id: str, source: str, now: str) -> None:

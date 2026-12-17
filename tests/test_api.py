@@ -283,7 +283,7 @@ def test_search_marks_subscribed_services_and_toutv_catalog_matches(tmp_path: Pa
             ]
 
     fake = FakeRoku()
-    # TOU.TV ranks first in config, but Tubi deep-links, so Tubi comes first without a ranking.
+    # TOU.TV is first in services, but Tubi deep-links, so Tubi comes first.
     hub = Hub(tmp_path / "t.db", Letterboxd(runner), SearchJustWatch(),
               lambda: Roku("x", transport=fake.transport), ["toutv", "tubi"], toutv=StubTouTv())
     hub.startup()
@@ -291,15 +291,6 @@ def test_search_marks_subscribed_services_and_toutv_catalog_matches(tmp_path: Pa
     r = TestClient(create_app(hub)).get("/api/search", params={"q": "tootsie"})
     assert r.status_code == 200
     assert [hit["available"] for hit in r.json()["results"]] == [["Tubi", "ICI TOU.TV"], []]
-
-    fake = FakeRoku()
-    ranked = Hub(tmp_path / "t2.db", Letterboxd(runner), SearchJustWatch(),
-                 lambda: Roku("x", transport=fake.transport), ["toutv", "tubi"], toutv=StubTouTv(),
-                 service_rank={"toutv": 1})
-    ranked.startup()
-    ranked.refresh_toutv_titles()
-    r = TestClient(create_app(ranked)).get("/api/search", params={"q": "tootsie"})
-    assert [hit["available"] for hit in r.json()["results"]] == [["ICI TOU.TV", "Tubi"], []]
 
 
 def test_film_detail_offers_toutv_only_when_film_is_in_catalog(tmp_path: Path) -> None:

@@ -6,7 +6,7 @@ import re
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
@@ -20,7 +20,7 @@ from .errors import Conflict, NotFound
 from .importer import parse_export, resolve_slug
 from .justwatch import POSTER_BASE_URL, JustWatch
 from .letterboxd import Letterboxd, LbdError, slug_from_ref
-from .models import LogRequest, Plan, PlanKind, SearchHit, TouTvKind
+from .models import Link, LogRequest, Plan, PlanKind, SearchHit, TouTvKind
 from .recommend import RecommendationEngine
 from .resolver import (
     RULES,
@@ -28,8 +28,8 @@ from .resolver import (
     links_from_offers,
     offered_services,
     plan_for,
+    rank_services,
     rule_for,
-    service_sort_key,
 )
 from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError
@@ -112,7 +112,6 @@ class Hub:
         slug_resolver: Callable[[str], str] = resolve_slug,
         toutv: TouTv | None = None,
         pluto: Pluto | None = None,
-        service_rank: Mapping[str, int] | None = None,
         deepseek: object | None = None,
         recommend_config: RecommendConfig | None = None,
     ) -> None:
@@ -126,7 +125,6 @@ class Hub:
         self.slug_resolver = slug_resolver
         self.toutv = toutv if toutv is not None else TouTv()
         self.pluto = pluto if pluto is not None else Pluto()
-        self.service_rank = dict(service_rank or {})
         rec_config = recommend_config or RecommendConfig()
         llm = deepseek if deepseek is not None else DeepSeekClient(model=rec_config.model)
         self.recommender = RecommendationEngine(
@@ -193,21 +191,24 @@ class Hub:
                 by_title[(_normalize_title(row["title"]), row["year"])] = status
             for row in library.list_seen_films(conn):
                 by_title.setdefault((_normalize_title(row["title"]), row["year"]), (None, False))
+        results = self.justwatch.search(query)
+        with self._db() as conn:
+            stored = library.links_by_tmdb(conn, {h.tmdb_id for h, _ in results if h.tmdb_id is not None})
         hits: list[SearchHit] = []
-        for hit, offers in self.justwatch.search(query):
+        for hit, offers in results:
             status = by_tmdb.get(hit.tmdb_id) or by_title.get((_normalize_title(hit.title), hit.year))
             if status is not None:
                 hit = replace(hit, seen=True, rating=status[0], liked=status[1])
             offered = offered_services(offers)
-            deep = set(links_from_offers(offers))
             if "toutv" in self.subscribed and _normalize_title(hit.title) in toutv_films:
                 offered.add("toutv")
-            priority = {s: i for i, s in enumerate(self.subscribed)}
-            ordered = sorted(
-                (s for s in self.subscribed if s in offered),
-                key=lambda s: service_sort_key(s, priority[s], 2 if s in deep else 3, self.service_rank),
-            )
-            names = tuple(rule_for(s).name for s in ordered)
+            # Pluto needs an HTTP lookup that film detail does per film; without it the offer is open-only.
+            current = [
+                Link(s, cid, mt, "auto", False)
+                for s, (cid, mt) in links_from_offers(offers).items() if s != "pluto"
+            ]
+            links = current + stored.get(hit.tmdb_id, [])
+            names = tuple(rule_for(s).name for s, _ in rank_services(self.subscribed, links, offered))
             hits.append(replace(hit, available=names))
         return hits
 
@@ -279,7 +280,6 @@ class Hub:
                 library.list_services(conn, subscribed_only=True),
                 library.list_links(conn, film_id),
                 offered,
-                self.service_rank,
             )
         return {"film": film, "plans": [asdict(p) for p in plans], "offers": [asdict(o) for o in offers]}
 

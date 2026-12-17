@@ -1,7 +1,7 @@
 """Per-service deep-link rules and play-plan ordering. Pure: no I/O."""
 
 import re
-from collections.abc import Mapping
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .models import Link, Plan, PlanKind, ServiceState, StreamOffer
@@ -219,33 +219,29 @@ def _plan(service: ServiceState, link: Link | None) -> Plan:
     )
 
 
-OPEN_TIER = 3  # after manual links (0), verified auto links (1) and unverified auto links (2)
+def _usable(link: Link, offered: set[str]) -> bool:
+    """Manual links always count; an auto link only while JustWatch still lists its service."""
+    return link.source == "manual" or link.service_id in offered
 
 
-def service_sort_key(
-    service_id: str, priority: int, tier: int, ranks: Mapping[str, int]
-) -> tuple[float, int, int, str]:
-    """Ranked services first (lower rank wins), then playability tier, then config order."""
-    rank = ranks.get(service_id)
-    return (float(rank) if rank is not None else float("inf"), tier, priority, service_id)
-
-
-def build_plans(
-    services: list[ServiceState], links: list[Link], offered: set[str], ranks: Mapping[str, int] | None = None
-) -> list[Plan]:
-    ranks = ranks or {}
-    playable = sorted((s for s in services if s.subscribed and s.channel_id is not None), key=lambda s: s.priority)
-    entries: list[tuple[tuple[float, int, int, str], Plan]] = []
-    for service in playable:
-        link = best_link(links, service.id)
+def rank_services(order: Sequence[str], links: list[Link], offered: set[str]) -> list[tuple[str, Link | None]]:
+    """Services to offer for one film: those that play directly, then open-only, each in `order`."""
+    usable = [l for l in links if _usable(l, offered)]
+    direct: list[tuple[str, Link | None]] = []
+    open_only: list[tuple[str, Link | None]] = []
+    for service_id in order:
+        link = best_link(usable, service_id)
         if link is not None:
-            key = service_sort_key(service.id, service.priority, _tier(link), ranks)
-            entries.append((key, _plan(service, link)))
-        elif service.id in offered:
-            key = service_sort_key(service.id, service.priority, OPEN_TIER, ranks)
-            entries.append((key, _plan(service, None)))
-    entries.sort(key=lambda e: e[0])
-    return [p for _, p in entries]
+            direct.append((service_id, link))
+        elif service_id in offered:
+            open_only.append((service_id, None))
+    return direct + open_only
+
+
+def build_plans(services: list[ServiceState], links: list[Link], offered: set[str]) -> list[Plan]:
+    playable = {s.id: s for s in services if s.subscribed and s.channel_id is not None}
+    order = sorted(playable, key=lambda sid: playable[sid].priority)
+    return [_plan(playable[sid], link) for sid, link in rank_services(order, links, offered)]
 
 
 def plan_for(service: ServiceState, links: list[Link], kind: PlanKind) -> Plan:
