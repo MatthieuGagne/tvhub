@@ -1,13 +1,18 @@
 """Factories and error policy shared by CLI commands."""
 
 from ..config import Config
+from ..letterboxd import Letterboxd, LbdError, subprocess_runner
 from ..roku import Roku, RokuError, RokuUnreachable
 
 # Failures the CLI reports as one line instead of a traceback.
-EXPECTED_ERRORS: tuple[type[Exception], ...] = (RokuError,)
+EXPECTED_ERRORS: tuple[type[Exception], ...] = (RokuError, LbdError, ValueError)
 
 
 def make_roku(config: Config) -> Roku:
     if not config.tv_ip:
         raise RokuUnreachable("tv_ip is not set in config.toml (run: tvhub probe discover)")
     return Roku(config.tv_ip)
+
+
+def make_letterboxd(config: Config) -> Letterboxd:
+    return Letterboxd(subprocess_runner(config.lbd))
