@@ -188,6 +188,17 @@ def test_play_open_has_no_keypress(env) -> None:
     assert fake.calls == [("POST", "/launch/41468")]
 
 
+def test_play_tv5_launches_without_content_id(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tv5"], sleep=lambda s: None)
+    hub.startup()
+    fid = film_id(hub)
+    fake.calls.clear()
+    hub.play(fid, "tv5", "open")
+    assert fake.calls == [("POST", "/launch/712085")]
+
+
 def test_play_rejects_unknown_film_and_unplayable_service(env) -> None:
     hub, *_ = env
     with pytest.raises(NotFound):
