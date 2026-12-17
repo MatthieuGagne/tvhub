@@ -181,6 +181,35 @@ def test_appletv_rule_is_open_only() -> None:
     assert [(p.service_id, p.kind, p.content_id) for p in plans] == [("appletv", "open", None)]
 
 
+PLEX = StreamOffer(
+    "plex", "Plex",
+    "https://watch.plex.tv/movie/night-of-the-living-dead-1968?catalog=1&utm_content=5d77683585719b001f3a3946"
+    "&utm_medium=deeplink&utm_source=justWatch-v2-catalog&autoplay=1",
+)
+PLUTO = StreamOffer(
+    "plutotv", "Pluto TV", "https://pluto.tv/on-demand/movies/gift-the-2015-1-1?utm_medium=deeplink&utm_source=justwatch"
+)
+
+
+def test_plex_links_use_plex_uri_and_select() -> None:
+    rule = rule_for("plex")
+    assert (rule.channel_id, rule.post_launch_key) == ("13535", "Select")
+    assert rule.post_launch_attempts >= 2  # "Watch now", then the provider menu
+    assert links_from_offers([PLEX]) == {"plex": ("plex://movie/5d77683585719b001f3a3946", "movie")}
+    assert offered_services([StreamOffer("plexfast", "Plex Live TV", PLEX.target_url)]) == set()
+
+
+def test_pluto_link_carries_slug_for_core_lookup() -> None:
+    assert rule_for("pluto").channel_id == "252585"
+    assert links_from_offers([PLUTO]) == {"pluto": ("gift-the-2015-1-1", "movie")}
+    assert offered_services([StreamOffer("plutotvfast", "Pluto TV Live", PLUTO.target_url)]) == set()
+
+
+def test_fawesome_is_open_only() -> None:
+    plans = build_plans([svc("fawesome", 0, "48630")], [], offered={"fawesome"})
+    assert [(p.service_id, p.kind, p.content_id) for p in plans] == [("fawesome", "open", None)]
+
+
 NFB = StreamOffer("nfb", "NFB Films", "https://www.nfb.ca/film/physics-of-sorrow/")
 NFB_UNDERSCORE = StreamOffer("nfb", "NFB Films", "https://www.nfb.ca/film/amina_profile/")
 TV5 = StreamOffer("tv5unis", "TV5+", "https://www.tv5unis.ca/film/some-slug")

@@ -15,6 +15,7 @@ class ServiceRule:
     app_name_re: str
     offer_service_re: str  # matched against JustWatch's package technicalName
     url_re: str  # group 1 = Roku contentId
+    content_id_prefix: str = ""  # prepended to group 1
     media_type: str = "movie"
     post_launch_key: str | None = None
     post_launch_settle_s: float = 0.0
@@ -128,6 +129,40 @@ RULES: tuple[ServiceRule, ...] = (
         url_re=r"midnightpulp\.com/details/([0-9a-f]{24})(?:/|$)",
         post_launch_key=None,  # 2026-12-16: deep link played the film directly with no key press
     ),
+    ServiceRule(
+        id="pluto",
+        name="Pluto TV",
+        channel_id="252585",
+        app_name_re=r"^Pluto TV",
+        offer_service_re=r"^plutotv$",
+        # group 1 is the page slug; core swaps it for the 24-hex content id (Pluto.content_id).
+        url_re=r"pluto\.tv/on-demand/movies/([a-z0-9-]+)",
+        post_launch_key=None,  # 2026-12-17: the 24-hex id plays the film directly; the slug opens Pluto home
+    ),
+    ServiceRule(
+        id="plex",
+        name="Plex",
+        channel_id="13535",
+        app_name_re=r"^Plex - Free",
+        offer_service_re=r"^plex$",
+        url_re=r"watch\.plex\.tv/movie/[^?]+\?(?:[^#]*&)?utm_content=([0-9a-f]{24})",
+        content_id_prefix="plex://movie/",  # 2026-12-17: the bare id opens Plex home; plex://movie/<id> the detail page
+        # 2026-12-17: Select on "Watch now" opens a provider menu; a second Select picks
+        # "Plex Free On Demand" (listed first) and playback starts.
+        post_launch_key="Select",
+        post_launch_settle_s=8.0,
+        post_launch_attempts=3,  # presses stop once the player opens, so playback is never paused
+        post_launch_retry_s=10.0,
+    ),
+    ServiceRule(
+        id="fawesome",
+        name="Fawesome",
+        channel_id="48630",
+        app_name_re=r"^Fawesome - Free",
+        offer_service_re=r"(?!)",  # 2026-12-17: not in JustWatch CA
+        url_re=r"(?!)",  # open-channel only
+        post_launch_key=None,
+    ),
 )
 _BY_ID = {r.id: r for r in RULES}
 
@@ -155,7 +190,7 @@ def links_from_offers(offers: list[StreamOffer]) -> dict[str, tuple[str, str]]:
         if rule is None or rule.id in found:
             continue
         if m := re.search(rule.url_re, offer.target_url):
-            found[rule.id] = (m.group(1), rule.media_type)
+            found[rule.id] = (rule.content_id_prefix + m.group(1), rule.media_type)
     return found
 
 

@@ -132,6 +132,9 @@ JustWatch `offers` return each service's own URL (`standardWebURL`) and package
 | Crave (standalone) | `crave` | `https://www.crave.ca/en/movie/oppenheimer-61743` |
 | Crave via Prime (not the user's) | `amazoncrave` | Prime GTI URL |
 | Netflix | `netflix` | `https://www.netflix.com/title/81928701` |
+| Pluto TV (2026-12-17) | `plutotv` (`plutotvfast` = live channels) | `https://pluto.tv/on-demand/movies/<slug>`; the Roku id is the 24-hex `contentId` on that page |
+| Plex (2026-12-17) | `plex` (`plexfast` = live TV) | `https://watch.plex.tv/movie/<slug>?…&utm_content=<24-hex>`; Roku contentId `plex://movie/<24-hex>` |
+| Fawesome (2026-12-17) | not in JustWatch CA | — |
 
 ### Per-service rule table (in code)
 

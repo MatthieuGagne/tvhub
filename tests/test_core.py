@@ -237,6 +237,42 @@ def test_play_shudder_deep_link_launches_film_directly(tmp_path: Path) -> None:
     assert (s["status"], s["launch_check"], s["plan"], s["film_id"]) == ("playing", "pending", "deep_link", fid)
 
 
+class StubPluto:
+    def __init__(self, ids: dict[str, str]) -> None:
+        self.ids = ids
+
+    def content_id(self, slug: str) -> str | None:
+        return self.ids.get(slug)
+
+
+PLUTO_OFFER = StreamOffer("plutotv", "Pluto TV", "https://pluto.tv/on-demand/movies/gift-the-2015-1-1?utm_source=jw")
+
+
+def test_play_pluto_deep_link_uses_looked_up_content_id(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(offers=[PLUTO_OFFER]),
+              lambda: Roku("x", transport=fake.transport), ["pluto"], sleep=lambda s: None,
+              pluto=StubPluto({"gift-the-2015-1-1": "645d0a1691275e001a8283d7"}))
+    hub.startup()
+    fid = film_id(hub)
+    detail = hub.film_detail(SLUG)
+    assert [(p["service_id"], p["kind"], p["content_id"]) for p in detail["plans"]] == [
+        ("pluto", "deep_link", "645d0a1691275e001a8283d7")
+    ]
+    fake.calls.clear()
+    hub.play(fid, "pluto", "deep_link")
+    assert fake.calls == [("POST", "/launch/252585?contentId=645d0a1691275e001a8283d7&mediaType=movie")]
+
+
+def test_pluto_lookup_failure_falls_back_to_open(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(offers=[PLUTO_OFFER]),
+              lambda: Roku("x", transport=fake.transport), ["pluto"], pluto=StubPluto({}))
+    hub.startup()
+    detail = hub.film_detail(SLUG)
+    assert [(p["service_id"], p["kind"]) for p in detail["plans"]] == [("pluto", "open")]
+
+
 def test_play_tv5_launches_without_content_id(tmp_path: Path) -> None:
     fake = FakeRoku()
     hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(),
