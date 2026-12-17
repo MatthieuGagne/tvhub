@@ -39,9 +39,9 @@ RULES: tuple[ServiceRule, ...] = (
         offer_service_re=r"^amazonprimevideo(withads)?$",
         url_re=r"[?&]gti=(amzn1\.dv\.gti\.[0-9a-f-]+)",
         post_launch_key="Select",  # Checkpoint 7a: GTI launches the profile picker; Select picks the profile
-        post_launch_settle_s=6.0,  # C7b: the profile picker takes a few seconds to appear
-        post_launch_attempts=4,  # C7b: the picker sometimes ignores the first Select
-        post_launch_retry_s=4.0,  # C7b: wait for the player to open before checking/retrying
+        post_launch_settle_s=15.0,  # C7b: the picker ignores keys for ~15-19 s after launch
+        post_launch_attempts=3,  # C7b: an accepted press can take 4-8 s to show; retry if still close
+        post_launch_retry_s=10.0,  # C7b: poll media-player for up to 10 s after each press
     ),
 )
 _BY_ID = {r.id: r for r in RULES}

@@ -1,6 +1,7 @@
 """Orchestration: the only module that combines Letterboxd, Roku and the database."""
 
 import logging
+import math
 import sqlite3
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -22,6 +23,7 @@ log = logging.getLogger(__name__)
 VERIFY_DELAY_S = 8.0
 POST_LAUNCH_POLL_INTERVAL_S = 0.5
 POST_LAUNCH_CHANNEL_TIMEOUT_S = 15.0
+POST_LAUNCH_PLAYER_POLL_S = 1.0
 FILM_CACHE_TTL = timedelta(days=7)
 PLAYING_STATES = {"play", "pause", "buffer"}
 
@@ -44,17 +46,19 @@ def wait_for_channel(roku: Roku, channel_id: str, *, sleep: Callable[[float], No
 def press_post_launch_key(
     roku: Roku, key: str, *, attempts: int, retry_s: float, sleep: Callable[[float], None]
 ) -> None:
-    """Press key until the player leaves state close, at most attempts times."""
+    """Press key until the player leaves state close, polling up to retry_s after each press."""
+    polls = max(1, math.ceil(retry_s / POST_LAUNCH_PLAYER_POLL_S)) if retry_s > 0 else 1
     for _ in range(attempts):
         roku.keypress(key)
-        if retry_s:
-            sleep(retry_s)
-        try:
-            media = roku.media_player()
-        except RokuError:
-            return
-        if media.state != "close":
-            return
+        for _ in range(polls):
+            if retry_s > 0:
+                sleep(POST_LAUNCH_PLAYER_POLL_S)
+            try:
+                media = roku.media_player()
+            except RokuError:
+                return
+            if media.state != "close":
+                return
 
 
 class NotFound(Exception):

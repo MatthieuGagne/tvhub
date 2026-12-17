@@ -8,6 +8,7 @@ from stub_justwatch import POSTER_URL, StubJustWatch
 from tvhub import db, library
 from tvhub.core import (
     POST_LAUNCH_CHANNEL_TIMEOUT_S,
+    POST_LAUNCH_PLAYER_POLL_S,
     POST_LAUNCH_POLL_INTERVAL_S,
     VERIFY_DELAY_S,
     Conflict,
@@ -268,7 +269,7 @@ def test_play_prime_presses_post_launch_key(env) -> None:
         ("POST", f"/keypress/{rule.post_launch_key}"),
         ("GET", "/query/media-player"),
     ]
-    assert sleeps == [rule.post_launch_settle_s, rule.post_launch_retry_s]
+    assert sleeps == [rule.post_launch_settle_s, POST_LAUNCH_PLAYER_POLL_S]
 
 
 def test_play_prime_waits_for_channel_then_settles_before_key(tmp_path: Path) -> None:
@@ -292,7 +293,7 @@ def test_play_prime_waits_for_channel_then_settles_before_key(tmp_path: Path) ->
     fake.calls.clear()
     hub.play(fid, "prime", "deep_link")
     rule = rule_for("prime")
-    assert sleeps == [0.5, 0.5, rule.post_launch_settle_s, rule.post_launch_retry_s]
+    assert sleeps == [0.5, 0.5, rule.post_launch_settle_s, POST_LAUNCH_PLAYER_POLL_S]
     assert fake.calls == [
         ("POST", f"/launch/13?contentId={PRIME_GTI}&mediaType=movie"),
         ("GET", "/query/active-app"),
@@ -309,7 +310,7 @@ def test_play_prime_stops_pressing_key_once_player_opens(tmp_path: Path) -> None
 
     def sleep(seconds: float) -> None:
         sleeps.append(seconds)
-        if seconds == rule_for("prime").post_launch_retry_s and sleeps.count(rule_for("prime").post_launch_retry_s) == 2:
+        if sleeps.count(POST_LAUNCH_PLAYER_POLL_S) == 3:
             fake.state = "play"
 
     hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(),
@@ -319,9 +320,31 @@ def test_play_prime_stops_pressing_key_once_player_opens(tmp_path: Path) -> None
     fake.calls.clear()
     hub.play(fid, "prime", "deep_link")
     rule = rule_for("prime")
+    assert [path for _, path in fake.calls].count(f"/keypress/{rule.post_launch_key}") == 1
+    assert [path for _, path in fake.calls].count("/query/media-player") == 3
+    assert sleeps == [rule.post_launch_settle_s] + [POST_LAUNCH_PLAYER_POLL_S] * 3
+
+
+def test_play_prime_presses_again_when_polls_stay_close(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    sleeps: list[float] = []
+    rule = rule_for("prime")
+    polls_per_attempt = round(rule.post_launch_retry_s / POST_LAUNCH_PLAYER_POLL_S)
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        if sleeps.count(POST_LAUNCH_PLAYER_POLL_S) == polls_per_attempt + 3:
+            fake.state = "play"
+
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tubi", "prime"], sleep=sleep)
+    hub.startup()
+    fid = film_id(hub)
+    fake.calls.clear()
+    hub.play(fid, "prime", "deep_link")
     assert [path for _, path in fake.calls].count(f"/keypress/{rule.post_launch_key}") == 2
-    assert [path for _, path in fake.calls].count("/query/media-player") == 2
-    assert sleeps == [rule.post_launch_settle_s, rule.post_launch_retry_s, rule.post_launch_retry_s]
+    assert [path for _, path in fake.calls].count("/query/media-player") == polls_per_attempt + 3
+    assert sleeps == [rule.post_launch_settle_s] + [POST_LAUNCH_PLAYER_POLL_S] * (polls_per_attempt + 3)
 
 
 def test_play_prime_stops_pressing_key_at_max_attempts(tmp_path: Path) -> None:
@@ -334,10 +357,11 @@ def test_play_prime_stops_pressing_key_at_max_attempts(tmp_path: Path) -> None:
     fake.calls.clear()
     hub.play(fid, "prime", "deep_link")
     rule = rule_for("prime")
-    assert rule.post_launch_attempts == 4
-    assert [path for _, path in fake.calls].count(f"/keypress/{rule.post_launch_key}") == 4
-    assert [path for _, path in fake.calls].count("/query/media-player") == 4
-    assert sleeps == [rule.post_launch_settle_s] + [rule.post_launch_retry_s] * 4
+    assert rule.post_launch_attempts == 3
+    polls = round(rule.post_launch_retry_s / POST_LAUNCH_PLAYER_POLL_S)
+    assert [path for _, path in fake.calls].count(f"/keypress/{rule.post_launch_key}") == 3
+    assert [path for _, path in fake.calls].count("/query/media-player") == polls * 3
+    assert sleeps == [rule.post_launch_settle_s] + [POST_LAUNCH_PLAYER_POLL_S] * polls * 3
 
 
 def test_one_post_launch_attempt_presses_key_once(tmp_path: Path) -> None:
