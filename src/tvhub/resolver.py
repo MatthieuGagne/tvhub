@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from .models import StreamOffer
+from .models import Link, Plan, PlanKind, ServiceState, StreamOffer
 
 
 @dataclass(frozen=True)
@@ -53,3 +53,51 @@ def links_from_offers(offers: list[StreamOffer]) -> dict[str, tuple[str, str]]:
         if m := re.search(rule.url_re, offer.target_url):
             found[rule.id] = (m.group(1), rule.media_type)
     return found
+
+
+def _tier(link: Link) -> int:
+    if link.source == "manual":
+        return 0
+    return 1 if link.verified else 2
+
+
+def best_link(links: list[Link], service_id: str) -> Link | None:
+    return min((l for l in links if l.service_id == service_id), key=_tier, default=None)
+
+
+def _plan(service: ServiceState, link: Link | None) -> Plan:
+    if service.channel_id is None:
+        raise ValueError(f"service {service.id} has no Roku channel id")
+    if link is None:
+        return Plan(
+            service_id=service.id, service_name=service.name, kind="open", channel_id=service.channel_id,
+            content_id=None, media_type=None, post_launch_key=None, link_source=None, verified=False,
+        )
+    return Plan(
+        service_id=service.id, service_name=service.name, kind="deep_link", channel_id=service.channel_id,
+        content_id=link.content_id, media_type=link.media_type,
+        post_launch_key=rule_for(service.id).post_launch_key, link_source=link.source, verified=link.verified,
+    )
+
+
+def build_plans(services: list[ServiceState], links: list[Link], offered: set[str]) -> list[Plan]:
+    playable = sorted((s for s in services if s.subscribed and s.channel_id is not None), key=lambda s: s.priority)
+    deep: list[tuple[int, int, Plan]] = []
+    open_plans: list[Plan] = []
+    for service in playable:
+        link = best_link(links, service.id)
+        if link is not None:
+            deep.append((_tier(link), service.priority, _plan(service, link)))
+        elif service.id in offered:
+            open_plans.append(_plan(service, None))
+    deep.sort(key=lambda t: (t[0], t[1]))
+    return [p for _, _, p in deep] + open_plans
+
+
+def plan_for(service: ServiceState, links: list[Link], kind: PlanKind) -> Plan:
+    if kind == "open":
+        return _plan(service, None)
+    link = best_link(links, service.id)
+    if link is None:
+        raise ValueError(f"no content link for {service.id}")
+    return _plan(service, link)
