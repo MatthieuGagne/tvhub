@@ -1,5 +1,5 @@
 from tvhub.models import Link, StreamOffer
-from tvhub.resolver import RULES, build_plans, links_from_offers, offered_services, rule_for
+from tvhub.resolver import RULES, build_plans, links_from_offers, offered_services, rank_services, rule_for
 
 TUBI = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/675222")
 TUBI_NO_ID = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/")
@@ -44,37 +44,63 @@ def test_prime_offer_is_recognised_and_amazon_channels_are_not() -> None:
     assert offered_services([STARZ]) == set()
 
 
-def test_build_plans_orders_by_tier_then_priority() -> None:
-    services = [svc("tubi", 0, "41468"), svc("prime", 1, "13")]
+def test_open_only_top_service_loses_to_lower_deep_link() -> None:
+    services = [svc("crave", 0, "1"), svc("tubi", 1, "41468")]
+    links = [Link("tubi", "675222", "movie", "auto", False)]
+    plans = build_plans(services, links, offered={"crave", "tubi"})
+    assert [(p.service_id, p.kind) for p in plans] == [("tubi", "deep_link"), ("crave", "open")]
+
+
+def test_stale_auto_link_is_not_offered() -> None:
+    # JustWatch no longer lists Tubi for this film; the stored auto link must not be offered.
+    links = [Link("tubi", "675222", "movie", "auto", True)]
+    assert build_plans([svc("tubi", 0, "41468")], links, offered=set()) == []
+
+
+def test_stored_auto_link_kept_while_service_still_offered() -> None:
+    links = [Link("tubi", "675222", "movie", "auto", False)]
+    plans = build_plans([svc("tubi", 0, "41468")], links, offered={"tubi"})
+    assert [(p.service_id, p.kind) for p in plans] == [("tubi", "deep_link")]
+
+
+def test_manual_link_offered_without_justwatch_offer() -> None:
+    links = [Link("crave", "61743", "movie", "manual", False)]
+    plans = build_plans([svc("tubi", 0, "41468"), svc("crave", 1, "1")], links, offered=set())
+    assert [(p.service_id, p.kind, p.link_source) for p in plans] == [("crave", "deep_link", "manual")]
+
+
+def test_stale_auto_link_does_not_shadow_manual_link() -> None:
+    links = [Link("crave", "1", "movie", "auto", True), Link("crave", "2", "movie", "manual", False)]
+    assert rank_services(["crave"], links, offered=set()) == [("crave", links[1])]
+
+
+def test_rank_services_direct_class_then_list_order() -> None:
     links = [
-        Link("tubi", "675222", "movie", "auto", False),
-        Link("prime", PRIME_GTI, "movie", "auto", True),
+        Link("prime", "p", "movie", "auto", False),       # unconfirmed
+        Link("tubi", "t", "movie", "auto", True),         # confirmed
+        Link("plex", "x", "movie", "manual", False),      # pasted
     ]
-    plans = build_plans(services, links, offered={"tubi", "prime"})
-    # A verified link beats an unverified one even on a lower-priority service.
-    assert [(p.service_id, p.kind) for p in plans] == [("prime", "deep_link"), ("tubi", "deep_link")]
-    unverified = [Link("tubi", "675222", "movie", "auto", False), Link("prime", PRIME_GTI, "movie", "auto", False)]
-    assert [p.service_id for p in build_plans(services, unverified, {"tubi", "prime"})] == ["tubi", "prime"]
+    order = ["crave", "prime", "tubi", "plex", "shudder"]
+    offered = {"crave", "prime", "tubi", "shudder"}
+    # Link kind does not reorder services: direct ones in list order, then open-only in list order.
+    assert [s for s, _ in rank_services(order, links, offered)] == ["prime", "tubi", "plex", "crave", "shudder"]
+
+
+def test_unconfirmed_higher_service_beats_confirmed_lower_service() -> None:
+    services = [svc("crave", 0, "1"), svc("prime", 1, "13")]
+    links = [Link("crave", "c", "movie", "auto", False), Link("prime", PRIME_GTI, "movie", "auto", True)]
+    assert [p.service_id for p in build_plans(services, links, {"crave", "prime"})] == ["crave", "prime"]
+
+
+def test_rank_services_ignores_services_not_in_order() -> None:
+    links = [Link("netflix", "n", "movie", "manual", False)]
+    assert rank_services(["tubi"], links, offered={"netflix", "tubi"}) == [("tubi", None)]
 
 
 def test_deep_link_plans_come_before_open_plans() -> None:
     services = [svc("prime", 0, "13"), svc("tubi", 1, "41468")]
     plans = build_plans(services, [Link("tubi", "675222", "movie", "auto", False)], offered={"tubi", "prime"})
     assert [(p.service_id, p.kind) for p in plans] == [("tubi", "deep_link"), ("prime", "open")]
-
-
-def test_service_rank_beats_playability_tier_and_config_order() -> None:
-    services = [svc("prime", 0, "13"), svc("tubi", 1, "41468")]
-    links = [Link("prime", PRIME_GTI, "movie", "auto", True)]
-    # Crave is open-only but ranked 1, so it beats a higher-priority verified deep link.
-    plans = build_plans(
-        [svc("crave", 2, "1"), *services], [Link("tubi", "675222", "movie", "auto", True), *links],
-        offered={"crave", "prime", "tubi"}, ranks={"crave": 1},
-    )
-    assert [p.service_id for p in plans] == ["crave", "prime", "tubi"]
-    # Same rank falls back to tier, then config order.
-    tied = build_plans(services, links, offered={"prime", "tubi"}, ranks={"prime": 1, "tubi": 1})
-    assert [p.service_id for p in tied] == ["prime", "tubi"]
 
 
 def test_prime_link_from_gti() -> None:

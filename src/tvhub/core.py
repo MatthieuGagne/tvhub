@@ -28,8 +28,8 @@ from .resolver import (
     links_from_offers,
     offered_services,
     plan_for,
+    rank_services,
     rule_for,
-    service_sort_key,
 )
 from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError
@@ -199,14 +199,9 @@ class Hub:
             if status is not None:
                 hit = replace(hit, seen=True, rating=status[0], liked=status[1])
             offered = offered_services(offers)
-            deep = set(links_from_offers(offers))
             if "toutv" in self.subscribed and _normalize_title(hit.title) in toutv_films:
                 offered.add("toutv")
-            priority = {s: i for i, s in enumerate(self.subscribed)}
-            ordered = sorted(
-                (s for s in self.subscribed if s in offered),
-                key=lambda s: service_sort_key(s, priority[s], 2 if s in deep else 3, self.service_rank),
-            )
+            ordered = [s for s, _ in rank_services(self.subscribed, [], offered)]
             names = tuple(rule_for(s).name for s in ordered)
             hits.append(replace(hit, available=names))
         return hits
@@ -279,7 +274,6 @@ class Hub:
                 library.list_services(conn, subscribed_only=True),
                 library.list_links(conn, film_id),
                 offered,
-                self.service_rank,
             )
         return {"film": film, "plans": [asdict(p) for p in plans], "offers": [asdict(o) for o in offers]}
 
