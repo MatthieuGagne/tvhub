@@ -23,8 +23,12 @@ class SearchHit:
     justwatch_id: str
 
 
+TouTvKind = Literal["film", "serie"]
+
+
 @dataclass(frozen=True)
-class TouTvFilm:
+class TouTvTitle:
+    kind: TouTvKind
     slug: str
     key: str
     title: str

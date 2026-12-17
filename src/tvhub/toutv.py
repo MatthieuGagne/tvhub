@@ -1,10 +1,11 @@
-"""ICI TOU.TV film catalog from its public catalog API."""
+"""ICI TOU.TV film and series catalogs from its public catalog API."""
 
 import httpx
 
-from .models import TouTvFilm
+from .models import TouTvKind, TouTvTitle
 
-TOUTV_URL = "https://services.radio-canada.ca/ott/catalog/v2/toutv/category/film"
+TOUTV_URL = "https://services.radio-canada.ca/ott/catalog/v2/toutv/category"
+TOUTV_KINDS: tuple[TouTvKind, ...] = ("film", "serie")
 TOUTV_PAGE_SIZE = 60
 TOUTV_TIMEOUT_S = 10.0
 
@@ -15,14 +16,12 @@ class TouTvError(Exception):
 
 class TouTv:
     def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
-        self._client = httpx.Client(
-            timeout=TOUTV_TIMEOUT_S, transport=transport, headers={"User-Agent": "Mozilla/5.0"}
-        )
+        self._transport = transport
 
-    def _fetch_page(self, page: int) -> tuple[list[TouTvFilm], int]:
+    def _fetch_page(self, client: httpx.Client, kind: TouTvKind, page: int) -> tuple[list[TouTvTitle], int]:
         try:
-            resp = self._client.get(
-                TOUTV_URL,
+            resp = client.get(
+                f"{TOUTV_URL}/{kind}",
                 params={"device": "web", "pageNumber": page, "pageSize": TOUTV_PAGE_SIZE},
             )
         except httpx.TransportError as e:
@@ -41,7 +40,7 @@ class TouTv:
             raise TouTvError(f"TOU.TV catalog data is malformed: {e}") from e
         if not isinstance(results, list):
             raise TouTvError("TOU.TV catalog data is malformed: results is not a list")
-        films: list[TouTvFilm] = []
+        titles: list[TouTvTitle] = []
         for item in results:
             try:
                 slug = str(item["url"]).strip("/")
@@ -51,8 +50,9 @@ class TouTv:
                 raise TouTvError(f"TOU.TV catalog entry is malformed: {e}") from e
             if not slug or not key or not title:
                 continue
-            films.append(
-                TouTvFilm(
+            titles.append(
+                TouTvTitle(
+                    kind=kind,
                     slug=slug,
                     key=key,
                     title=title,
@@ -60,11 +60,17 @@ class TouTv:
                     tier=str(item.get("tier") or ""),
                 )
             )
-        return films, total_pages
+        return titles, total_pages
 
-    def fetch_films(self) -> list[TouTvFilm]:
-        films, total_pages = self._fetch_page(1)
-        for page in range(2, total_pages + 1):
-            more, _ = self._fetch_page(page)
-            films.extend(more)
-        return films
+    def fetch_titles(self) -> list[TouTvTitle]:
+        titles: list[TouTvTitle] = []
+        with httpx.Client(
+            timeout=TOUTV_TIMEOUT_S, transport=self._transport, headers={"User-Agent": "Mozilla/5.0"}
+        ) as client:
+            for kind in TOUTV_KINDS:
+                page_titles, total_pages = self._fetch_page(client, kind, 1)
+                titles.extend(page_titles)
+                for page in range(2, total_pages + 1):
+                    more, _ = self._fetch_page(client, kind, page)
+                    titles.extend(more)
+        return titles

@@ -126,15 +126,15 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
     def diary() -> list[dict]:
         return hub.diary()
 
-    @app.get("/api/toutv/films")
-    def toutv_films() -> list[dict]:
-        return hub.toutv_films()
+    @app.get("/api/toutv/titles")
+    def toutv_titles(kind: Literal["film", "serie"] = "film") -> list[dict]:
+        return hub.toutv_titles(kind)
 
     @app.post("/api/toutv/refresh")
     def toutv_refresh() -> list[dict]:
-        return hub.refresh_toutv_films()
+        return hub.refresh_toutv_titles()
 
-    @app.post("/api/toutv/films/{slug}/launch")
+    @app.post("/api/toutv/titles/{slug}/launch")
     def toutv_launch(slug: str) -> dict:
         return hub.launch_toutv(slug)
 

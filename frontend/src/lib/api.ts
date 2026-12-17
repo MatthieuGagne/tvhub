@@ -73,7 +73,9 @@ export type ImportResult = {
   film_count: number;
   diary_count: number;
 };
-export type TouTvFilm = {
+export type TouTvKind = 'film' | 'serie';
+export type TouTvTitle = {
+  kind: TouTvKind;
   slug: string;
   key: string;
   title: string;
@@ -150,10 +152,10 @@ export const api = {
   playlists: () => call<PlaylistSummary[]>('GET', '/api/playlists'),
   playlist: (id: number) => call<PlaylistDetail>('GET', `/api/playlists/${id}`),
   diary: () => call<DiaryEntry[]>('GET', '/api/diary'),
-  toutvFilms: () => call<TouTvFilm[]>('GET', '/api/toutv/films'),
-  toutvRefresh: () => call<TouTvFilm[]>('POST', '/api/toutv/refresh'),
+  toutvTitles: (kind: TouTvKind) => call<TouTvTitle[]>('GET', `/api/toutv/titles?kind=${kind}`),
+  toutvRefresh: () => call<TouTvTitle[]>('POST', '/api/toutv/refresh'),
   toutvLaunch: (slug: string) =>
-    call<{ slug: string }>('POST', `/api/toutv/films/${encodeURIComponent(slug)}/launch`),
+    call<{ slug: string; kind: TouTvKind }>('POST', `/api/toutv/titles/${encodeURIComponent(slug)}/launch`),
 };
 
 const MESSAGES: Record<string, string> = {

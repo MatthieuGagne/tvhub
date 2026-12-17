@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, describe, type TouTvFilm } from './api';
+  import { api, describe, type TouTvKind, type TouTvTitle } from './api';
 
-  let films = $state<TouTvFilm[] | null>(null);
+  let kind = $state<TouTvKind>('film');
+  let byKind = $state<Record<TouTvKind, TouTvTitle[] | null>>({ film: null, serie: null });
   let query = $state('');
-  let submitted = $state('');
   let message = $state<string | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -14,22 +14,29 @@
   }
 
   let filtered = $derived(
-    (films ?? []).filter((film) => !submitted || normalize(film.title).includes(normalize(submitted))),
+    (byKind[kind] ?? []).filter(
+      (title) => !query.trim() || normalize(title.title).includes(normalize(query.trim())),
+    ),
   );
 
-  async function load() {
+  async function load(k: TouTvKind) {
+    if (byKind[k] !== null) return;
     try {
-      films = await api.toutvFilms();
+      byKind[k] = await api.toutvTitles(k);
     } catch (e) {
       error = describe(e);
     }
   }
-  onMount(load);
+  onMount(() => load('film'));
+
+  function selectKind(k: TouTvKind) {
+    kind = k;
+    message = null;
+    void load(k);
+  }
 
   function search(event: SubmitEvent) {
     event.preventDefault();
-    submitted = query.trim();
-    message = null;
   }
 
   async function refresh() {
@@ -37,7 +44,11 @@
     message = null;
     busy = true;
     try {
-      films = await api.toutvRefresh();
+      const all = await api.toutvRefresh();
+      byKind = {
+        film: all.filter((t) => t.kind === 'film'),
+        serie: all.filter((t) => t.kind === 'serie'),
+      };
     } catch (e) {
       error = describe(e);
     } finally {
@@ -45,12 +56,12 @@
     }
   }
 
-  async function launch(film: TouTvFilm) {
+  async function launch(title: TouTvTitle) {
     error = null;
     message = null;
     busy = true;
     try {
-      await api.toutvLaunch(film.slug);
+      await api.toutvLaunch(title.slug);
       message = 'Opened on TOU.TV';
     } catch (e) {
       error = describe(e);
@@ -62,26 +73,31 @@
 
 {#if error}<div class="card error">{error}</div>{/if}
 
+<div class="row">
+  <button class:primary={kind === 'film'} onclick={() => selectKind('film')}>Films</button>
+  <button class:primary={kind === 'serie'} onclick={() => selectKind('serie')}>Séries</button>
+</div>
+
 <form class="row" onsubmit={search}>
-  <input class="grow" placeholder="Search TOU.TV films" bind:value={query} />
+  <input class="grow" placeholder="Search TOU.TV {kind === 'film' ? 'films' : 'series'}" bind:value={query} />
   <button class="primary" type="submit" disabled={busy}>Search</button>
   <button type="button" onclick={refresh} disabled={busy}>Refresh</button>
 </form>
 
 {#if message}<div class="card">{message}</div>{/if}
 
-{#if films === null}
+{#if byKind[kind] === null}
   {#if !error}<p class="muted">Loading…</p>{/if}
 {:else if filtered.length === 0}
   <div class="card"><p class="muted">No films found</p></div>
 {:else}
-  {#each filtered as film (film.slug)}
-    <button class="film-row" disabled={busy} onclick={() => launch(film)}>
+  {#each filtered as title (title.slug)}
+    <button class="film-row" disabled={busy} onclick={() => launch(title)}>
       <span>
-        <strong>{film.title}</strong>
-        <span class="muted">{film.info}</span>
+        <strong>{title.title}</strong>
+        <span class="muted">{title.info}</span>
       </span>
-      {#if film.tier === 'Premium'}<span class="tag">Premium</span>{/if}
+      {#if title.tier === 'Premium'}<span class="tag">Premium</span>{/if}
     </button>
   {/each}
 {/if}
