@@ -1,0 +1,96 @@
+import json
+
+import httpx
+import pytest
+
+from tvhub.justwatch import JustWatch, JustWatchError
+from tvhub.models import StreamOffer
+
+SEARCH = {
+    "data": {"popularTitles": {"edges": [
+        {"node": {"id": "tm1538012", "content": {"title": "The Christmas Charade", "originalReleaseYear": 2024,
+                                                 "externalIds": {"tmdbId": "1359867"}}}},
+        {"node": {"id": "tm28600", "content": {"title": "Charade", "originalReleaseYear": 1963,
+                                               "externalIds": {"tmdbId": "4808"}}}},
+        {"node": {"id": "tm999", "content": {"title": "Charade", "originalReleaseYear": 2002,
+                                             "externalIds": {"tmdbId": None}}}},
+    ]}}
+}
+OFFERS = {
+    "data": {"node": {"offers": [
+        {"monetizationType": "ADS", "standardWebURL": "https://tubitv.com/movies/682992",
+         "package": {"clearName": "Tubi TV", "technicalName": "tubitv"}},
+        {"monetizationType": "BUY", "standardWebURL": "https://app.primevideo.com/detail?gti=amzn1.dv.gti.5ab8",
+         "package": {"clearName": "Amazon Video", "technicalName": "amazon"}},
+        {"monetizationType": "FLATRATE", "standardWebURL": "https://app.primevideo.com/detail?gti=amzn1.dv.gti.30b6",
+         "package": {"clearName": "Amazon Prime Video", "technicalName": "amazonprimevideo"}},
+        {"monetizationType": "FREE", "standardWebURL": "https://www.hoopladigital.com/title/11490644",
+         "package": {"clearName": "Hoopla", "technicalName": "hoopla"}},
+        {"monetizationType": "FREE", "standardWebURL": "https://www.hoopladigital.com/title/11490644",
+         "package": {"clearName": "Hoopla", "technicalName": "hoopla"}},
+    ]}}
+}
+
+
+class FakeJustWatchApi:
+    def __init__(self, responses: list[dict] | None = None, status: int = 200) -> None:
+        self.responses = responses or []
+        self.status = status
+        self.requests: list[dict] = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(json.loads(request.content))
+        return httpx.Response(self.status, json=self.responses.pop(0) if self.responses else {})
+
+
+def make(api: FakeJustWatchApi) -> JustWatch:
+    return JustWatch(country="CA", transport=httpx.MockTransport(api.handle))
+
+
+def test_find_id_by_tmdb() -> None:
+    api = FakeJustWatchApi([SEARCH])
+    assert make(api).find_id("Charade", 1963, 4808) == "tm28600"
+    variables = api.requests[0]["variables"]
+    assert variables["q"] == "Charade" and variables["c"] == "CA"
+
+
+def test_find_id_tmdb_mismatch_returns_none() -> None:
+    assert make(FakeJustWatchApi([SEARCH])).find_id("Charade", 1963, 1) is None
+
+
+def test_find_id_falls_back_to_title_and_year_without_tmdb() -> None:
+    assert make(FakeJustWatchApi([SEARCH])).find_id("charade", 2002, None) == "tm999"
+    assert make(FakeJustWatchApi([SEARCH])).find_id("Charade", 1999, None) is None
+
+
+def test_offers_keep_playable_and_dedupe() -> None:
+    api = FakeJustWatchApi([OFFERS])
+    assert make(api).offers("tm28600") == [
+        StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/682992"),
+        StreamOffer("amazonprimevideo", "Amazon Prime Video", "https://app.primevideo.com/detail?gti=amzn1.dv.gti.30b6"),
+        StreamOffer("hoopla", "Hoopla", "https://www.hoopladigital.com/title/11490644"),
+    ]
+    assert api.requests[0]["variables"]["id"] == "tm28600"
+
+
+def test_graphql_errors_raise() -> None:
+    api = FakeJustWatchApi([{"errors": [{"message": "boom"}]}])
+    with pytest.raises(JustWatchError, match="boom"):
+        make(api).offers("tm1")
+
+
+def test_http_error_raises() -> None:
+    with pytest.raises(JustWatchError, match="503"):
+        make(FakeJustWatchApi(status=503)).offers("tm1")
+
+
+def test_unreachable_raises() -> None:
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route", request=request)
+
+    with pytest.raises(JustWatchError):
+        JustWatch(transport=httpx.MockTransport(down)).offers("tm1")
+
+
+def test_unknown_node_gives_no_offers() -> None:
+    assert make(FakeJustWatchApi([{"data": {"node": None}}])).offers("tm0") == []

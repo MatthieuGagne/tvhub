@@ -17,9 +17,6 @@ def register(sub: argparse._SubParsersAction) -> None:
     film.add_argument("ref", help="Letterboxd film URL or slug")
     film.set_defaults(func=_film)
 
-    offers = lsub.add_parser("offers", help="streaming offers with the services' own URLs")
-    offers.add_argument("ref")
-    offers.set_defaults(func=_offers)
 
     log = lsub.add_parser("log", help="log a diary entry (dry-run unless --post)")
     log.add_argument("ref")
@@ -39,13 +36,6 @@ def _film(config: Config, args: argparse.Namespace) -> None:
     print(f"slug: {info.slug}")
     print(f"poster: {info.poster_url}")
 
-
-def _offers(config: Config, args: argparse.Namespace) -> None:
-    offers = make_letterboxd(config).stream_offers(slug_from_ref(args.ref))
-    if not offers:
-        print("no streaming offers")
-    for offer in offers:
-        print(f"{offer.service_id}\t{offer.service_name}\t{offer.target_url}")
 
 
 def _log(config: Config, args: argparse.Namespace) -> None:

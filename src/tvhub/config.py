@@ -13,6 +13,7 @@ class Config:
     db_path: Path = Path("data/tvhub.db")
     services: tuple[str, ...] = DEFAULT_SERVICES
     lbd: str = "lbd"
+    country: str = "CA"
 
 
 def load_config(path: Path) -> Config:
@@ -27,4 +28,5 @@ def load_config(path: Path) -> Config:
         db_path=Path(data.get("db_path", defaults.db_path)),
         services=tuple(data.get("services", defaults.services)),
         lbd=data.get("lbd", defaults.lbd),
+        country=data.get("country", defaults.country),
     )

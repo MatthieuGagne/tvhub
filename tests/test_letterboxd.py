@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from tvhub.letterboxd import Letterboxd, LbdError, film_url, slug_from_ref
-from tvhub.models import LogRequest, StreamOffer
+from tvhub.letterboxd import Letterboxd, LbdError, LbdNotFound, film_url, slug_from_ref
+from tvhub.models import LogRequest
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -28,20 +28,46 @@ def test_slug_from_ref() -> None:
         slug_from_ref("The Thing")
 
 
-def test_film_parses_recorded_output() -> None:
-    runner = FakeRunner({"film": (FIXTURES / "lbd_film_notld.json").read_text(encoding="utf-8")})
+PAGE_HTML = '<body class="film backdropped" data-tmdb-id="10331" data-tmdb-type="movie">'
+
+
+def film_runner(film_json: str, page: str = PAGE_HTML) -> FakeRunner:
+    return FakeRunner({"film": film_json, "web": page})
+
+
+def test_film_parses_recorded_output_and_tmdb_id() -> None:
+    runner = film_runner((FIXTURES / "lbd_film_notld.json").read_text(encoding="utf-8"))
     info = Letterboxd(runner).film("night-of-the-living-dead")
-    assert runner.calls == [["film", "night-of-the-living-dead", "--format", "json"]]
+    assert runner.calls == [
+        ["film", "night-of-the-living-dead", "--format", "json"],
+        ["web", "get", "/film/night-of-the-living-dead/", "--format", "raw"],
+    ]
     assert info.slug == "night-of-the-living-dead"
     assert info.title == "Night of the Living Dead"
     assert info.year == 1968
     assert info.director == "George A. Romero"
     assert info.runtime == 96
     assert info.poster_url == "https://letterboxd.com/film/night-of-the-living-dead/image-230/"
+    assert info.tmdb_id == 10331
+
+
+def test_film_without_tmdb_id_on_page() -> None:
+    runner = film_runner((FIXTURES / "lbd_film_notld.json").read_text(encoding="utf-8"), page="<body>")
+    assert Letterboxd(runner).film("night-of-the-living-dead").tmdb_id is None
+
+
+def test_unknown_film_raises_not_found() -> None:
+    # Observed for the non-existent slug charade-1963: lbd returns placeholders instead of failing.
+    placeholder = json.dumps({"name": "Charade 1963", "year": None, "slug": "charade-1963", "uid": None,
+                              "lid": None, "directors": [], "raw_json": {}})
+    runner = film_runner(placeholder)
+    with pytest.raises(LbdNotFound):
+        Letterboxd(runner).film("charade-1963")
+    assert runner.calls == [["film", "charade-1963", "--format", "json"]]
 
 
 def test_film_unexpected_output_raises() -> None:
-    runner = FakeRunner({"film": json.dumps({"slug": "x"})})
+    runner = film_runner(json.dumps({"slug": "x", "uid": "film:1"}))
     with pytest.raises(LbdError) as exc:
         Letterboxd(runner).film("x")
     assert "name" in exc.value.detail
@@ -49,23 +75,7 @@ def test_film_unexpected_output_raises() -> None:
 
 def test_film_invalid_json_raises() -> None:
     with pytest.raises(LbdError):
-        Letterboxd(FakeRunner({"film": "Error: nope"})).film("x")
-
-
-def test_stream_offers_decodes_targets_and_skips_rentals() -> None:
-    runner = FakeRunner({"watch": (FIXTURES / "lbd_watch.json").read_text(encoding="utf-8")})
-    offers = Letterboxd(runner).stream_offers("example")
-    assert runner.calls == [["watch", "https://letterboxd.com/film/example/", "--format", "json"]]
-    assert offers == [
-        StreamOffer("tubi-tv", "Tubi TV", "https://tubitv.com/movies/675222"),
-        StreamOffer(
-            "amazon-prime-video",
-            "Amazon Prime Video",
-            "https://app.primevideo.com/detail?gti=amzn1.dv.gti.20bc4553-b941-cf85-1b93-d39251f0cca2",
-        ),
-        StreamOffer("crave", "Crave", "https://www.crave.ca/en/movie/oppenheimer-61743"),
-        StreamOffer("netflix", "Netflix", "https://www.netflix.com/title/81928701"),
-    ]
+        Letterboxd(film_runner("Error: nope")).film("x")
 
 
 def test_log_builds_full_command() -> None:

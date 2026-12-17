@@ -8,3 +8,5 @@ db_path = "data/tvhub.db"
 services = ["tubi"]
 # lbd executable name or full path
 lbd = "lbd"
+# JustWatch country for streaming availability (ISO 3166-1 alpha-2)
+country = "CA"

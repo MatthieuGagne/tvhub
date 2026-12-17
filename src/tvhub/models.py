@@ -10,15 +10,16 @@ class FilmInfo:
     poster_url: str | None
     runtime: int | None
     director: str | None
+    tmdb_id: int | None
 
 
 @dataclass(frozen=True)
 class StreamOffer:
-    """One 'stream' option from `lbd watch`, with the service's own URL."""
+    """One playable offer from JustWatch."""
 
-    service_id: str  # lbd/JustWatch id, e.g. "tubi-tv", "amazon-prime-video", "crave"
-    service_name: str
-    target_url: str
+    service_id: str  # JustWatch package technicalName, e.g. "tubitv", "amazonprimevideo"
+    service_name: str  # JustWatch package clearName
+    target_url: str  # the service's own URL for the title
 
 
 @dataclass(frozen=True)

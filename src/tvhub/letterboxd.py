@@ -6,14 +6,14 @@ import re
 import subprocess
 from collections.abc import Callable
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
 
-from .models import FilmInfo, LogRequest, StreamOffer
+from .models import FilmInfo, LogRequest
 
 Runner = Callable[[list[str]], str]
 LBD_TIMEOUT_S = 60
 _URL_SLUG_RE = re.compile(r"letterboxd\.com/film/([a-z0-9-]+)")
 _BARE_SLUG_RE = re.compile(r"^[a-z0-9-]+$")
+_TMDB_RE = re.compile(r'data-tmdb-id="(\d+)"')
 
 
 class LbdError(Exception):
@@ -24,6 +24,10 @@ class LbdError(Exception):
 
 
 class LbdMissing(LbdError):
+    pass
+
+
+class LbdNotFound(LbdError):
     pass
 
 
@@ -65,12 +69,6 @@ def subprocess_runner(exe: str = "lbd") -> Runner:
     return run
 
 
-def _target_url(url: str) -> str:
-    """JustWatch click-out URLs carry the service URL in their `r` parameter."""
-    r = parse_qs(urlsplit(url).query).get("r")
-    return r[0] if r else url
-
-
 class Letterboxd:
     def __init__(self, runner: Runner) -> None:
         self._run = runner
@@ -86,31 +84,26 @@ class Letterboxd:
         args = ["film", slug, "--format", "json"]
         data = self._json(args)
         try:
+            if not data.get("uid"):
+                # lbd answers a non-existent slug with placeholder data instead of failing.
+                raise LbdNotFound(" ".join(args), f"Letterboxd has no film {slug!r}")
             raw = data.get("raw_json") or {}
             directors = data.get("directors") or []
-            return FilmInfo(
-                slug=data["slug"],
-                title=data["name"],
-                year=data.get("year"),
-                poster_url=(data.get("poster_urls") or {}).get("image230"),
-                runtime=raw.get("runTime"),
-                director=", ".join(directors) or None,
-            )
+            info_slug = data["slug"]
+            title = data["name"]
         except (KeyError, TypeError, AttributeError) as e:
             raise LbdError(" ".join(args), f"unexpected output, missing {e}") from e
-
-    def stream_offers(self, slug: str) -> list[StreamOffer]:
-        args = ["watch", film_url(slug), "--format", "json"]
-        data = self._json(args)
-        try:
-            return [
-                StreamOffer(service_id=svc["service_id"], service_name=svc["service"], target_url=_target_url(opt["url"]))
-                for svc in data["services"]
-                for opt in svc.get("options", [])
-                if opt["type"] == "stream"
-            ]
-        except (KeyError, TypeError, AttributeError) as e:
-            raise LbdError(" ".join(args), f"unexpected output, missing {e}") from e
+        page = self._run(["web", "get", f"/film/{info_slug}/", "--format", "raw"])
+        tmdb = _TMDB_RE.search(page)
+        return FilmInfo(
+            slug=info_slug,
+            title=title,
+            year=data.get("year"),
+            poster_url=(data.get("poster_urls") or {}).get("image230"),
+            runtime=raw.get("runTime"),
+            director=", ".join(directors) or None,
+            tmdb_id=int(tmdb.group(1)) if tmdb else None,
+        )
 
     def log(self, slug: str, req: LogRequest, *, dry_run: bool = False) -> str:
         args = ["log", film_url(slug), "--date", req.watched_date.isoformat()]
