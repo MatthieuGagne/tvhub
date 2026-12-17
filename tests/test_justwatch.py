@@ -58,6 +58,15 @@ def test_find_id_tmdb_mismatch_returns_none() -> None:
     assert make(FakeJustWatchApi([SEARCH])).find_id("Charade", 1963, 1) is None
 
 
+def test_find_id_tolerates_null_external_ids() -> None:
+    search = {"data": {"popularTitles": {"edges": [
+        {"node": {"id": "tm1", "content": {"title": "Charade", "originalReleaseYear": 1963, "externalIds": None}}},
+        {"node": {"id": "tm28600", "content": {"title": "Charade", "originalReleaseYear": 1963,
+                                               "externalIds": {"tmdbId": "4808"}}}},
+    ]}}}
+    assert make(FakeJustWatchApi([search])).find_id("Charade", 1963, 4808) == "tm28600"
+
+
 def test_find_id_falls_back_to_title_and_year_without_tmdb() -> None:
     assert make(FakeJustWatchApi([SEARCH])).find_id("charade", 2002, None) == "tm999"
     assert make(FakeJustWatchApi([SEARCH])).find_id("Charade", 1999, None) is None

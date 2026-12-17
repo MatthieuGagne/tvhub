@@ -60,7 +60,8 @@ class JustWatch:
         if tmdb_id is not None:
             wanted = str(tmdb_id)
             return next(
-                (n["id"] for n in nodes if (n.get("content") or {}).get("externalIds", {}).get("tmdbId") == wanted),
+                (n["id"] for n in nodes
+                 if ((n.get("content") or {}).get("externalIds") or {}).get("tmdbId") == wanted),
                 None,
             )
         for node in nodes:
