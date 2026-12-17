@@ -4,7 +4,7 @@ import argparse
 import time
 
 from ..config import Config
-from ..core import wait_for_channel
+from ..core import press_post_launch_key, wait_for_channel
 from ..roku import Roku, RokuError, discover
 from .common import make_roku
 
@@ -25,6 +25,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     launch.add_argument("--media-type", default="movie")
     launch.add_argument("--key", help="key to press once the channel is active, e.g. Select or Play")
     launch.add_argument("--settle", type=float, default=0.0, help="seconds to wait after the channel activates")
+    launch.add_argument("--attempts", type=int, default=1, help="how many times to press --key until the player opens")
+    launch.add_argument("--retry", type=float, default=0.0, help="seconds between --key presses")
     launch.add_argument("--seconds", type=int, default=20, help="how long to watch the player state")
     launch.set_defaults(func=_launch)
 
@@ -73,7 +75,9 @@ def _launch(config: Config, args: argparse.Namespace) -> None:
         if wait_for_channel(roku, args.channel, sleep=time.sleep):
             if args.settle:
                 time.sleep(args.settle)
-            roku.keypress(args.key)
+            press_post_launch_key(
+                roku, args.key, attempts=args.attempts, retry_s=args.retry, sleep=time.sleep,
+            )
             print(f"pressed {args.key}")
         else:
             print(f"channel {args.channel} did not become active; skipped {args.key}")

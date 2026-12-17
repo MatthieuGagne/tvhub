@@ -6,7 +6,15 @@ import pytest
 from fake_roku import FakeRoku
 from stub_justwatch import POSTER_URL, StubJustWatch
 from tvhub import db, library
-from tvhub.core import POST_LAUNCH_CHANNEL_TIMEOUT_S, POST_LAUNCH_POLL_INTERVAL_S, VERIFY_DELAY_S, Conflict, Hub, NotFound
+from tvhub.core import (
+    POST_LAUNCH_CHANNEL_TIMEOUT_S,
+    POST_LAUNCH_POLL_INTERVAL_S,
+    VERIFY_DELAY_S,
+    Conflict,
+    Hub,
+    NotFound,
+    press_post_launch_key,
+)
 from tvhub.letterboxd import Letterboxd, LbdError
 from tvhub.models import LogRequest
 from tvhub.resolver import rule_for
@@ -250,14 +258,17 @@ def test_startup_does_not_raise_when_pending_post_fails(tmp_path: Path) -> None:
 def test_play_prime_presses_post_launch_key(env) -> None:
     hub, fake, _, sleeps = env
     fid = film_id(hub)
+    fake.state = "play"
     fake.calls.clear()
     hub.play(fid, "prime", "deep_link")
+    rule = rule_for("prime")
     assert fake.calls == [
         ("POST", f"/launch/13?contentId={PRIME_GTI}&mediaType=movie"),
         ("GET", "/query/active-app"),
-        ("POST", f"/keypress/{rule_for('prime').post_launch_key}"),
+        ("POST", f"/keypress/{rule.post_launch_key}"),
+        ("GET", "/query/media-player"),
     ]
-    assert sleeps == [rule_for("prime").post_launch_settle_s]
+    assert sleeps == [rule.post_launch_settle_s, rule.post_launch_retry_s]
 
 
 def test_play_prime_waits_for_channel_then_settles_before_key(tmp_path: Path) -> None:
@@ -266,10 +277,13 @@ def test_play_prime_waits_for_channel_then_settles_before_key(tmp_path: Path) ->
     sleeps: list[float] = []
 
     def sleep(seconds: float) -> None:
-        assert not any(path.startswith("/keypress/") for _, path in fake.calls)
         sleeps.append(seconds)
         if len(sleeps) == 2:
             fake.active = ("13", "Prime Video")
+        if len(sleeps) == 3:
+            assert not any(path.startswith("/keypress/") for _, path in fake.calls)
+        if len(sleeps) == 4:
+            fake.state = "play"
 
     hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(),
               lambda: Roku("x", transport=fake.transport), ["tubi", "prime"], sleep=sleep)
@@ -277,14 +291,66 @@ def test_play_prime_waits_for_channel_then_settles_before_key(tmp_path: Path) ->
     fid = film_id(hub)
     fake.calls.clear()
     hub.play(fid, "prime", "deep_link")
-    assert sleeps == [0.5, 0.5, rule_for("prime").post_launch_settle_s]
+    rule = rule_for("prime")
+    assert sleeps == [0.5, 0.5, rule.post_launch_settle_s, rule.post_launch_retry_s]
     assert fake.calls == [
         ("POST", f"/launch/13?contentId={PRIME_GTI}&mediaType=movie"),
         ("GET", "/query/active-app"),
         ("GET", "/query/active-app"),
         ("GET", "/query/active-app"),
         ("POST", "/keypress/Select"),
+        ("GET", "/query/media-player"),
     ]
+
+
+def test_play_prime_stops_pressing_key_once_player_opens(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        if seconds == rule_for("prime").post_launch_retry_s and sleeps.count(rule_for("prime").post_launch_retry_s) == 2:
+            fake.state = "play"
+
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tubi", "prime"], sleep=sleep)
+    hub.startup()
+    fid = film_id(hub)
+    fake.calls.clear()
+    hub.play(fid, "prime", "deep_link")
+    rule = rule_for("prime")
+    assert [path for _, path in fake.calls].count(f"/keypress/{rule.post_launch_key}") == 2
+    assert [path for _, path in fake.calls].count("/query/media-player") == 2
+    assert sleeps == [rule.post_launch_settle_s, rule.post_launch_retry_s, rule.post_launch_retry_s]
+
+
+def test_play_prime_stops_pressing_key_at_max_attempts(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    sleeps: list[float] = []
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tubi", "prime"], sleep=sleeps.append)
+    hub.startup()
+    fid = film_id(hub)
+    fake.calls.clear()
+    hub.play(fid, "prime", "deep_link")
+    rule = rule_for("prime")
+    assert rule.post_launch_attempts == 4
+    assert [path for _, path in fake.calls].count(f"/keypress/{rule.post_launch_key}") == 4
+    assert [path for _, path in fake.calls].count("/query/media-player") == 4
+    assert sleeps == [rule.post_launch_settle_s] + [rule.post_launch_retry_s] * 4
+
+
+def test_one_post_launch_attempt_presses_key_once(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    fake.state = "close"
+    fake.calls.clear()
+    sleeps: list[float] = []
+    press_post_launch_key(
+        Roku("x", transport=fake.transport), "Select", attempts=1, retry_s=0.0, sleep=sleeps.append,
+    )
+    assert fake.calls == [("POST", "/keypress/Select"), ("GET", "/query/media-player")]
+    assert sleeps == []
+    assert rule_for("tubi").post_launch_attempts == 1
 
 
 def test_play_prime_skips_key_when_channel_never_activates(tmp_path: Path, caplog) -> None:

@@ -41,6 +41,22 @@ def wait_for_channel(roku: Roku, channel_id: str, *, sleep: Callable[[float], No
     return False
 
 
+def press_post_launch_key(
+    roku: Roku, key: str, *, attempts: int, retry_s: float, sleep: Callable[[float], None]
+) -> None:
+    """Press key until the player leaves state close, at most attempts times."""
+    for _ in range(attempts):
+        roku.keypress(key)
+        if retry_s:
+            sleep(retry_s)
+        try:
+            media = roku.media_player()
+        except RokuError:
+            return
+        if media.state != "close":
+            return
+
+
 class NotFound(Exception):
     pass
 
@@ -159,10 +175,13 @@ class Hub:
         roku.launch(plan.channel_id, params)
         if plan.post_launch_key:
             if wait_for_channel(roku, plan.channel_id or "", sleep=self.sleep):
-                settle = rule_for(service_id).post_launch_settle_s
-                if settle:
-                    self.sleep(settle)
-                roku.keypress(plan.post_launch_key)
+                rule = rule_for(service_id)
+                if rule.post_launch_settle_s:
+                    self.sleep(rule.post_launch_settle_s)
+                press_post_launch_key(
+                    roku, plan.post_launch_key,
+                    attempts=rule.post_launch_attempts, retry_s=rule.post_launch_retry_s, sleep=self.sleep,
+                )
             else:
                 log.warning(
                     "channel %s did not become active within %.0f s; skipping key %s",

@@ -17,6 +17,8 @@ class ServiceRule:
     media_type: str = "movie"
     post_launch_key: str | None = None
     post_launch_settle_s: float = 0.0
+    post_launch_attempts: int = 1
+    post_launch_retry_s: float = 0.0
 
 
 RULES: tuple[ServiceRule, ...] = (
@@ -38,6 +40,8 @@ RULES: tuple[ServiceRule, ...] = (
         url_re=r"[?&]gti=(amzn1\.dv\.gti\.[0-9a-f-]+)",
         post_launch_key="Select",  # Checkpoint 7a: GTI launches the profile picker; Select picks the profile
         post_launch_settle_s=6.0,  # C7b: the profile picker takes a few seconds to appear
+        post_launch_attempts=4,  # C7b: the picker sometimes ignores the first Select
+        post_launch_retry_s=4.0,  # C7b: wait for the player to open before checking/retrying
     ),
 )
 _BY_ID = {r.id: r for r in RULES}
