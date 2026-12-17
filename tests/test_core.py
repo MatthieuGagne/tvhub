@@ -217,6 +217,25 @@ def test_play_disney_deep_link_presses_select_once_after_settle(tmp_path: Path) 
     assert len(sleeps) == 1 + round(rule_for("disney").post_launch_retry_s / POST_LAUNCH_PLAYER_POLL_S)
 
 
+def test_play_shudder_deep_link_launches_film_directly(tmp_path: Path) -> None:
+    shudder = StreamOffer("shudder", "Shudder", "https://watch.shudder.com/interstitial/826433")
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(offers=[shudder]),
+              lambda: Roku("x", transport=fake.transport), ["shudder"], sleep=lambda s: None)
+    hub.startup()
+    fid = film_id(hub)
+    detail = hub.film_detail(SLUG)
+    assert [(p["service_id"], p["kind"], p["content_id"]) for p in detail["plans"]] == [
+        ("shudder", "deep_link", "826433")
+    ]
+    fake.calls.clear()
+    session_id, plan = hub.play(fid, "shudder", "deep_link")
+    assert plan.kind == "deep_link"
+    assert fake.calls == [("POST", "/launch/59997?contentId=826433&mediaType=movie")]
+    s = hub.session(session_id)
+    assert (s["status"], s["launch_check"], s["plan"], s["film_id"]) == ("playing", "pending", "deep_link", fid)
+
+
 def test_play_tv5_launches_without_content_id(tmp_path: Path) -> None:
     fake = FakeRoku()
     hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(),

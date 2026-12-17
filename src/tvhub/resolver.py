@@ -111,6 +111,24 @@ RULES: tuple[ServiceRule, ...] = (
         post_launch_key=None,
         always_offered=True,
     ),
+    ServiceRule(
+        id="shudder",
+        name="Shudder",
+        channel_id="59997",
+        app_name_re=r"^Shudder$",
+        offer_service_re=r"^shudder$",
+        url_re=r"watch\.shudder\.com/interstitial/(\d+)",
+        post_launch_key=None,  # 2026-12-16: deep link played the film directly with no key press or profile picker
+    ),
+    ServiceRule(
+        id="midnightpulp",
+        name="Midnight Pulp",
+        channel_id="17639",
+        app_name_re=r"^Midnight Pulp$",
+        offer_service_re=r"^midnightpulp$",
+        url_re=r"midnightpulp\.com/details/([0-9a-f]{24})(?:/|$)",
+        post_launch_key=None,  # 2026-12-16: deep link played the film directly with no key press
+    ),
 )
 _BY_ID = {r.id: r for r in RULES}
 

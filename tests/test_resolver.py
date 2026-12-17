@@ -227,3 +227,55 @@ def test_toutv_not_offered_when_unsubscribed() -> None:
 def test_toutv_always_offered_even_without_justwatch_offers() -> None:
     plans = build_plans([svc("toutv", 0, "634176")], [], offered=set())
     assert [(p.service_id, p.kind, p.content_id) for p in plans] == [("toutv", "open", None)]
+
+
+SHUDDER = StreamOffer("shudder", "Shudder", "https://watch.shudder.com/interstitial/826433")
+SHUDDER_AMAZON = StreamOffer(
+    "amazonshudder", "Shudder Amazon Channel", "https://watch.shudder.com/interstitial/826433"
+)
+SHUDDER_APPLETV = StreamOffer(
+    "appletvshudder", "Shudder Apple TV Channel", "https://watch.shudder.com/interstitial/826433"
+)
+MIDNIGHT_PULP = StreamOffer(
+    "midnightpulp", "Midnight Pulp",
+    "https://www.midnightpulp.com/details/646470ee5d6c15092387cf58/basket-case",
+)
+MIDNIGHT_PULP_NO_SLUG = StreamOffer(
+    "midnightpulp", "Midnight Pulp", "https://www.midnightpulp.com/details/646470ee5d6c15092387cf58"
+)
+MIDNIGHT_PULP_BAD_ID = StreamOffer(
+    "midnightpulp", "Midnight Pulp", "https://www.midnightpulp.com/details/646470ee5d6c15092387cf5/basket-case"
+)
+
+
+def test_shudder_rule_deep_links_and_ignores_amazon_apple_channels() -> None:
+    rule = rule_for("shudder")
+    assert (rule.channel_id, rule.app_name_re, rule.post_launch_key) == ("59997", r"^Shudder$", None)
+    assert offered_services([SHUDDER]) == {"shudder"}
+    assert links_from_offers([SHUDDER]) == {"shudder": ("826433", "movie")}
+    assert offered_services([SHUDDER_AMAZON, SHUDDER_APPLETV]) == set()
+    assert links_from_offers([SHUDDER_AMAZON, SHUDDER_APPLETV]) == {}
+
+
+def test_midnightpulp_rule_deep_links_hex_id() -> None:
+    rule = rule_for("midnightpulp")
+    assert (rule.channel_id, rule.app_name_re, rule.post_launch_key) == ("17639", r"^Midnight Pulp$", None)
+    assert offered_services([MIDNIGHT_PULP]) == {"midnightpulp"}
+    assert links_from_offers([MIDNIGHT_PULP]) == {"midnightpulp": ("646470ee5d6c15092387cf58", "movie")}
+    assert links_from_offers([MIDNIGHT_PULP_NO_SLUG]) == {"midnightpulp": ("646470ee5d6c15092387cf58", "movie")}
+    assert links_from_offers([MIDNIGHT_PULP_BAD_ID]) == {}
+
+
+def test_build_plans_includes_shudder_and_midnightpulp_in_priority_order() -> None:
+    services = [svc("shudder", 0, "59997"), svc("midnightpulp", 1, "17639")]
+    links = [
+        Link("shudder", "826433", "movie", "auto", True),
+        Link("midnightpulp", "646470ee5d6c15092387cf58", "movie", "auto", True),
+    ]
+    plans = build_plans(services, links, offered={"shudder", "midnightpulp"})
+    assert [(p.service_id, p.kind, p.channel_id, p.content_id, p.post_launch_key) for p in plans] == [
+        ("shudder", "deep_link", "59997", "826433", None),
+        ("midnightpulp", "deep_link", "17639", "646470ee5d6c15092387cf58", None),
+    ]
+    assert [p.service_id for p in build_plans(list(reversed(services)), list(reversed(links)),
+                                              {"shudder", "midnightpulp"})] == ["shudder", "midnightpulp"]
