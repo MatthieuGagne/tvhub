@@ -54,6 +54,27 @@ RULES: tuple[ServiceRule, ...] = (
         post_launch_key=None,
     ),
     ServiceRule(
+        id="disney",
+        name="Disney+",
+        channel_id="291097",
+        app_name_re=r"^Disney Plus$",
+        offer_service_re=r"^disneyplus$",
+        url_re=r"disneyplus\.com/(?:(?:play|video)/|browse/entity-)([a-f0-9-]+)",
+        post_launch_key="Select",  # 2026-12-17: profile picker; Select picks the default profile and playback starts
+        post_launch_settle_s=5.0,  # picker accepts Select ~10 s after launch
+        post_launch_attempts=1,  # player opens 12-24 s after Select; a second Select while loading pauses playback
+        post_launch_retry_s=30.0,  # poll media-player up to 30 s after the single Select
+    ),
+    ServiceRule(
+        id="appletv",
+        name="Apple TV",
+        channel_id="551012",
+        app_name_re=r"^Apple TV$",
+        offer_service_re=r"^appletvplus$",
+        url_re=r"(?!)",  # 2026-12-17: the Roku Apple TV app ignores deep links; open-channel only
+        post_launch_key=None,
+    ),
+    ServiceRule(
         id="nfb",
         name="NFB/ONF",
         channel_id="27229",

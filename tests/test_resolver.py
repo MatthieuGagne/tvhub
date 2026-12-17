@@ -127,6 +127,46 @@ def test_crave_rule_discovers_channel() -> None:
     assert links_from_offers([CRAVE]) == {}
 
 
+DISNEY = StreamOffer(
+    "disneyplus", "Disney Plus",
+    "https://www.disneyplus.com/browse/entity-328b0ec7-6e50-4ead-aa7f-c8bb92e6f08a",
+)
+DISNEY_PLAY = StreamOffer(
+    "disneyplus", "Disney Plus", "https://www.disneyplus.com/play/f63db666-b097-4c61-99c1-b778de2d4ae1"
+)
+DISNEY_VIDEO = StreamOffer(
+    "disneyplus", "Disney Plus", "https://www.disneyplus.com/video/f63db666-b097-4c61-99c1-b778de2d4ae1"
+)
+APPLE_TV = StreamOffer(
+    "appletvplus", "Apple TV",
+    "https://tv.apple.com/ca/movie/coda/umc.cmc.3eh9r5iz32ggdm4ccvw5igiir?at=1000l3V2",
+)
+APPLE_STORE = StreamOffer(
+    "itunes", "Apple TV Store", "https://tv.apple.com/ca/movie/encanto/umc.cmc.3uji6fbqdcps9k4oxy1ikddrs"
+)
+
+
+def test_disney_rule_deep_links_and_profile_key() -> None:
+    rule = rule_for("disney")
+    assert (rule.channel_id, rule.app_name_re, rule.post_launch_key) == ("291097", r"^Disney Plus$", "Select")
+    assert rule.post_launch_attempts == 1
+    assert offered_services([DISNEY]) == {"disney"}
+    uuid = "328b0ec7-6e50-4ead-aa7f-c8bb92e6f08a"
+    assert links_from_offers([DISNEY]) == {"disney": (uuid, "movie")}
+    assert links_from_offers([DISNEY_PLAY]) == {"disney": ("f63db666-b097-4c61-99c1-b778de2d4ae1", "movie")}
+    assert links_from_offers([DISNEY_VIDEO]) == {"disney": ("f63db666-b097-4c61-99c1-b778de2d4ae1", "movie")}
+
+
+def test_appletv_rule_is_open_only() -> None:
+    rule = rule_for("appletv")
+    assert (rule.channel_id, rule.app_name_re, rule.post_launch_key) == ("551012", r"^Apple TV$", None)
+    assert offered_services([APPLE_TV]) == {"appletv"}
+    assert links_from_offers([APPLE_TV]) == {}
+    assert offered_services([APPLE_STORE]) == set()
+    plans = build_plans([svc("appletv", 0, "551012")], [], offered={"appletv"})
+    assert [(p.service_id, p.kind, p.content_id) for p in plans] == [("appletv", "open", None)]
+
+
 NFB = StreamOffer("nfb", "NFB Films", "https://www.nfb.ca/film/physics-of-sorrow/")
 NFB_UNDERSCORE = StreamOffer("nfb", "NFB Films", "https://www.nfb.ca/film/amina_profile/")
 TV5 = StreamOffer("tv5unis", "TV5+", "https://www.tv5unis.ca/film/some-slug")
