@@ -3,7 +3,7 @@
 import socket
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
 
@@ -17,6 +17,19 @@ SSDP_REQUEST = (
     'Man: "ssdp:discover"\r\n'
     "ST: roku:ecp\r\n\r\n"
 )
+
+
+# ECP keys the phone remote may send; `Lit_<char>` keys are allowed separately.
+REMOTE_KEYS = frozenset({
+    "Up", "Down", "Left", "Right", "Select", "Back", "Home", "Info",
+    "Rev", "Play", "Fwd", "InstantReplay",
+    "VolumeUp", "VolumeDown", "VolumeMute", "Power",
+    "Backspace", "Enter",
+})
+
+
+def is_remote_key(key: str) -> bool:
+    return key in REMOTE_KEYS or (key.startswith("Lit_") and len(key) == 5)
 
 
 class RokuError(Exception):
@@ -83,13 +96,18 @@ class Roku:
             raise RokuError(f"GET {path}: invalid XML: {e}") from e
 
     def keypress(self, key: str) -> None:
-        self._request("POST", f"/keypress/{key}")
+        self._request("POST", f"/keypress/{quote(key, safe='')}")
 
     def launch(self, channel_id: str, params: dict[str, str] | None = None) -> None:
         path = f"/launch/{channel_id}"
         if params:
             path += "?" + urlencode(params)
         self._request("POST", path, timeout=ECP_LAUNCH_TIMEOUT_S)
+
+    def icon(self, app_id: str) -> tuple[bytes, str]:
+        """Return (image bytes, content type) for an installed app's icon."""
+        resp = self._request("GET", f"/query/icon/{quote(app_id, safe='')}")
+        return resp.content, resp.headers.get("content-type", "image/png")
 
     def apps(self) -> list[App]:
         return [App(a.get("id", ""), (a.text or "").strip()) for a in self._xml("/query/apps").iter("app")]

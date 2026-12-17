@@ -543,3 +543,52 @@ def test_toutv_fetch_failure_maps_to_502_and_keeps_cache(tmp_path: Path) -> None
     assert (r.status_code, r.json()["error"]) == (502, "toutv_error")
     assert len(client.get("/api/toutv/titles").json()) == 2
     assert len(client.get("/api/toutv/titles", params={"kind": "serie"}).json()) == 1
+
+
+def test_remote_keypress(setup) -> None:
+    client, fake = setup
+    for key, path in [("Select", "Select"), ("Lit_a", "Lit_a"), ("Lit_%2F", "Lit_/"), ("Lit_%20", "Lit_ ")]:
+        assert client.post(f"/api/remote/key/{key}").status_code == 200
+        assert fake.calls[-1] == ("POST", f"/keypress/{path}")
+    calls = len(fake.calls)
+    for bad in ["Reboot", "Lit_ab", "Lit_"]:
+        r = client.post(f"/api/remote/key/{bad}")
+        assert (r.status_code, r.json()["error"]) == (400, "bad_request")
+    assert len(fake.calls) == calls
+    fake.forbid_control = True
+    r = client.post("/api/remote/key/Home")
+    assert (r.status_code, r.json()["error"]) == (503, "tv_control_disabled")
+
+
+def test_remote_apps_subscribed_first(setup) -> None:
+    client, fake = setup
+    fake.apps = [("13", "Prime Video"), ("99999", "Crave"), ("41468", "Tubi - Free Movies & TV")]
+    apps = client.get("/api/remote/apps").json()
+    assert [(a["id"], a["subscribed"]) for a in apps] == [("41468", True), ("13", False), ("99999", False)]
+
+
+def test_remote_app_icon_and_launch(setup) -> None:
+    client, fake = setup
+    r = client.get("/api/remote/apps/13/icon")
+    assert (r.status_code, r.headers["content-type"], r.content) == (200, "image/png", b"\x89PNG")
+    assert client.get("/api/remote/apps/nope/icon").status_code == 502
+    assert client.post("/api/remote/apps/13/launch").status_code == 200
+    assert fake.active == ("13", "Prime Video")
+
+
+def test_now_playing(setup) -> None:
+    client, fake = setup
+    assert client.get("/api/now-playing").json() == {
+        "app": None, "state": "close", "position_s": None, "duration_s": None, "film": None,
+    }
+    session_id = client.post(
+        f"/api/films/{film_id(client)}/play", json={"service_id": "tubi", "kind": "open"}
+    ).json()["session_id"]
+    fake.state, fake.position_ms, fake.duration_ms = "play", 61_000, 6_799_000
+    body = client.get("/api/now-playing").json()
+    assert body["app"] == {"id": "41468", "name": "Tubi - Free Movies & TV"}
+    assert (body["state"], body["position_s"], body["duration_s"]) == ("play", 61, 6799)
+    assert body["film"]["session_id"] == session_id
+    assert body["film"]["title"] == "Night of the Living Dead"
+    fake.active = ("13", "Prime Video")  # another app: the session no longer describes the screen
+    assert client.get("/api/now-playing").json()["film"] is None

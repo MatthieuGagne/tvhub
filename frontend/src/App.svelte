@@ -3,8 +3,10 @@
   import { api, describe, type FilmDetail, type Plan, type SearchHit, type Session, type TvState } from './lib/api';
   import Diary from './lib/Diary.svelte';
   import LogForm from './lib/LogForm.svelte';
+  import NowPlaying from './lib/NowPlaying.svelte';
   import Playlists from './lib/Playlists.svelte';
   import Recommended from './lib/Recommended.svelte';
+  import Remote from './lib/Remote.svelte';
   import TouTv from './lib/TouTv.svelte';
 
   const TV_LABEL: Record<TvState, string> = {
@@ -22,7 +24,7 @@
   let logging = $state<Session | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
-  type View = 'playlists' | 'diary' | 'lookup' | 'toutv' | 'recommended';
+  type View = 'playlists' | 'diary' | 'lookup' | 'toutv' | 'recommended' | 'remote';
   let view = $state<View>('lookup');
 
   type NavState = { view: View; ref: string; results: SearchHit[] | null; detail: FilmDetail | null };
@@ -197,9 +199,14 @@
     <button class:primary={view === 'recommended'} onclick={() => go('recommended')}>Recommended</button>
     <button class:primary={view === 'diary'} onclick={() => go('diary')}>Diary</button>
     <button class:primary={view === 'toutv'} onclick={() => go('toutv')}>TOU.TV</button>
+    <button class:primary={view === 'remote'} onclick={() => go('remote')}>Remote</button>
   </nav>
 
-  {#if view === 'playlists'}
+  {#if view !== 'remote'}<NowPlaying />{/if}
+
+  {#if view === 'remote'}
+    <Remote />
+  {:else if view === 'playlists'}
     <Playlists onplay={openFilm} />
   {:else if view === 'recommended'}
     <Recommended onopen={openFilm} />

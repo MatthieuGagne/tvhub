@@ -32,7 +32,7 @@ from .resolver import (
     rule_for,
 )
 from .pluto import Pluto
-from .roku import Roku, RokuControlDisabled, RokuError
+from .roku import Roku, RokuControlDisabled, RokuError, is_remote_key
 from .toutv import TouTv, TouTvError
 
 log = logging.getLogger(__name__)
@@ -491,6 +491,46 @@ class Hub:
         media_type = "movie" if title["kind"] == "film" else "series"
         self.roku().launch(channel_id, {"contentId": title["slug"], "mediaType": media_type})
         return {"slug": title["slug"], "kind": title["kind"]}
+
+    # --- remote --------------------------------------------------------------
+
+    def press(self, key: str) -> None:
+        if not is_remote_key(key):
+            raise ValueError(f"not a remote key: {key}")
+        self.roku().keypress(key)
+
+    def remote_apps(self) -> list[dict]:
+        """Installed apps, subscribed services first in configured order, then the TV's order."""
+        with self._db() as conn:
+            subscribed = [s.channel_id for s in library.list_services(conn, subscribed_only=True) if s.channel_id]
+        rank = {channel: i for i, channel in enumerate(subscribed)}
+        apps = sorted(self.roku().apps(), key=lambda a: rank.get(a.id, len(rank)))
+        return [{"id": a.id, "name": a.name, "subscribed": a.id in rank} for a in apps]
+
+    def app_icon(self, app_id: str) -> tuple[bytes, str]:
+        return self.roku().icon(app_id)
+
+    def launch_app(self, app_id: str) -> None:
+        self.roku().launch(app_id)
+
+    def now_playing(self) -> dict:
+        roku = self.roku()
+        app = roku.active_app()
+        media = roku.media_player()
+        film = None
+        if app is not None:
+            with self._db() as conn:
+                session = library.latest_open_session(conn)
+                service = library.get_service(conn, session["service_id"]) if session else None
+            if session and service and service.channel_id == app.id:
+                film = {"session_id": session["id"], "title": session["title"], "poster_url": session["poster_url"]}
+        return {
+            "app": None if app is None else {"id": app.id, "name": app.name},
+            "state": media.state,
+            "position_s": media.position_s,
+            "duration_s": media.duration_s,
+            "film": film,
+        }
 
     # --- status --------------------------------------------------------------
 
