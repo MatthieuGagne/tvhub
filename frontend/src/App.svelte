@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, describe, type FilmDetail, type Plan, type SearchHit, type Session, type TvState } from './lib/api';
+  import Diary from './lib/Diary.svelte';
   import LogForm from './lib/LogForm.svelte';
+  import Playlists from './lib/Playlists.svelte';
 
   const TV_LABEL: Record<TvState, string> = {
     connected: 'TV connected',
@@ -18,6 +20,7 @@
   let logging = $state<Session | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
+  let view = $state<'playlists' | 'diary' | 'lookup'>('playlists');
 
   function fmt(seconds: number | null): string {
     if (seconds === null) return '?';
@@ -36,8 +39,23 @@
   }
   onMount(refresh);
 
-  async function lookup(event: SubmitEvent) {
-    event.preventDefault();
+  async function openFilm(slug: string) {
+    ref = slug;
+    view = 'lookup';
+    error = null;
+    busy = true;
+    results = null;
+    try {
+      detail = await api.film(slug);
+    } catch (e) {
+      error = describe(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function lookup(event?: SubmitEvent) {
+    event?.preventDefault();
     const q = ref.trim();
     if (!q) return;
     const lower = q.toLowerCase();
@@ -129,6 +147,17 @@
     </div>
   {/if}
 
+  <nav class="row">
+    <button class:primary={view === 'playlists'} onclick={() => (view = 'playlists')}>Playlists</button>
+    <button class:primary={view === 'diary'} onclick={() => (view = 'diary')}>Diary</button>
+    <button class:primary={view === 'lookup'} onclick={() => (view = 'lookup')}>Lookup</button>
+  </nav>
+
+  {#if view === 'playlists'}
+    <Playlists onplay={openFilm} />
+  {:else if view === 'diary'}
+    <Diary />
+  {:else}
   <form class="card" onsubmit={lookup}>
     <div class="row">
       <input class="grow" placeholder="Search films or paste a Letterboxd link" bind:value={ref} required />
@@ -195,5 +224,6 @@
         <button onclick={() => current && close(current, 'unfinished')}>Didn't finish</button>
       </div>
     </div>
+  {/if}
   {/if}
 </main>
