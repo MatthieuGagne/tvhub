@@ -15,6 +15,7 @@ class FakeRoku:
             ("99999", "Crave"),
         ]
         self.active: tuple[str, str] | None = None  # (id, name); None = home screen
+        self.active_on_launch = True  # False: the app appears only when the test sets `active`
         self.state = "close"
         self.position_ms: int | None = None
         self.duration_ms: int | None = None
@@ -34,7 +35,7 @@ class FakeRoku:
         if request.method == "POST":
             if self.forbid_control:
                 return httpx.Response(403)
-            if route.startswith("/launch/"):
+            if route.startswith("/launch/") and self.active_on_launch:
                 app_id = route.removeprefix("/launch/")
                 name = dict(self.apps).get(app_id, "Unknown")
                 self.active = (app_id, name)

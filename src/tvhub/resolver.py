@@ -16,6 +16,7 @@ class ServiceRule:
     url_re: str  # group 1 = Roku contentId
     media_type: str = "movie"
     post_launch_key: str | None = None
+    post_launch_settle_s: float = 0.0
 
 
 RULES: tuple[ServiceRule, ...] = (
@@ -36,6 +37,7 @@ RULES: tuple[ServiceRule, ...] = (
         offer_service_re=r"^amazonprimevideo(withads)?$",
         url_re=r"[?&]gti=(amzn1\.dv\.gti\.[0-9a-f-]+)",
         post_launch_key="Select",  # Checkpoint 7a: GTI launches the profile picker; Select picks the profile
+        post_launch_settle_s=6.0,  # C7b: the profile picker takes a few seconds to appear
     ),
 )
 _BY_ID = {r.id: r for r in RULES}

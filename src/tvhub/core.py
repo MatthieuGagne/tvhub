@@ -14,15 +14,31 @@ from . import db, library
 from .justwatch import POSTER_BASE_URL, JustWatch
 from .letterboxd import Letterboxd, LbdError, slug_from_ref
 from .models import LogRequest, Plan, PlanKind
-from .resolver import RULES, build_plans, links_from_offers, offered_services, plan_for
+from .resolver import RULES, build_plans, links_from_offers, offered_services, plan_for, rule_for
 from .roku import Roku, RokuControlDisabled, RokuError
 
 log = logging.getLogger(__name__)
 
 VERIFY_DELAY_S = 8.0
-POST_LAUNCH_WAIT_S = 2.0
+POST_LAUNCH_POLL_INTERVAL_S = 0.5
+POST_LAUNCH_CHANNEL_TIMEOUT_S = 15.0
 FILM_CACHE_TTL = timedelta(days=7)
 PLAYING_STATES = {"play", "pause", "buffer"}
+
+
+def wait_for_channel(roku: Roku, channel_id: str, *, sleep: Callable[[float], None]) -> bool:
+    """Poll active-app until the launched channel is active, up to POST_LAUNCH_CHANNEL_TIMEOUT_S."""
+    polls = round(POST_LAUNCH_CHANNEL_TIMEOUT_S / POST_LAUNCH_POLL_INTERVAL_S)
+    for attempt in range(polls + 1):
+        try:
+            active = roku.active_app()
+        except RokuError:
+            active = None
+        if active is not None and active.id == channel_id:
+            return True
+        if attempt < polls:
+            sleep(POST_LAUNCH_POLL_INTERVAL_S)
+    return False
 
 
 class NotFound(Exception):
@@ -142,8 +158,16 @@ class Hub:
             params = {"contentId": plan.content_id or "", "mediaType": plan.media_type or "movie"}
         roku.launch(plan.channel_id, params)
         if plan.post_launch_key:
-            self.sleep(POST_LAUNCH_WAIT_S)
-            roku.keypress(plan.post_launch_key)
+            if wait_for_channel(roku, plan.channel_id or "", sleep=self.sleep):
+                settle = rule_for(service_id).post_launch_settle_s
+                if settle:
+                    self.sleep(settle)
+                roku.keypress(plan.post_launch_key)
+            else:
+                log.warning(
+                    "channel %s did not become active within %.0f s; skipping key %s",
+                    plan.channel_id, POST_LAUNCH_CHANNEL_TIMEOUT_S, plan.post_launch_key,
+                )
         with self._db() as conn:
             session_id = library.create_session(conn, film_id, service_id, plan.kind, self.now())
         return session_id, plan
