@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from tvhub.config import DEFAULT_SERVICES, Config, load_config
 
 
@@ -26,7 +28,6 @@ def test_values_are_read(tmp_path: Path) -> None:
     assert cfg.lbd == "C:/bin/lbd.exe"
     assert cfg.host == "0.0.0.0"
     assert cfg.country == "US"
-    assert cfg.service_rank == {}
 
 
 def test_recommend_section_is_read(tmp_path: Path) -> None:
@@ -45,8 +46,8 @@ def test_recommend_section_is_read(tmp_path: Path) -> None:
     assert cfg.recommend.cooldown_days == 14
 
 
-def test_service_rank_is_read(tmp_path: Path) -> None:
+def test_service_rank_is_rejected_with_fix(tmp_path: Path) -> None:
     p = tmp_path / "config.toml"
-    p.write_text('services = ["tubi", "crave"]\n[service_rank]\ncrave = 1\ntubi = 2\n', encoding="utf-8")
-    cfg = load_config(p)
-    assert cfg.service_rank == {"crave": 1, "tubi": 2}
+    p.write_text('services = ["tubi", "crave"]\n[service_rank]\ncrave = 1\n', encoding="utf-8")
+    with pytest.raises(ValueError, match=r"service_rank.*services"):
+        load_config(p)

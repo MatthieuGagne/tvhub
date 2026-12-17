@@ -6,7 +6,7 @@ import re
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
@@ -112,7 +112,6 @@ class Hub:
         slug_resolver: Callable[[str], str] = resolve_slug,
         toutv: TouTv | None = None,
         pluto: Pluto | None = None,
-        service_rank: Mapping[str, int] | None = None,
         deepseek: object | None = None,
         recommend_config: RecommendConfig | None = None,
     ) -> None:
@@ -126,7 +125,6 @@ class Hub:
         self.slug_resolver = slug_resolver
         self.toutv = toutv if toutv is not None else TouTv()
         self.pluto = pluto if pluto is not None else Pluto()
-        self.service_rank = dict(service_rank or {})
         rec_config = recommend_config or RecommendConfig()
         llm = deepseek if deepseek is not None else DeepSeekClient(model=rec_config.model)
         self.recommender = RecommendationEngine(
