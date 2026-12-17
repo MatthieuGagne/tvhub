@@ -79,6 +79,17 @@ CREATE TABLE IF NOT EXISTS import_run (
     imported_at TEXT NOT NULL,
     filename TEXT
 );
+CREATE TABLE IF NOT EXISTS toutv_title (
+    kind TEXT NOT NULL CHECK (kind IN ('film', 'serie')),
+    slug TEXT NOT NULL,
+    key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    info TEXT NOT NULL,
+    tier TEXT NOT NULL,
+    fetched_at TEXT NOT NULL,
+    PRIMARY KEY (kind, slug)
+);
+DROP TABLE IF EXISTS toutv_film;
 """
 
 

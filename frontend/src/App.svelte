@@ -4,6 +4,7 @@
   import Diary from './lib/Diary.svelte';
   import LogForm from './lib/LogForm.svelte';
   import Playlists from './lib/Playlists.svelte';
+  import TouTv from './lib/TouTv.svelte';
 
   const TV_LABEL: Record<TvState, string> = {
     connected: 'TV connected',
@@ -20,7 +21,7 @@
   let logging = $state<Session | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
-  let view = $state<'playlists' | 'diary' | 'lookup'>('playlists');
+  let view = $state<'playlists' | 'diary' | 'lookup' | 'toutv'>('lookup');
 
   function fmt(seconds: number | null): string {
     if (seconds === null) return '?';
@@ -148,15 +149,18 @@
   {/if}
 
   <nav class="row">
+    <button class:primary={view === 'lookup'} onclick={() => (view = 'lookup')}>Lookup</button>
     <button class:primary={view === 'playlists'} onclick={() => (view = 'playlists')}>Playlists</button>
     <button class:primary={view === 'diary'} onclick={() => (view = 'diary')}>Diary</button>
-    <button class:primary={view === 'lookup'} onclick={() => (view = 'lookup')}>Lookup</button>
+    <button class:primary={view === 'toutv'} onclick={() => (view = 'toutv')}>TOU.TV</button>
   </nav>
 
   {#if view === 'playlists'}
     <Playlists onplay={openFilm} />
   {:else if view === 'diary'}
     <Diary />
+  {:else if view === 'toutv'}
+    <TouTv />
   {:else}
   <form class="card" onsubmit={lookup}>
     <div class="row">
