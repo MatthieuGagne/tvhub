@@ -24,6 +24,14 @@ export type Film = {
 
 export type Offer = { service_id: string; service_name: string; target_url: string };
 export type FilmDetail = { film: Film; plans: Plan[]; offers: Offer[] };
+export type SearchHit = {
+  title: string;
+  year: number | null;
+  poster_url: string | null;
+  tmdb_id: number;
+  justwatch_id: string;
+};
+export type SearchResult = { results: SearchHit[] };
 
 export type Session = {
   id: number;
@@ -77,6 +85,7 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
 export const api = {
   health: () => call<{ tv: TvState }>('GET', '/api/health'),
   film: (ref: string) => call<FilmDetail>('GET', `/api/films?ref=${encodeURIComponent(ref)}`),
+  search: (q: string) => call<SearchResult>('GET', `/api/search?q=${encodeURIComponent(q)}`),
   play: (filmId: number, plan: Plan) =>
     call<{ session_id: number; plan: Plan }>('POST', `/api/films/${filmId}/play`, {
       service_id: plan.service_id,

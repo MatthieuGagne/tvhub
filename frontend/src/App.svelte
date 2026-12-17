@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, describe, type FilmDetail, type Plan, type Session, type TvState } from './lib/api';
+  import { api, describe, type FilmDetail, type Plan, type SearchHit, type Session, type TvState } from './lib/api';
   import LogForm from './lib/LogForm.svelte';
 
   const TV_LABEL: Record<TvState, string> = {
@@ -13,6 +13,7 @@
   let prompt = $state<Session | null>(null);
   let ref = $state('');
   let detail = $state<FilmDetail | null>(null);
+  let results = $state<SearchHit[] | null>(null);
   let current = $state<Session | null>(null);
   let logging = $state<Session | null>(null);
   let error = $state<string | null>(null);
@@ -39,8 +40,28 @@
     event.preventDefault();
     error = null;
     busy = true;
+    const q = ref.trim();
     try {
-      detail = await api.film(ref);
+      if (q.includes('letterboxd.com') || q.includes('boxd.it')) {
+        results = null;
+        detail = await api.film(q);
+      } else {
+        detail = null;
+        results = (await api.search(q)).results;
+      }
+    } catch (e) {
+      error = describe(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function openHit(hit: SearchHit) {
+    error = null;
+    busy = true;
+    results = null;
+    try {
+      detail = await api.film(`tmdb:${hit.tmdb_id}`);
     } catch (e) {
       error = describe(e);
     } finally {
@@ -109,10 +130,28 @@
 
   <form class="card" onsubmit={lookup}>
     <div class="row">
-      <input class="grow" placeholder="Letterboxd film URL or slug" bind:value={ref} required />
+      <input class="grow" placeholder="Search films or paste a Letterboxd link" bind:value={ref} required />
       <button class="primary" type="submit" disabled={busy}>Find</button>
     </div>
   </form>
+
+  {#if results !== null}
+    <div class="card">
+      {#if results.length === 0}
+        <p class="muted">No films found</p>
+      {:else}
+        {#each results as hit (hit.tmdb_id)}
+          <button type="button" class="result" disabled={busy} onclick={() => openHit(hit)}>
+            {#if hit.poster_url}<img src={hit.poster_url} alt="" />{:else}<div class="poster-placeholder" aria-hidden="true"></div>{/if}
+            <span>
+              <strong>{hit.title}</strong>
+              {#if hit.year}<span class="muted"> ({hit.year})</span>{/if}
+            </span>
+          </button>
+        {/each}
+      {/if}
+    </div>
+  {/if}
 
   {#if detail}
     <div class="card">
