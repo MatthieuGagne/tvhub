@@ -19,6 +19,7 @@ from .letterboxd import Letterboxd, LbdError, slug_from_ref
 from .models import LogRequest, Plan, PlanKind, SearchHit
 from .resolver import RULES, build_plans, links_from_offers, offered_services, plan_for, rule_for
 from .roku import Roku, RokuControlDisabled, RokuError
+from .toutv import TouTv
 
 log = logging.getLogger(__name__)
 
@@ -97,6 +98,7 @@ class Hub:
         now: Callable[[], str] = utcnow,
         sleep: Callable[[float], None] = time.sleep,
         slug_resolver: Callable[[str], str] = resolve_slug,
+        toutv: TouTv | None = None,
     ) -> None:
         self.db_path = db_path
         self.letterboxd = letterboxd
@@ -106,6 +108,7 @@ class Hub:
         self.now = now
         self.sleep = sleep
         self.slug_resolver = slug_resolver
+        self.toutv = toutv if toutv is not None else TouTv()
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -352,6 +355,35 @@ class Hub:
     def diary(self) -> list[dict]:
         with self._db() as conn:
             return [dict(r) for r in library.list_diary(conn)]
+
+    # --- TOU.TV catalog ------------------------------------------------------
+
+    def _fetch_toutv_films(self) -> list[dict]:
+        films = self.toutv.fetch_films()
+        with self._db() as conn:
+            library.replace_toutv_films(conn, films, self.now())
+        return [asdict(f) for f in films]
+
+    def toutv_films(self) -> list[dict]:
+        with self._db() as conn:
+            rows = library.list_toutv_films(conn)
+        if rows:
+            return [dict(r) for r in rows]
+        return self._fetch_toutv_films()
+
+    def refresh_toutv_films(self) -> list[dict]:
+        return self._fetch_toutv_films()
+
+    def launch_toutv(self, slug: str) -> dict:
+        with self._db() as conn:
+            film = library.get_toutv_film(conn, slug)
+        if film is None:
+            raise NotFound(f"TOU.TV film {slug!r}")
+        channel_id = rule_for("toutv").channel_id
+        if channel_id is None:
+            raise Conflict("TOU.TV has no Roku channel id")
+        self.roku().launch(channel_id, {"contentId": film["slug"], "mediaType": "movie"})
+        return {"slug": film["slug"]}
 
     # --- status --------------------------------------------------------------
 

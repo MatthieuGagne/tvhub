@@ -16,6 +16,7 @@ from .justwatch import JustWatchError
 from .letterboxd import LbdError, LbdMissing
 from .models import LogRequest
 from .roku import RokuControlDisabled, RokuError, RokuUnreachable
+from .toutv import TouTvError
 
 
 class PlayBody(BaseModel):
@@ -44,6 +45,7 @@ _ERRORS: list[tuple[type[Exception], int, str]] = [
     (LbdMissing, 503, "letterboxd_unavailable"),
     (LbdError, 502, "letterboxd_error"),
     (JustWatchError, 502, "justwatch_error"),
+    (TouTvError, 502, "toutv_error"),
     (ExportNetworkError, 502, "letterboxd_error"),
     (NotFound, 404, "not_found"),
     (Conflict, 409, "conflict"),
@@ -123,6 +125,18 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
     @app.get("/api/diary")
     def diary() -> list[dict]:
         return hub.diary()
+
+    @app.get("/api/toutv/films")
+    def toutv_films() -> list[dict]:
+        return hub.toutv_films()
+
+    @app.post("/api/toutv/refresh")
+    def toutv_refresh() -> list[dict]:
+        return hub.refresh_toutv_films()
+
+    @app.post("/api/toutv/films/{slug}/launch")
+    def toutv_launch(slug: str) -> dict:
+        return hub.launch_toutv(slug)
 
     if static_dir is not None and static_dir.is_dir():
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="ui")

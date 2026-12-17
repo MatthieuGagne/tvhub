@@ -8,12 +8,13 @@ from fastapi.testclient import TestClient
 
 from fake_roku import FakeRoku
 from stub_justwatch import StubJustWatch
+from stub_toutv import FILMS as TOUTV_FILMS, StubTouTv
 from tvhub.api import create_app
 from tvhub.core import Hub
 from tvhub.importer import ExportNetworkError, slug_from_location
 from tvhub.justwatch import JustWatchError, JustWatchMatch
 from tvhub.letterboxd import Letterboxd, LbdMissing
-from tvhub.models import SearchHit
+from tvhub.models import SearchHit, TouTvFilm
 from tvhub.roku import Roku
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -288,3 +289,77 @@ def test_unknown_playlist_is_404(setup) -> None:
     client, _ = setup
     r = client.get("/api/playlists/999")
     assert (r.status_code, r.json()["error"]) == (404, "not_found")
+
+
+def make_toutv_client(tmp_path: Path, stub: StubTouTv) -> tuple[TestClient, FakeRoku]:
+    fake = FakeRoku()
+    hub = Hub(
+        tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
+        ["tubi"], toutv=stub,
+    )
+    hub.startup()
+    return TestClient(create_app(hub)), fake
+
+
+def test_toutv_films_fetches_once_then_serves_cache(tmp_path: Path) -> None:
+    stub = StubTouTv()
+    client, _ = make_toutv_client(tmp_path, stub)
+    expected = [
+        {"slug": "calamity-une-enfance-de-martha-jane-cannary", "key": "2424973317",
+         "title": "Calamity, une enfance de Martha Jane Cannary", "info": "Animation | 82 min", "tier": "Member"},
+        {"slug": "tootsie", "key": "2424982893", "title": "Tootsie", "info": "Drame | 117 min", "tier": "Premium"},
+    ]
+    r = client.get("/api/toutv/films")
+    assert r.status_code == 200 and r.json() == expected
+    assert stub.calls == 1
+    assert client.get("/api/toutv/films").json() == expected
+    assert stub.calls == 1
+
+
+def test_toutv_refresh_replaces_cache(tmp_path: Path) -> None:
+    stub = StubTouTv()
+    client, _ = make_toutv_client(tmp_path, stub)
+    assert client.get("/api/toutv/films").status_code == 200
+    stub.films = [TouTvFilm("docteur", "2424973160", "Docteur?", "Comédie et humour | 89 min", "Member")]
+    r = client.post("/api/toutv/refresh")
+    assert r.status_code == 200
+    assert r.json() == [
+        {"slug": "docteur", "key": "2424973160", "title": "Docteur?",
+         "info": "Comédie et humour | 89 min", "tier": "Member"},
+    ]
+    assert stub.calls == 2
+    assert client.get("/api/toutv/films").json() == r.json()
+
+
+def test_toutv_launch_sends_slug_to_roku_channel(tmp_path: Path) -> None:
+    client, fake = make_toutv_client(tmp_path, StubTouTv())
+    assert client.get("/api/toutv/films").status_code == 200
+    fake.calls.clear()
+    r = client.post(f"/api/toutv/films/{TOUTV_FILMS[0].slug}/launch")
+    assert r.status_code == 200
+    assert fake.calls == [
+        ("POST", "/launch/634176?contentId=calamity-une-enfance-de-martha-jane-cannary&mediaType=movie"),
+    ]
+
+
+def test_toutv_launch_unknown_slug_is_404(tmp_path: Path) -> None:
+    client, fake = make_toutv_client(tmp_path, StubTouTv())
+    assert client.get("/api/toutv/films").status_code == 200
+    fake.calls.clear()
+    r = client.post("/api/toutv/films/nope/launch")
+    assert (r.status_code, r.json()["error"]) == (404, "not_found")
+    assert fake.calls == []
+
+
+def test_toutv_fetch_failure_maps_to_502_and_keeps_cache(tmp_path: Path) -> None:
+    stub = StubTouTv()
+    client, _ = make_toutv_client(tmp_path, stub)
+    stub.fail = True
+    r = client.get("/api/toutv/films")
+    assert (r.status_code, r.json()["error"]) == (502, "toutv_error")
+    stub.fail = False
+    assert len(client.get("/api/toutv/films").json()) == 2
+    stub.fail = True
+    r = client.post("/api/toutv/refresh")
+    assert (r.status_code, r.json()["error"]) == (502, "toutv_error")
+    assert len(client.get("/api/toutv/films").json()) == 2

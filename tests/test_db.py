@@ -12,7 +12,7 @@ def test_connect_creates_schema_and_parent_dir(tmp_path: Path) -> None:
     tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {
         "film", "service", "content_link", "diary_entry", "play_session",
-        "playlist", "playlist_entry", "import_run",
+        "playlist", "playlist_entry", "import_run", "toutv_film",
     } <= tables
     conn.close()
     db.connect(path).close()  # re-connecting to an existing database must not fail

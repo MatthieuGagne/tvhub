@@ -24,6 +24,15 @@ class SearchHit:
 
 
 @dataclass(frozen=True)
+class TouTvFilm:
+    slug: str
+    key: str
+    title: str
+    info: str
+    tier: str
+
+
+@dataclass(frozen=True)
 class StreamOffer:
     """One playable offer from JustWatch."""
 

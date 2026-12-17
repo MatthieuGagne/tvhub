@@ -79,6 +79,14 @@ CREATE TABLE IF NOT EXISTS import_run (
     imported_at TEXT NOT NULL,
     filename TEXT
 );
+CREATE TABLE IF NOT EXISTS toutv_film (
+    slug TEXT PRIMARY KEY,
+    key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    info TEXT NOT NULL,
+    tier TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
 """
 
 

@@ -5,10 +5,12 @@ from collections.abc import Sequence
 from datetime import date
 
 from .importer import ImportPlan
-from .models import FilmInfo, Link, LogRequest, ServiceState
+from .models import FilmInfo, Link, LogRequest, ServiceState, TouTvFilm
 from .resolver import ServiceRule
 
 STUB_FETCHED_AT = "1970-01-01T00:00:00+00:00"
+
+_TOUTV_COLUMNS = "slug, key, title, info, tier"
 
 _SESSION_SELECT = (
     "SELECT s.*, f.title, f.poster_url, f.letterboxd_slug FROM play_session s JOIN film f ON f.id = s.film_id"
@@ -246,6 +248,22 @@ def add_diary_entry(
 
 def set_diary_post_state(conn: sqlite3.Connection, entry_id: int, state: str, now: str) -> None:
     conn.execute("UPDATE diary_entry SET post_state = ?, synced_at = ? WHERE id = ?", (state, now, entry_id))
+
+
+def list_toutv_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(f"SELECT {_TOUTV_COLUMNS} FROM toutv_film ORDER BY rowid").fetchall()
+
+
+def get_toutv_film(conn: sqlite3.Connection, slug: str) -> sqlite3.Row | None:
+    return conn.execute(f"SELECT {_TOUTV_COLUMNS} FROM toutv_film WHERE slug = ?", (slug,)).fetchone()
+
+
+def replace_toutv_films(conn: sqlite3.Connection, films: Sequence[TouTvFilm], now: str) -> None:
+    conn.execute("DELETE FROM toutv_film")
+    conn.executemany(
+        "INSERT INTO toutv_film (slug, key, title, info, tier, fetched_at) VALUES (?, ?, ?, ?, ?, ?)",
+        [(f.slug, f.key, f.title, f.info, f.tier, now) for f in films],
+    )
 
 
 def pending_diary_entries(conn: sqlite3.Connection) -> list[tuple[int, str, LogRequest]]:
