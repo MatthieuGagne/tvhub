@@ -1,0 +1,50 @@
+{
+  "title": "Films",
+  "content": [
+    {
+      "items": {
+        "totalPages": 5,
+        "totalRecords": 263,
+        "pageNumber": 1,
+        "pageSize": 60,
+        "results": [
+          {
+            "title": "Calamity, une enfance de Martha Jane Cannary",
+            "url": "calamity-une-enfance-de-martha-jane-cannary",
+            "key": "2424973317",
+            "infoTitle": "Animation | 82 min",
+            "tier": "Member"
+          },
+          {
+            "title": "Tootsie",
+            "url": "tootsie",
+            "key": "2424982893",
+            "infoTitle": "Drame | 117 min",
+            "tier": "Premium"
+          },
+          {
+            "title": "La belle époque",
+            "url": "la-belle-epoque",
+            "key": "2424972475",
+            "infoTitle": "Comédie et humour | 115 min",
+            "tier": "Member"
+          },
+          {
+            "title": "Docteur?",
+            "url": "docteur",
+            "key": "2424973160",
+            "infoTitle": "Comédie et humour | 89 min",
+            "tier": "Member"
+          },
+          {
+            "title": "L'auberge espagnole",
+            "url": "l-auberge-espagnole",
+            "key": "2424983521",
+            "infoTitle": "Comédie et humour | 117 min",
+            "tier": "Premium"
+          }
+        ]
+      }
+    }
+  ]
+}
