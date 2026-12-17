@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, describe, type FilmDetail, type Plan, type Session, type TvState } from './lib/api';
+  import Diary from './lib/Diary.svelte';
   import LogForm from './lib/LogForm.svelte';
+  import Playlists from './lib/Playlists.svelte';
 
   const TV_LABEL: Record<TvState, string> = {
     connected: 'TV connected',
@@ -17,6 +19,7 @@
   let logging = $state<Session | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
+  let view = $state<'playlists' | 'diary' | 'lookup'>('playlists');
 
   function fmt(seconds: number | null): string {
     if (seconds === null) return '?';
@@ -35,8 +38,14 @@
   }
   onMount(refresh);
 
-  async function lookup(event: SubmitEvent) {
-    event.preventDefault();
+  async function openFilm(slug: string) {
+    ref = slug;
+    view = 'lookup';
+    await lookup();
+  }
+
+  async function lookup(event?: SubmitEvent) {
+    event?.preventDefault();
     error = null;
     busy = true;
     try {
@@ -107,6 +116,17 @@
     </div>
   {/if}
 
+  <nav class="row">
+    <button class:primary={view === 'playlists'} onclick={() => (view = 'playlists')}>Playlists</button>
+    <button class:primary={view === 'diary'} onclick={() => (view = 'diary')}>Diary</button>
+    <button class:primary={view === 'lookup'} onclick={() => (view = 'lookup')}>Lookup</button>
+  </nav>
+
+  {#if view === 'playlists'}
+    <Playlists onplay={openFilm} />
+  {:else if view === 'diary'}
+    <Diary />
+  {:else}
   <form class="card" onsubmit={lookup}>
     <div class="row">
       <input class="grow" placeholder="Letterboxd film URL or slug" bind:value={ref} required />
@@ -154,5 +174,6 @@
         <button onclick={() => current && close(current, 'unfinished')}>Didn't finish</button>
       </div>
     </div>
+  {/if}
   {/if}
 </main>

@@ -1,3 +1,5 @@
+import io
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -7,6 +9,7 @@ from fake_roku import FakeRoku
 from stub_justwatch import StubJustWatch
 from tvhub.api import create_app
 from tvhub.core import Hub
+from tvhub.importer import ExportNetworkError, slug_from_location
 from tvhub.justwatch import JustWatchError, JustWatchMatch
 from tvhub.letterboxd import Letterboxd, LbdMissing
 from tvhub.roku import Roku
@@ -23,12 +26,38 @@ def runner(args: list[str]) -> str:
     return ""
 
 
+EXPORT_LOCATIONS = {
+    "https://boxd.it/w1": "https://letterboxd.com/film/heat/",
+    "https://boxd.it/d1": "https://letterboxd.com/matthieug/film/glass-2019/",
+    "https://boxd.it/w2": "https://letterboxd.com/film/casablanca/",
+}
+
+
+def export_resolver(uri: str) -> str:
+    return slug_from_location(EXPORT_LOCATIONS[uri]) or ""
+
+
+def export_zip() -> bytes:
+    files = {
+        "profile.csv": "Date Joined,Username\n2019-06-03,MatthieuG\n",
+        "watchlist.csv": "Date,Name,Year,Letterboxd URI\n2026-01-01,Heat,1995,https://boxd.it/w1\n",
+        "diary.csv": "Date,Name,Year,Letterboxd URI,Rating,Rewatch,Tags,Watched Date\n"
+        "2019-06-03,Glass,2019,https://boxd.it/d1,4,,,2019-05-23\n",
+        "watched.csv": "Date,Name,Year,Letterboxd URI\n2019-06-04,Casablanca,1942,https://boxd.it/w2\n",
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, text in files.items():
+            zf.writestr(name, text)
+    return buf.getvalue()
+
+
 @pytest.fixture
 def setup(tmp_path: Path):
     fake = FakeRoku()
     hub = Hub(
         tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
-        ["tubi"], sleep=lambda s: None,
+        ["tubi"], sleep=lambda s: None, slug_resolver=export_resolver,
     )
     hub.startup()
     (tmp_path / "ui").mkdir()
@@ -131,3 +160,53 @@ def test_justwatch_failure_maps_to_502(tmp_path: Path) -> None:
 def test_serves_ui(setup) -> None:
     client, _ = setup
     assert "tvhub" in client.get("/").text
+
+
+def test_import_export_flow(setup) -> None:
+    client, _ = setup
+    assert client.get("/api/import/status").json() == {"imported": False, "imported_at": None}
+    r = client.post("/api/import", files={"file": ("export.zip", export_zip(), "application/zip")})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["playlist_count"] == 1 and body["film_count"] == 3 and body["diary_count"] == 2
+    assert client.get("/api/import/status").json()["imported"] is True
+    playlists = client.get("/api/playlists").json()
+    assert [(p["name"], p["film_count"]) for p in playlists] == [("Watchlist", 1)]
+    detail = client.get(f"/api/playlists/{playlists[0]['id']}").json()
+    assert [e["letterboxd_slug"] for e in detail["entries"]] == ["heat"]
+    diary = client.get("/api/diary").json()
+    assert [(d["letterboxd_slug"], d["watched_date"], d["rating"]) for d in diary] == [
+        ("casablanca", "2019-06-04", None),
+        ("glass-2019", "2019-05-23", 4.0),
+    ]
+    r = client.post("/api/import", files={"file": ("export.zip", export_zip(), "application/zip")})
+    assert (r.status_code, r.json()["error"]) == (409, "conflict")
+
+
+def test_import_bad_zip_leaves_status_unimported(setup) -> None:
+    client, _ = setup
+    r = client.post("/api/import", files={"file": ("bad.zip", b"not a zip", "application/zip")})
+    assert r.status_code == 400
+    assert client.get("/api/import/status").json()["imported"] is False
+
+
+def test_import_network_failure_leaves_status_unimported(tmp_path: Path) -> None:
+    def down(uri: str) -> str:
+        raise ExportNetworkError(f"could not resolve {uri}")
+
+    fake = FakeRoku()
+    hub = Hub(
+        tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
+        ["tubi"], slug_resolver=down,
+    )
+    hub.startup()
+    client = TestClient(create_app(hub))
+    r = client.post("/api/import", files={"file": ("export.zip", export_zip(), "application/zip")})
+    assert (r.status_code, r.json()["error"]) == (502, "letterboxd_error")
+    assert client.get("/api/import/status").json()["imported"] is False
+
+
+def test_unknown_playlist_is_404(setup) -> None:
+    client, _ = setup
+    r = client.get("/api/playlists/999")
+    assert (r.status_code, r.json()["error"]) == (404, "not_found")

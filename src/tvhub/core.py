@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Literal
 
 from . import db, library
+from .importer import parse_export, resolve_slug
 from .justwatch import POSTER_BASE_URL, JustWatch
 from .letterboxd import Letterboxd, LbdError, slug_from_ref
 from .models import LogRequest, Plan, PlanKind
@@ -95,6 +96,7 @@ class Hub:
         *,
         now: Callable[[], str] = utcnow,
         sleep: Callable[[float], None] = time.sleep,
+        slug_resolver: Callable[[str], str] = resolve_slug,
     ) -> None:
         self.db_path = db_path
         self.letterboxd = letterboxd
@@ -103,6 +105,7 @@ class Hub:
         self.subscribed = tuple(subscribed)
         self.now = now
         self.sleep = sleep
+        self.slug_resolver = slug_resolver
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -295,6 +298,46 @@ class Hub:
             with self._db() as conn:
                 library.set_diary_post_state(conn, entry_id, "posted", self.now())
         return len(pending)
+
+    # --- import, playlists, diary --------------------------------------------
+
+    def import_status(self) -> dict:
+        with self._db() as conn:
+            row = library.import_status(conn)
+        return {"imported": row is not None, "imported_at": row["imported_at"] if row else None}
+
+    def import_export(self, data: bytes, filename: str) -> dict:
+        with self._db() as conn:
+            if library.import_status(conn) is not None:
+                raise Conflict("Letterboxd export already imported")
+        plan = parse_export(data, resolver=self.slug_resolver)
+        with self._db() as conn:
+            if library.import_status(conn) is not None:
+                raise Conflict("Letterboxd export already imported")
+            library.write_import(conn, plan, filename, self.now())
+            playlists = library.list_playlists(conn)
+        return {
+            "playlists": [dict(r) for r in playlists],
+            "playlist_count": len(plan.playlists),
+            "film_count": len(plan.films),
+            "diary_count": len(plan.diary),
+        }
+
+    def playlists(self) -> list[dict]:
+        with self._db() as conn:
+            return [dict(r) for r in library.list_playlists(conn)]
+
+    def playlist(self, playlist_id: int) -> dict:
+        with self._db() as conn:
+            row = library.get_playlist(conn, playlist_id)
+            if row is None:
+                raise NotFound(f"playlist {playlist_id}")
+            entries = library.playlist_entries(conn, playlist_id)
+        return {"playlist": dict(row), "entries": [dict(e) for e in entries]}
+
+    def diary(self) -> list[dict]:
+        with self._db() as conn:
+            return [dict(r) for r in library.list_diary(conn)]
 
     # --- status --------------------------------------------------------------
 

@@ -57,6 +57,28 @@ CREATE TABLE IF NOT EXISTS play_session (
     launch_check TEXT NOT NULL CHECK (launch_check IN ('pending', 'ok', 'failed')),
     diary_entry_id INTEGER REFERENCES diary_entry(id)
 );
+CREATE TABLE IF NOT EXISTS playlist (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT,
+    source TEXT NOT NULL CHECK (source IN ('local', 'letterboxd')),
+    source_url TEXT,
+    imported_at TEXT,
+    remove_when_watched INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS playlist_entry (
+    playlist_id INTEGER NOT NULL REFERENCES playlist(id),
+    film_id INTEGER NOT NULL REFERENCES film(id),
+    position INTEGER NOT NULL,
+    added_at TEXT NOT NULL,
+    note TEXT,
+    PRIMARY KEY (playlist_id, film_id)
+);
+CREATE TABLE IF NOT EXISTS import_run (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    imported_at TEXT NOT NULL,
+    filename TEXT
+);
 """
 
 

@@ -4,8 +4,11 @@ import sqlite3
 from collections.abc import Sequence
 from datetime import date
 
+from .importer import ImportPlan
 from .models import FilmInfo, Link, LogRequest, ServiceState
 from .resolver import ServiceRule
+
+STUB_FETCHED_AT = "1970-01-01T00:00:00+00:00"
 
 _SESSION_SELECT = (
     "SELECT s.*, f.title, f.poster_url, f.letterboxd_slug FROM play_session s JOIN film f ON f.id = s.film_id"
@@ -31,6 +34,77 @@ def get_film(conn: sqlite3.Connection, film_id: int) -> sqlite3.Row | None:
 
 def get_film_by_slug(conn: sqlite3.Connection, slug: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM film WHERE letterboxd_slug = ?", (slug,)).fetchone()
+
+
+def ensure_film(conn: sqlite3.Connection, slug: str, title: str, year: int | None) -> int:
+    conn.execute(
+        """INSERT INTO film (letterboxd_slug, title, year, fetched_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT(letterboxd_slug) DO NOTHING""",
+        (slug, title, year, STUB_FETCHED_AT),
+    )
+    return conn.execute("SELECT id FROM film WHERE letterboxd_slug = ?", (slug,)).fetchone()["id"]
+
+
+def import_status(conn: sqlite3.Connection) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM import_run WHERE id = 1").fetchone()
+
+
+def write_import(conn: sqlite3.Connection, plan: ImportPlan, filename: str, now: str) -> None:
+    film_ids = {stub.slug: ensure_film(conn, stub.slug, stub.title, stub.year) for stub in plan.films}
+    for playlist in plan.playlists:
+        cur = conn.execute(
+            """INSERT INTO playlist (name, description, source, source_url, imported_at)
+               VALUES (?, ?, 'letterboxd', ?, ?)""",
+            (playlist.name, playlist.description, playlist.source_url, now),
+        )
+        for position, slug in enumerate(playlist.slugs):
+            conn.execute(
+                "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, ?, ?)",
+                (cur.lastrowid, film_ids[slug], position, now),
+            )
+    for entry in plan.diary:
+        conn.execute(
+            """INSERT INTO diary_entry
+               (film_id, watched_date, rating, liked, rewatch, review_text, tags, letterboxd_url,
+                origin, post_state, synced_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'letterboxd', 'posted', ?)""",
+            (
+                film_ids[entry.slug], entry.watched_date, entry.rating, int(entry.liked),
+                int(entry.rewatch), entry.review_text, entry.tags, entry.letterboxd_url, now,
+            ),
+        )
+    conn.execute("INSERT INTO import_run (id, imported_at, filename) VALUES (1, ?, ?)", (now, filename))
+
+
+def list_playlists(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        """SELECT p.*,
+             (SELECT COUNT(*) FROM playlist_entry e WHERE e.playlist_id = p.id) AS film_count,
+             (SELECT f.poster_url FROM playlist_entry e JOIN film f ON f.id = e.film_id
+              WHERE e.playlist_id = p.id AND f.poster_url IS NOT NULL
+              ORDER BY e.position LIMIT 1) AS poster_url
+           FROM playlist p ORDER BY p.id"""
+    ).fetchall()
+
+
+def get_playlist(conn: sqlite3.Connection, playlist_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM playlist WHERE id = ?", (playlist_id,)).fetchone()
+
+
+def playlist_entries(conn: sqlite3.Connection, playlist_id: int) -> list[sqlite3.Row]:
+    return conn.execute(
+        """SELECT e.position, f.* FROM playlist_entry e JOIN film f ON f.id = e.film_id
+           WHERE e.playlist_id = ? ORDER BY e.position, e.rowid""",
+        (playlist_id,),
+    ).fetchall()
+
+
+def list_diary(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        """SELECT d.*, f.title, f.year, f.letterboxd_slug, f.poster_url
+           FROM diary_entry d JOIN film f ON f.id = d.film_id
+           ORDER BY d.watched_date DESC, d.id DESC"""
+    ).fetchall()
 
 
 def set_justwatch_match(
