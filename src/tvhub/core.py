@@ -32,10 +32,14 @@ PLAYING_STATES = {"play", "pause", "buffer"}
 def wait_for_channel(roku: Roku, channel_id: str, *, sleep: Callable[[float], None]) -> bool:
     """Poll active-app until the launched channel is active, up to POST_LAUNCH_CHANNEL_TIMEOUT_S."""
     polls = round(POST_LAUNCH_CHANNEL_TIMEOUT_S / POST_LAUNCH_POLL_INTERVAL_S)
+    logged = False
     for attempt in range(polls + 1):
         try:
             active = roku.active_app()
-        except RokuError:
+        except RokuError as e:
+            if not logged:
+                log.warning("active-app query failed while waiting for channel %s: %s", channel_id, e)
+                logged = True
             active = None
         if active is not None and active.id == channel_id:
             return True
@@ -48,6 +52,11 @@ def press_post_launch_key(
     roku: Roku, key: str, *, attempts: int, retry_s: float, sleep: Callable[[float], None]
 ) -> None:
     """Press key until the player leaves state close, polling up to retry_s after each press."""
+    try:
+        if roku.media_player().state != "close":
+            return
+    except RokuError as e:
+        log.warning("media-player query failed before post-launch key: %s", e)
     polls = max(1, math.ceil(retry_s / POST_LAUNCH_PLAYER_POLL_S)) if retry_s > 0 else 1
     for _ in range(attempts):
         roku.keypress(key)
@@ -56,8 +65,9 @@ def press_post_launch_key(
                 sleep(POST_LAUNCH_PLAYER_POLL_S)
             try:
                 media = roku.media_player()
-            except RokuError:
-                return
+            except RokuError as e:
+                log.warning("media-player query failed after post-launch key: %s", e)
+                continue
             if media.state != "close":
                 return
 

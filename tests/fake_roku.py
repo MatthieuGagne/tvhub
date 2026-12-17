@@ -16,6 +16,7 @@ class FakeRoku:
         ]
         self.active: tuple[str, str] | None = None  # (id, name); None = home screen
         self.active_on_launch = True  # False: the app appears only when the test sets `active`
+        self.media_errors = 0  # number of next /query/media-player calls that fail with ConnectError
         self.state = "close"
         self.position_ms: int | None = None
         self.duration_ms: int | None = None
@@ -47,6 +48,9 @@ class FakeRoku:
             inner = "<app>Roku</app>" if self.active is None else f'<app id="{self.active[0]}">{escape(self.active[1])}</app>'
             return httpx.Response(200, text=f"<active-app>{inner}</active-app>")
         if route == "/query/media-player":
+            if self.media_errors > 0:
+                self.media_errors -= 1
+                raise httpx.ConnectError("transient media-player failure", request=request)
             parts = [f'<player error="false" state="{self.state}">']
             if self.position_ms is not None:
                 parts.append(f"<position>{self.position_ms} ms</position>")
