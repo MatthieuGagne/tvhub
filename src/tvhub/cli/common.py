@@ -1,12 +1,13 @@
 """Factories and error policy shared by CLI commands."""
 
 from ..config import Config
+from ..core import Conflict, Hub, NotFound
 from ..justwatch import JustWatch, JustWatchError
 from ..letterboxd import Letterboxd, LbdError, subprocess_runner
 from ..roku import Roku, RokuError, RokuUnreachable
 
 # Failures the CLI reports as one line instead of a traceback.
-EXPECTED_ERRORS: tuple[type[Exception], ...] = (RokuError, LbdError, JustWatchError, ValueError)
+EXPECTED_ERRORS: tuple[type[Exception], ...] = (RokuError, LbdError, JustWatchError, ValueError, NotFound, Conflict)
 
 
 def make_roku(config: Config) -> Roku:
@@ -21,3 +22,9 @@ def make_letterboxd(config: Config) -> Letterboxd:
 
 def make_justwatch(config: Config) -> JustWatch:
     return JustWatch(country=config.country)
+
+
+def make_hub(config: Config) -> Hub:
+    return Hub(
+        config.db_path, make_letterboxd(config), make_justwatch(config), lambda: make_roku(config), config.services
+    )
