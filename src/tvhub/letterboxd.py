@@ -14,6 +14,7 @@ LBD_TIMEOUT_S = 60
 _URL_SLUG_RE = re.compile(r"letterboxd\.com/film/([a-z0-9-]+)")
 _BARE_SLUG_RE = re.compile(r"^[a-z0-9-]+$")
 _TMDB_RE = re.compile(r'data-tmdb-id="(\d+)"')
+_TMDB_SLUG_RE = re.compile(r'<meta property="og:url" content="https://letterboxd\.com/film/([a-z0-9-]+)/"')
 
 
 class LbdError(Exception):
@@ -104,6 +105,14 @@ class Letterboxd:
             director=", ".join(directors) or None,
             tmdb_id=int(tmdb.group(1)) if tmdb else None,
         )
+
+    def slug_for_tmdb(self, tmdb_id: int) -> str:
+        args = ["web", "get", f"/tmdb/{tmdb_id}/", "--format", "raw"]
+        page = self._run(args)
+        match = _TMDB_SLUG_RE.search(page)
+        if match is None:
+            raise LbdNotFound(" ".join(args), f"Letterboxd has no film for TMDB id {tmdb_id}")
+        return match.group(1)
 
     def log(self, slug: str, req: LogRequest, *, dry_run: bool = False) -> str:
         args = ["log", film_url(slug), "--date", req.watched_date.isoformat()]

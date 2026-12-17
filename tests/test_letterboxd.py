@@ -78,6 +78,18 @@ def test_film_invalid_json_raises() -> None:
         Letterboxd(film_runner("Error: nope")).film("x")
 
 
+def test_slug_for_tmdb_extracts_from_recorded_page() -> None:
+    runner = FakeRunner({"web": (FIXTURES / "lb_tmdb_4808.html").read_text(encoding="utf-8")})
+    assert Letterboxd(runner).slug_for_tmdb(4808) == "charade"
+    assert runner.calls == [["web", "get", "/tmdb/4808/", "--format", "raw"]]
+
+
+def test_slug_for_tmdb_not_found() -> None:
+    runner = FakeRunner({"web": '<meta property="og:url" content="https://letterboxd.com/tmdb/999/">'})
+    with pytest.raises(LbdNotFound):
+        Letterboxd(runner).slug_for_tmdb(999)
+
+
 def test_log_builds_full_command() -> None:
     runner = FakeRunner()
     req = LogRequest(date(2026, 12, 16), rating=4.5, review="Great.", liked=True, rewatch=True, tags=("horror", "classic"))

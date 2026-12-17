@@ -1,10 +1,13 @@
 import json
+from pathlib import Path
 
 import httpx
 import pytest
 
 from tvhub.justwatch import JustWatch, JustWatchError, JustWatchMatch, build_poster_url
-from tvhub.models import StreamOffer
+from tvhub.models import SearchHit, StreamOffer
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 SEARCH = {
     "data": {"popularTitles": {"edges": [
@@ -57,6 +60,33 @@ def test_find_id_by_tmdb() -> None:
     assert make(api).find_id("Charade", 1963, 4808) == JustWatchMatch("tm28600", POSTER)
     variables = api.requests[0]["variables"]
     assert variables["q"] == "Charade" and variables["c"] == "CA"
+
+
+def test_search_parses_charade_fixture() -> None:
+    data = json.loads((FIXTURES / "jw_search_charade.json").read_text(encoding="utf-8"))
+    api = FakeJustWatchApi([data])
+    results = make(api).search("charade")
+    assert api.requests[0]["variables"] == {"c": "CA", "l": "en", "q": "charade"}
+    assert results == [
+        SearchHit("Charade", 1963, "https://images.justwatch.com/poster/302748328/s332/charade.jpg", 4808, "tm28600"),
+        SearchHit("The Christmas Charade", 2024,
+                  "https://images.justwatch.com/poster/321536699/s332/the-christmas-charade.jpg", 1359867, "tm1538012"),
+        SearchHit("Somebody Killed Her Husband", 1978,
+                  "https://images.justwatch.com/poster/154276936/s332/somebody-killed-her-husband.jpg", 120520, "tm15853"),
+    ]
+
+
+def test_search_drops_results_without_tmdb_id() -> None:
+    search = {"data": {"popularTitles": {"edges": [
+        {"node": {"id": "tm0", "content": {"title": "No External", "originalReleaseYear": 2001,
+                                           "posterUrl": None, "externalIds": {}}}},
+        {"node": {"id": "tm1", "content": {"title": "Null Tmdb", "originalReleaseYear": 2002,
+                                           "posterUrl": None, "externalIds": {"tmdbId": None}}}},
+        {"node": {"id": "tm2", "content": {"title": "Valid", "originalReleaseYear": None,
+                                           "posterUrl": None, "externalIds": {"tmdbId": 4808}}}},
+    ]}}}
+    results = make(FakeJustWatchApi([search])).search("x")
+    assert results == [SearchHit("Valid", None, None, 4808, "tm2")]
 
 
 def test_build_poster_url_substitutes_placeholders() -> None:
