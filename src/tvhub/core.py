@@ -1,0 +1,220 @@
+"""Orchestration: the only module that combines Letterboxd, Roku and the database."""
+
+import logging
+import sqlite3
+import time
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Literal
+
+from . import db, library
+from .justwatch import JustWatch
+from .letterboxd import Letterboxd, LbdError, slug_from_ref
+from .models import LogRequest, Plan, PlanKind
+from .resolver import RULES, build_plans, links_from_offers, offered_services, plan_for
+from .roku import Roku, RokuControlDisabled, RokuError
+
+log = logging.getLogger(__name__)
+
+VERIFY_DELAY_S = 8.0
+POST_LAUNCH_WAIT_S = 2.0
+FILM_CACHE_TTL = timedelta(days=7)
+PLAYING_STATES = {"play", "pause", "buffer"}
+
+
+class NotFound(Exception):
+    pass
+
+
+class Conflict(Exception):
+    pass
+
+
+def utcnow() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class Hub:
+    def __init__(
+        self,
+        db_path: Path,
+        letterboxd: Letterboxd,
+        justwatch: JustWatch,
+        roku: Callable[[], Roku],
+        subscribed: Sequence[str],
+        *,
+        now: Callable[[], str] = utcnow,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.db_path = db_path
+        self.letterboxd = letterboxd
+        self.justwatch = justwatch
+        self.roku = roku
+        self.subscribed = tuple(subscribed)
+        self.now = now
+        self.sleep = sleep
+
+    @contextmanager
+    def _db(self) -> Iterator[sqlite3.Connection]:
+        conn = db.connect(self.db_path)
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    # --- startup -------------------------------------------------------------
+
+    def startup(self) -> None:
+        with self._db() as conn:
+            library.sync_services(conn, RULES, self.subscribed)
+        try:
+            posted = self.retry_pending()
+            if posted:
+                log.info("posted %d pending diary entries", posted)
+        except LbdError as e:
+            log.warning("pending diary entries not posted: %s", e)
+
+    # --- films and plans -----------------------------------------------------
+
+    def _is_stale(self, fetched_at: str) -> bool:
+        return datetime.fromisoformat(self.now()) - datetime.fromisoformat(fetched_at) > FILM_CACHE_TTL
+
+    def film_detail(self, ref: str) -> dict:
+        slug = slug_from_ref(ref)
+        with self._db() as conn:
+            row = library.get_film_by_slug(conn, slug)
+        if row is None or self._is_stale(row["fetched_at"]):
+            info = self.letterboxd.film(slug)
+            with self._db() as conn:
+                film_id = library.upsert_film(conn, info, self.now())
+        else:
+            film_id = row["id"]
+        with self._db() as conn:
+            film = dict(library.get_film(conn, film_id))
+        if film["justwatch_id"] is None:
+            jw_id = self.justwatch.find_id(film["title"], film["year"], film["tmdb_id"])
+            if jw_id is not None:
+                with self._db() as conn:
+                    library.set_justwatch_id(conn, film_id, jw_id)
+                film["justwatch_id"] = jw_id
+        offers = self.justwatch.offers(film["justwatch_id"]) if film["justwatch_id"] else []
+        with self._db() as conn:
+            for service_id, (content_id, media_type) in links_from_offers(offers).items():
+                library.upsert_auto_link(conn, film_id, service_id, content_id, media_type)
+            plans = build_plans(
+                library.list_services(conn, subscribed_only=True),
+                library.list_links(conn, film_id),
+                offered_services(offers),
+            )
+        return {"film": film, "plans": [asdict(p) for p in plans], "offers": [asdict(o) for o in offers]}
+
+    # --- playback ------------------------------------------------------------
+
+    def play(self, film_id: int, service_id: str, kind: PlanKind) -> tuple[int, Plan]:
+        with self._db() as conn:
+            if library.get_film(conn, film_id) is None:
+                raise NotFound(f"film {film_id}")
+            service = library.get_service(conn, service_id)
+            if service is None or not service.subscribed or service.channel_id is None:
+                raise Conflict(f"service {service_id!r} is not subscribed or has no Roku channel")
+            try:
+                plan = plan_for(service, library.list_links(conn, film_id), kind)
+            except ValueError as e:
+                raise Conflict(str(e)) from e
+        roku = self.roku()
+        params = None
+        if plan.kind == "deep_link":
+            params = {"contentId": plan.content_id or "", "mediaType": plan.media_type or "movie"}
+        roku.launch(plan.channel_id, params)
+        if plan.post_launch_key:
+            self.sleep(POST_LAUNCH_WAIT_S)
+            roku.keypress(plan.post_launch_key)
+        with self._db() as conn:
+            session_id = library.create_session(conn, film_id, service_id, plan.kind, self.now())
+        return session_id, plan
+
+    def verify_launch(self, session_id: int, plan: Plan) -> bool:
+        self.sleep(VERIFY_DELAY_S)
+        media = None
+        try:
+            roku = self.roku()
+            active = roku.active_app()
+            media = roku.media_player()
+            ok = active is not None and active.id == plan.channel_id and media.state in PLAYING_STATES
+        except RokuError as e:
+            log.warning("launch verification for session %d failed: %s", session_id, e)
+            ok = False
+        with self._db() as conn:
+            library.set_launch_check(conn, session_id, "ok" if ok else "failed")
+            if ok and media is not None:
+                library.update_session_progress(conn, session_id, media.position_s, media.duration_s)
+                if plan.kind == "deep_link" and plan.link_source is not None:
+                    session = library.get_session(conn, session_id)
+                    library.mark_verified(conn, session["film_id"], plan.service_id, plan.link_source, self.now())
+        return ok
+
+    # --- sessions ------------------------------------------------------------
+
+    def session(self, session_id: int) -> dict:
+        with self._db() as conn:
+            row = library.get_session(conn, session_id)
+        if row is None:
+            raise NotFound(f"session {session_id}")
+        return dict(row)
+
+    def prompt(self) -> dict | None:
+        with self._db() as conn:
+            row = library.latest_open_session(conn)
+        return dict(row) if row else None
+
+    def _open_session(self, conn: sqlite3.Connection, session_id: int) -> sqlite3.Row:
+        row = library.get_session(conn, session_id)
+        if row is None:
+            raise NotFound(f"session {session_id}")
+        if row["status"] != "playing":
+            raise Conflict(f"session {session_id} is already {row['status']}")
+        return row
+
+    def close(self, session_id: int, status: Literal["unfinished", "not_watched"]) -> dict:
+        with self._db() as conn:
+            self._open_session(conn, session_id)
+            library.close_session(conn, session_id, status, self.now())
+        return self.session(session_id)
+
+    def log(self, session_id: int, req: LogRequest) -> dict:
+        with self._db() as conn:
+            session = self._open_session(conn, session_id)
+            entry_id = library.add_diary_entry(conn, session["film_id"], req, origin="app", post_state="pending")
+            library.close_session(conn, session_id, "finished", self.now(), entry_id)
+        try:
+            self.letterboxd.log(session["letterboxd_slug"], req)
+        except LbdError as e:
+            log.warning("diary entry %d kept pending: %s", entry_id, e)
+            return {"diary_entry_id": entry_id, "post_state": "pending", "error": str(e)}
+        with self._db() as conn:
+            library.set_diary_post_state(conn, entry_id, "posted", self.now())
+        return {"diary_entry_id": entry_id, "post_state": "posted", "error": None}
+
+    def retry_pending(self) -> int:
+        with self._db() as conn:
+            pending = library.pending_diary_entries(conn)
+        for entry_id, slug, req in pending:
+            self.letterboxd.log(slug, req)
+            with self._db() as conn:
+                library.set_diary_post_state(conn, entry_id, "posted", self.now())
+        return len(pending)
+
+    # --- status --------------------------------------------------------------
+
+    def tv_status(self) -> str:
+        try:
+            self.roku().device_info()
+        except RokuControlDisabled:
+            return "control_disabled"
+        except RokuError:
+            return "unreachable"
+        return "connected"

@@ -1,0 +1,211 @@
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from fake_roku import FakeRoku
+from stub_justwatch import StubJustWatch
+from tvhub.core import POST_LAUNCH_WAIT_S, VERIFY_DELAY_S, Conflict, Hub, NotFound
+from tvhub.letterboxd import Letterboxd, LbdError
+from tvhub.models import LogRequest
+from tvhub.resolver import rule_for
+from tvhub.roku import Roku
+
+FIXTURES = Path(__file__).parent / "fixtures"
+FILM_JSON = (FIXTURES / "lbd_film_notld.json").read_text(encoding="utf-8")
+PAGE_HTML = '<body class="film" data-tmdb-id="10331" data-tmdb-type="movie">'
+SLUG = "night-of-the-living-dead"
+
+
+class Runner:
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+        self.fail_log = False
+
+    def __call__(self, args: list[str]) -> str:
+        self.calls.append(args)
+        if args[0] == "film":
+            return FILM_JSON
+        if args[0] == "web":
+            return PAGE_HTML
+        if args[0] == "log":
+            if self.fail_log:
+                raise LbdError("log", "session expired")
+            return ""
+        raise AssertionError(args)
+
+
+@pytest.fixture
+def env(tmp_path: Path):
+    fake = FakeRoku()
+    runner = Runner()
+    sleeps: list[float] = []
+    hub = Hub(
+        tmp_path / "t.db",
+        Letterboxd(runner),
+        StubJustWatch(),
+        lambda: Roku("10.0.0.5", transport=fake.transport),
+        ["tubi"],
+        now=lambda: "2026-12-16T20:00:00+00:00",
+        sleep=sleeps.append,
+    )
+    hub.startup()
+    return hub, fake, runner, sleeps
+
+
+def film_id(hub: Hub) -> int:
+    return hub.film_detail(SLUG)["film"]["id"]
+
+
+def test_film_detail_returns_tubi_plan(env) -> None:
+    hub, *_ = env
+    detail = hub.film_detail(f"https://letterboxd.com/film/{SLUG}/")
+    assert detail["film"]["title"] == "Night of the Living Dead"
+    assert [(p["service_id"], p["kind"], p["content_id"]) for p in detail["plans"]] == [
+        ("tubi", "deep_link", "675222")
+    ]
+    assert len(detail["offers"]) == 4
+    assert (detail["film"]["tmdb_id"], detail["film"]["justwatch_id"]) == (10331, "tm1")
+
+
+def test_film_detail_uses_cache_and_stored_justwatch_id(env) -> None:
+    hub, _, runner, _ = env
+    hub.film_detail(SLUG)
+    hub.film_detail(SLUG)
+    assert [c[0] for c in runner.calls] == ["film", "web"]
+    assert hub.justwatch.find_calls == [("Night of the Living Dead", 1968, 10331)]
+    assert hub.justwatch.offer_calls == ["tm1", "tm1"]
+
+
+def test_film_not_on_justwatch_has_no_plans(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(jw_id=None),
+              lambda: Roku("x", transport=fake.transport), ["tubi"], sleep=lambda s: None)
+    hub.startup()
+    detail = hub.film_detail(SLUG)
+    assert (detail["plans"], detail["offers"], detail["film"]["justwatch_id"]) == ([], [], None)
+    assert hub.justwatch.offer_calls == []
+
+
+def test_film_detail_rejects_bad_ref(env) -> None:
+    hub, *_ = env
+    with pytest.raises(ValueError):
+        hub.film_detail("The Thing")
+
+
+def test_play_deep_link_launches_and_creates_session(env) -> None:
+    hub, fake, _, sleeps = env
+    fid = film_id(hub)
+    fake.calls.clear()
+    session_id, plan = hub.play(fid, "tubi", "deep_link")
+    key = rule_for("tubi").post_launch_key
+    expected = [("POST", "/launch/41468?contentId=675222&mediaType=movie")]
+    if key:
+        expected.append(("POST", f"/keypress/{key}"))
+    assert fake.calls == expected
+    assert sleeps == ([POST_LAUNCH_WAIT_S] if key else [])
+    s = hub.session(session_id)
+    assert (s["status"], s["launch_check"], s["plan"], s["film_id"]) == ("playing", "pending", "deep_link", fid)
+
+
+def test_play_open_has_no_keypress(env) -> None:
+    hub, fake, *_ = env
+    fid = film_id(hub)
+    fake.calls.clear()
+    hub.play(fid, "tubi", "open")
+    assert fake.calls == [("POST", "/launch/41468")]
+
+
+def test_play_rejects_unknown_film_and_unplayable_service(env) -> None:
+    hub, *_ = env
+    with pytest.raises(NotFound):
+        hub.play(999, "tubi", "open")
+    with pytest.raises(Conflict):
+        hub.play(film_id(hub), "netflix", "open")
+
+
+def test_verify_launch_success_records_progress_and_verifies_link(env) -> None:
+    hub, fake, _, sleeps = env
+    session_id, plan = hub.play(film_id(hub), "tubi", "deep_link")
+    fake.state, fake.position_ms, fake.duration_ms = "play", 5_000, 5_760_000
+    assert hub.verify_launch(session_id, plan) is True
+    assert sleeps[-1] == VERIFY_DELAY_S
+    s = hub.session(session_id)
+    assert (s["launch_check"], s["last_position_s"], s["duration_s"]) == ("ok", 5, 5760)
+    assert hub.film_detail(SLUG)["plans"][0]["verified"] is True
+
+
+def test_verify_launch_failure_when_tv_left_the_app(env) -> None:
+    hub, fake, *_ = env
+    session_id, plan = hub.play(film_id(hub), "tubi", "deep_link")
+    fake.active = None
+    assert hub.verify_launch(session_id, plan) is False
+    assert hub.session(session_id)["launch_check"] == "failed"
+
+
+def test_verify_launch_failure_when_tv_unreachable(env) -> None:
+    hub, fake, *_ = env
+    session_id, plan = hub.play(film_id(hub), "tubi", "deep_link")
+    fake.down = True
+    assert hub.verify_launch(session_id, plan) is False
+    assert hub.session(session_id)["launch_check"] == "failed"
+
+
+def test_prompt_and_close(env) -> None:
+    hub, *_ = env
+    assert hub.prompt() is None
+    session_id, _ = hub.play(film_id(hub), "tubi", "open")
+    assert hub.prompt()["id"] == session_id
+    assert hub.close(session_id, "unfinished")["status"] == "unfinished"
+    assert hub.prompt() is None
+    with pytest.raises(Conflict):
+        hub.close(session_id, "not_watched")
+    with pytest.raises(NotFound):
+        hub.close(999, "not_watched")
+
+
+def test_log_posts_and_finishes_session(env) -> None:
+    hub, _, runner, _ = env
+    session_id, _ = hub.play(film_id(hub), "tubi", "open")
+    result = hub.log(session_id, LogRequest(date(2026, 12, 16), rating=4.0, liked=True))
+    assert result["post_state"] == "posted" and result["error"] is None
+    assert runner.calls[-1][:2] == ["log", f"https://letterboxd.com/film/{SLUG}/"]
+    assert "--dry-run" not in runner.calls[-1]
+    s = hub.session(session_id)
+    assert (s["status"], s["diary_entry_id"]) == ("finished", result["diary_entry_id"])
+    with pytest.raises(Conflict):
+        hub.log(session_id, LogRequest(date(2026, 12, 16)))
+
+
+def test_log_failure_keeps_entry_pending_then_retry_posts(env) -> None:
+    hub, _, runner, _ = env
+    session_id, _ = hub.play(film_id(hub), "tubi", "open")
+    runner.fail_log = True
+    result = hub.log(session_id, LogRequest(date(2026, 12, 16), rating=3.5))
+    assert result["post_state"] == "pending"
+    assert "session expired" in result["error"]
+    assert hub.session(session_id)["status"] == "finished"
+    with pytest.raises(LbdError):
+        hub.retry_pending()
+    runner.fail_log = False
+    assert hub.retry_pending() == 1
+    assert hub.retry_pending() == 0
+
+
+def test_startup_does_not_raise_when_pending_post_fails(tmp_path: Path) -> None:
+    runner = Runner()
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
+              ["tubi"], sleep=lambda s: None)
+    hub.startup()
+    session_id, _ = hub.play(film_id(hub), "tubi", "open")
+    runner.fail_log = True
+    hub.log(session_id, LogRequest(date(2026, 12, 16)))
+    hub.startup()  # must log a warning, not raise
+
+
+def test_tv_status(env) -> None:
+    hub, fake, *_ = env
+    assert hub.tv_status() == "connected"
+    fake.down = True
+    assert hub.tv_status() == "unreachable"
