@@ -82,6 +82,8 @@ def test_search_drops_results_without_tmdb_id() -> None:
                                            "posterUrl": None, "externalIds": {}}}},
         {"node": {"id": "tm1", "content": {"title": "Null Tmdb", "originalReleaseYear": 2002,
                                            "posterUrl": None, "externalIds": {"tmdbId": None}}}},
+        {"node": {"id": "tm3", "content": {"title": "Bad Tmdb", "originalReleaseYear": 2003,
+                                           "posterUrl": None, "externalIds": {"tmdbId": "not-a-number"}}}},
         {"node": {"id": "tm2", "content": {"title": "Valid", "originalReleaseYear": None,
                                            "posterUrl": None, "externalIds": {"tmdbId": 4808}}}},
     ]}}}

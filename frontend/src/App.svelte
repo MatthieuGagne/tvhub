@@ -38,9 +38,10 @@
 
   async function lookup(event: SubmitEvent) {
     event.preventDefault();
+    const q = ref.trim();
+    if (!q) return;
     error = null;
     busy = true;
-    const q = ref.trim();
     try {
       if (q.includes('letterboxd.com') || q.includes('boxd.it')) {
         results = null;

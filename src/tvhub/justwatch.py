@@ -101,11 +101,15 @@ class JustWatch:
             raw_tmdb = ((content.get("externalIds") or {}).get("tmdbId"))
             if raw_tmdb in (None, ""):
                 continue
+            try:
+                tmdb_id = int(raw_tmdb)
+            except (TypeError, ValueError):
+                continue
             hits.append(SearchHit(
                 title=content.get("title") or "",
                 year=content.get("originalReleaseYear"),
                 poster_url=build_poster_url(content.get("posterUrl")),
-                tmdb_id=int(raw_tmdb),
+                tmdb_id=tmdb_id,
                 justwatch_id=node["id"],
             ))
         return hits
