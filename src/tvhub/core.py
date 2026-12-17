@@ -227,23 +227,31 @@ class Hub:
         if plan.kind == "deep_link":
             params = {"contentId": plan.content_id or "", "mediaType": plan.media_type or "movie"}
         roku.launch(plan.channel_id, params)
-        if plan.post_launch_key:
-            if wait_for_channel(roku, plan.channel_id or "", sleep=self.sleep):
-                rule = rule_for(service_id)
-                if rule.post_launch_settle_s:
-                    self.sleep(rule.post_launch_settle_s)
-                press_post_launch_key(
-                    roku, plan.post_launch_key,
-                    attempts=rule.post_launch_attempts, retry_s=rule.post_launch_retry_s, sleep=self.sleep,
-                )
-            else:
+        with self._db() as conn:
+            session_id = library.create_session(conn, film_id, service_id, plan.kind, self.now())
+        return session_id, plan
+
+    def post_launch(self, plan: Plan) -> None:
+        """Wait for the launched channel and press its post-launch key; safe to run in the background."""
+        if not plan.post_launch_key:
+            return
+        try:
+            roku = self.roku()
+            if not wait_for_channel(roku, plan.channel_id, sleep=self.sleep):
                 log.warning(
                     "channel %s did not become active within %.0f s; skipping key %s",
                     plan.channel_id, POST_LAUNCH_CHANNEL_TIMEOUT_S, plan.post_launch_key,
                 )
-        with self._db() as conn:
-            session_id = library.create_session(conn, film_id, service_id, plan.kind, self.now())
-        return session_id, plan
+                return
+            rule = rule_for(plan.service_id)
+            if rule.post_launch_settle_s:
+                self.sleep(rule.post_launch_settle_s)
+            press_post_launch_key(
+                roku, plan.post_launch_key,
+                attempts=rule.post_launch_attempts, retry_s=rule.post_launch_retry_s, sleep=self.sleep,
+            )
+        except RokuError as e:
+            log.warning("post-launch key for channel %s failed: %s", plan.channel_id, e)
 
     def verify_launch(self, session_id: int, plan: Plan) -> bool:
         self.sleep(VERIFY_DELAY_S)

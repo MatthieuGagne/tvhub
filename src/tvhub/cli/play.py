@@ -48,6 +48,7 @@ def _play(config: Config, args: argparse.Namespace) -> None:
     kind = "open" if args.open else plan["kind"]
     session_id, used = hub.play(film["id"], plan["service_id"], kind)
     print(f"session {session_id}: {used.kind} on {used.service_name} (contentId={used.content_id}); verifying…")
+    hub.post_launch(used)
     ok = hub.verify_launch(session_id, used)
     print("playing ✓" if ok else "did not start (launch_check=failed)")
 
