@@ -14,7 +14,6 @@ tvhub = "tvhub.cli:main"
 
 [dependency-groups]
 dev = [
-    "httpx2>=2.18.1",
     "pytest>=8",
 ]
 
@@ -28,3 +27,5 @@ packages = ["src/tvhub"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]
+# Starlette 1.10 warns on fastapi.testclient's httpx fallback; httpx2 is not an allowed dev dependency.
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated:starlette.exceptions.StarletteDeprecationWarning"]
