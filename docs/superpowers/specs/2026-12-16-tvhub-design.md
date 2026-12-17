@@ -150,15 +150,17 @@ Reference: <https://github.com/jacob-meacham/roku-deeplink-spec/blob/main/SPEC.m
 
 Each item has a defined outcome either way, so the design does not depend on the answer:
 
-| Question | If yes | If no |
+| Question | Outcome | Date |
 |---|---|---|
-| Tubi accepts the numeric ID as `contentId`? | deep link | search fallback for Tubi |
-| Prime accepts the GTI as `contentId`? | use GTI directly | resolve GTI → ASIN via the primevideo.com detail page; if that fails, search fallback |
-| Crave Roku app accepts the crave.ca ID? | deep link | search fallback for Crave |
-| Tubi / Crave start playback after deep link without a keypress? | post-launch key none | record the key (`Play` or `Select`) that starts it |
-| Search key sequence per service (Tubi, Prime, Crave) | recorded in the rule table | that service falls back to open-channel-only |
-| Which services report `position`/`duration` in `query/media-player` | progress tracking for them | session progress shown as unknown |
-| `PowerOn` wakes the TV from standby over Wi-Fi | Power button toggles | Power button is off-only; UI says so |
+| Tubi accepts the numeric ID as `contentId`? | Yes — deep link `41468?contentId=682992&mediaType=movie` reaches Tubi and plays with no keypress. Ads precede the film; `media-player` reports the ad's position/duration first, then the film's (6799 s for Charade). | 2026-12-16 |
+| Prime accepts the GTI as `contentId`? | Yes — GTI deep link works: opens the Prime profile picker, then `Select` starts the film. The picker ignores keys for ~15–19 s after launch; an accepted press shows the player open after 4–8 s. Rule: settle 15 s, 3 attempts, 10 s polling. | 2026-12-16 |
+| Crave Roku app accepts the crave.ca ID? | No — Crave (Roku 278425) ignores `contentId` (numeric `61743` and slug `oppenheimer-61743` both land on Crave home); open-channel only in M1. | 2026-12-16 |
+| Tubi / Crave start playback after deep link without a keypress? | Tubi: yes, no post-launch key. Crave: no deep link, open-channel only. | 2026-12-16 |
+| Search key sequence per service (Tubi, Prime, Crave) | Open — not yet tested. | — |
+| Which services report `position`/`duration` in `query/media-player` | Tubi reports both; Prime reports position but no duration (finished-hint falls back to film runtime); Crave not exercised. | 2026-12-16 |
+| `PowerOn` wakes the TV from standby over Wi-Fi | Open — not yet tested. | — |
+| Does the Roku drop idle HTTP keep-alive connections? | Yes — idle connections are dropped; the client disables keep-alive (`max_keepalive_connections=0`). | 2026-12-16 |
+| Does Letterboxd "where to watch" list the user's services? | No — returns 5 random services per call; offers come from the JustWatch GraphQL API. | 2026-12-16 |
 
 ### Launch verification
 
