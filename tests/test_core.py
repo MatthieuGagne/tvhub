@@ -12,6 +12,7 @@ from tvhub.models import LogRequest
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
 
+PRIME_GTI = "amzn1.dv.gti.20bc4553-b941-cf85-1b93-d39251f0cca2"
 FIXTURES = Path(__file__).parent / "fixtures"
 FILM_JSON = (FIXTURES / "lbd_film_notld.json").read_text(encoding="utf-8")
 PAGE_HTML = '<body class="film" data-tmdb-id="10331" data-tmdb-type="movie">'
@@ -46,7 +47,7 @@ def env(tmp_path: Path):
         Letterboxd(runner),
         StubJustWatch(),
         lambda: Roku("10.0.0.5", transport=fake.transport),
-        ["tubi"],
+        ["tubi", "prime"],
         now=lambda: "2026-12-16T20:00:00+00:00",
         sleep=sleeps.append,
     )
@@ -63,7 +64,7 @@ def test_film_detail_returns_tubi_plan(env) -> None:
     detail = hub.film_detail(f"https://letterboxd.com/film/{SLUG}/")
     assert detail["film"]["title"] == "Night of the Living Dead"
     assert [(p["service_id"], p["kind"], p["content_id"]) for p in detail["plans"]] == [
-        ("tubi", "deep_link", "675222")
+        ("tubi", "deep_link", "675222"), ("prime", "deep_link", PRIME_GTI)
     ]
     assert len(detail["offers"]) == 4
     assert (detail["film"]["tmdb_id"], detail["film"]["justwatch_id"]) == (10331, "tm1")
@@ -248,6 +249,27 @@ def test_startup_does_not_raise_when_pending_post_fails(tmp_path: Path) -> None:
     runner.fail_log = True
     hub.log(session_id, LogRequest(date(2026, 12, 16)))
     hub.startup()  # must log a warning, not raise
+
+
+def test_play_prime_presses_post_launch_key(env) -> None:
+    hub, fake, _, sleeps = env
+    fid = film_id(hub)
+    fake.calls.clear()
+    hub.play(fid, "prime", "deep_link")
+    assert fake.calls == [
+        ("POST", f"/launch/13?contentId={PRIME_GTI}&mediaType=movie"),
+        ("POST", f"/keypress/{rule_for('prime').post_launch_key}"),
+    ]
+    assert sleeps == [POST_LAUNCH_WAIT_S]
+
+
+def test_verify_launch_accepts_none_duration(env) -> None:
+    hub, fake, _, sleeps = env
+    session_id, plan = hub.play(film_id(hub), "prime", "deep_link")
+    fake.state, fake.position_ms, fake.duration_ms = "play", 5_000, None
+    assert hub.verify_launch(session_id, plan) is True
+    s = hub.session(session_id)
+    assert (s["launch_check"], s["last_position_s"], s["duration_s"]) == ("ok", 5, None)
 
 
 def test_tv_status(env) -> None:

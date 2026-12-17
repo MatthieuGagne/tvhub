@@ -2,7 +2,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_SERVICES: tuple[str, ...] = ("tubi",)
+DEFAULT_SERVICES: tuple[str, ...] = ("tubi", "prime")
 
 
 @dataclass(frozen=True)

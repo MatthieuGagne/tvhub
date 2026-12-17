@@ -17,7 +17,7 @@ def test_tubi_rule() -> None:
 
 
 def test_links_from_offers_extracts_tubi_id_and_ignores_unknown_services() -> None:
-    assert links_from_offers([NETFLIX, PRIME, TUBI]) == {"tubi": ("675222", "movie")}
+    assert links_from_offers([NETFLIX, PRIME, TUBI]) == {"tubi": ("675222", "movie"), "prime": (PRIME_GTI, "movie")}
 
 
 def test_offer_without_id_is_offered_but_has_no_link() -> None:
@@ -28,6 +28,44 @@ def test_offer_without_id_is_offered_but_has_no_link() -> None:
 def test_first_matching_offer_wins() -> None:
     second = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/111")
     assert links_from_offers([TUBI, second]) == {"tubi": ("675222", "movie")}
+
+
+PRIME_GTI = "amzn1.dv.gti.20bc4553-b941-cf85-1b93-d39251f0cca2"
+STARZ = StreamOffer(
+    "amazonstarz", "Starz Amazon Channel",
+    "https://app.primevideo.com/detail?gti=amzn1.dv.gti.e2a9f72d-7882-9049-4311-e74d8360643a",
+)
+PRIME_ADS = StreamOffer("amazonprimevideowithads", "Amazon Prime Video with Ads", PRIME.target_url)
+
+
+def test_prime_offer_is_recognised_and_amazon_channels_are_not() -> None:
+    assert offered_services([PRIME, STARZ]) == {"prime"}
+    assert offered_services([PRIME_ADS]) == {"prime"}
+    assert offered_services([STARZ]) == set()
+
+
+def test_build_plans_orders_by_tier_then_priority() -> None:
+    services = [svc("tubi", 0, "41468"), svc("prime", 1, "13")]
+    links = [
+        Link("tubi", "675222", "movie", "auto", False),
+        Link("prime", PRIME_GTI, "movie", "auto", True),
+    ]
+    plans = build_plans(services, links, offered={"tubi", "prime"})
+    # A verified link beats an unverified one even on a lower-priority service.
+    assert [(p.service_id, p.kind) for p in plans] == [("prime", "deep_link"), ("tubi", "deep_link")]
+    unverified = [Link("tubi", "675222", "movie", "auto", False), Link("prime", PRIME_GTI, "movie", "auto", False)]
+    assert [p.service_id for p in build_plans(services, unverified, {"tubi", "prime"})] == ["tubi", "prime"]
+
+
+def test_deep_link_plans_come_before_open_plans() -> None:
+    services = [svc("prime", 0, "13"), svc("tubi", 1, "41468")]
+    plans = build_plans(services, [Link("tubi", "675222", "movie", "auto", False)], offered={"tubi", "prime"})
+    assert [(p.service_id, p.kind) for p in plans] == [("tubi", "deep_link"), ("prime", "open")]
+
+
+def test_prime_link_from_gti() -> None:
+    assert links_from_offers([PRIME])["prime"] == (PRIME_GTI, "movie")
+    assert rule_for("prime").post_launch_key == "Select"
 
 
 import pytest

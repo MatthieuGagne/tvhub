@@ -4,8 +4,8 @@ tv_ip = "192.168.1.100"
 host = "0.0.0.0"
 port = 8765
 db_path = "data/tvhub.db"
-# Services you subscribe to, highest priority first. Known: tubi
-services = ["tubi"]
+# Services you subscribe to, highest priority first. Known: tubi, prime
+services = ["tubi", "prime"]
 # lbd executable name or full path
 lbd = "lbd"
 # JustWatch country for streaming availability (ISO 3166-1 alpha-2)

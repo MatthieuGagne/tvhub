@@ -28,6 +28,15 @@ RULES: tuple[ServiceRule, ...] = (
         url_re=r"tubitv\.com/movies/(\d+)",
         post_launch_key=None,  # Checkpoint 1: the deep link starts playback without a key
     ),
+    ServiceRule(
+        id="prime",
+        name="Prime Video",
+        channel_id="13",
+        app_name_re=r"^Prime Video",
+        offer_service_re=r"^amazonprimevideo(withads)?$",
+        url_re=r"[?&]gti=(amzn1\.dv\.gti\.[0-9a-f-]+)",
+        post_launch_key="Select",  # Checkpoint 7a: GTI launches the profile picker; Select picks the profile
+    ),
 )
 _BY_ID = {r.id: r for r in RULES}
 
