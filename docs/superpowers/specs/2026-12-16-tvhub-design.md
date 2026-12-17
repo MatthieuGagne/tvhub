@@ -28,7 +28,8 @@ flowchart LR
   API --> DB[(SQLite<br/>tvhub.db)]
   API --> LB[letterboxd module] -->|subprocess, JSON| LBD[lbd CLI] --> LBX[(letterboxd.com)]
   API --> RK[roku module] -->|HTTP :8060| TV[Sharp Roku TV]
-  API --> RS[resolver module] --> LB
+  API --> JW[justwatch module] -->|HTTPS GraphQL| JWA[(apis.justwatch.com)]
+  API --> RS[resolver module]
   RS --> RK
 ```
 
@@ -38,6 +39,10 @@ flowchart LR
 - **Letterboxd:** through the `lbd` CLI (already installed and signed in on the PC),
   invoked as a subprocess with JSON output. The app never reads or stores the Letterboxd
   cookie; `lbd` keeps it in `~/.letterboxd-cli/session.json`.
+- **Streaming availability:** the JustWatch GraphQL API (unofficial, no key), not
+  `lbd watch`. Decided 2026-12-16 after Checkpoint 2 showed Letterboxd's where-to-watch
+  panel returns only 5 random services per call (the full list is a Letterboxd Pro
+  feature). Accepted risk: the API is undocumented and may change.
 - **TV:** Roku External Control Protocol (ECP), HTTP on port 8060.
 - **Config:** one file holding TV IP (optional; SSDP discovery otherwise), server port,
   and nothing secret.
@@ -49,8 +54,9 @@ flowchart LR
 | Module | Responsibility | Depends on |
 |---|---|---|
 | `roku` | ECP client: SSDP discovery, keypress, literal text input, launch, `query/apps`, `query/icon`, `query/active-app`, `query/media-player`, `query/device-info` | HTTP |
-| `letterboxd` | `lbd` wrapper: search, film details, where-to-watch, watchlist/list import, live diary fetch, log/rate/review. Parses JSON into typed models; maps CLI failures to typed app errors | `lbd` subprocess |
-| `resolver` | Film + subscribed services → ordered play plans; per-service rule table; persists manual/verified links | `letterboxd`, `roku`, DB |
+| `letterboxd` | `lbd` wrapper: search, film details (incl. TMDB id from the film page), watchlist/list import, live diary fetch, log/rate/review. Parses JSON into typed models; rejects unknown films; maps CLI failures to typed app errors | `lbd` subprocess |
+| `justwatch` | Match a film to its JustWatch id (TMDB id first, else exact title + year), list playable offers (`FLATRATE`/`FREE`/`ADS`) with each service's own URL | HTTPS |
+| `resolver` | Offers + subscribed services → ordered play plans; per-service rule table (pure) | — |
 | `library` | Playlists, entries, ordering, imports, play sessions, diary mirror | DB |
 | `api` | Thin FastAPI routes over the modules; serves the built PWA | all |
 
@@ -83,16 +89,12 @@ sequenceDiagram
   participant U as User (PWA)
   participant API
   participant R as resolver
-  participant L as lbd
+  participant J as JustWatch
   participant TV as Roku
   U->>API: Play film X
-  API->>R: plans(X)
-  R->>R: manual/verified content_link?
-  alt no cached link
-    R->>L: lbd watch X --format json
-    L-->>R: services + JustWatch click URLs
-    R->>R: decode r= target URL, keep subscribed services, apply per-service ID rule
-  end
+  API->>J: offers(justwatch id of X)
+  J-->>API: playable offers with service URLs
+  API->>R: plans(offers, stored links, subscribed services)
   R-->>API: ordered plans
   API-->>U: primary plan + alternatives
   U->>API: confirm
@@ -114,19 +116,22 @@ Only subscribed services are considered, in the user's priority order. Within th
 5. Open the channel only.
 
 If no subscribed service carries the film, nothing is launched; the Film screen lists
-rent/buy options from the same `lbd watch` data.
+where else it can be watched (from the same JustWatch data).
 
 ### Where IDs come from
 
-`lbd watch <film> --format json` returns `services[]`, each with JustWatch click-out URLs
-whose `r=` query parameter is the service's own URL. Observed samples (2026-12-16):
+The Letterboxd film page carries the TMDB id (`data-tmdb-id`). JustWatch search results
+carry TMDB ids, so the film is matched exactly; the JustWatch id is stored on the film.
+JustWatch `offers` return each service's own URL (`standardWebURL`) and package
+`technicalName`. Observed (2026-12-16, country CA):
 
-| Service | Target URL shape |
-|---|---|
-| Tubi | `https://tubitv.com/movies/675222` |
-| Prime Video (incl. Amazon Channels such as Crave/Starz/MGM) | `https://app.primevideo.com/detail?gti=amzn1.dv.gti.<uuid>` |
-| Netflix | `https://www.netflix.com/title/81928701` |
-| Apple TV | `https://tv.apple.com/ca/movie/<slug>/umc.cmc.<id>` |
+| Service | JustWatch technicalName | Target URL shape |
+|---|---|---|
+| Tubi | `tubitv` | `https://tubitv.com/movies/682992` |
+| Prime Video | `amazonprimevideo`, `amazonprimevideowithads` | `https://app.primevideo.com/detail?gti=amzn1.dv.gti.<uuid>` |
+| Crave (standalone) | `crave` | `https://www.crave.ca/en/movie/oppenheimer-61743` |
+| Crave via Prime (not the user's) | `amazoncrave` | Prime GTI URL |
+| Netflix | `netflix` | `https://www.netflix.com/title/81928701` |
 
 ### Per-service rule table (in code)
 

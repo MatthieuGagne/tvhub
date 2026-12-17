@@ -15,11 +15,12 @@
 - Platform: Windows 11. Run Python through `uv run` from the repo root; run PowerShell only as `pwsh`.
 - Python `>=3.13`. Runtime dependencies: `fastapi`, `uvicorn[standard]`, `httpx` only. Dev: `pytest` only. No ORM; `sqlite3` stdlib.
 - Letterboxd is reached **only** by running the `lbd` CLI as a subprocess. Never import `lbd`'s Python modules. Never read, store, or log the Letterboxd cookie.
+- Streaming availability comes **only** from the JustWatch GraphQL API (`https://apis.justwatch.com/graphql`, no key, timeout 10 s, country from config, default `CA`). `lbd watch` is not used: it returns 5 random services per call (Checkpoint 2).
 - Roku ECP: `http://{tv_ip}:8060`, request timeout **2 s**; POSTs send an empty body.
 - After a launch with a post-launch key: wait **2 s**, then press the key. Launch verification runs **8 s** after launch.
 - Server listens on `0.0.0.0:8765` by default. Config file `config.toml` (git-ignored) at the repo root, path overridable with env `TVHUB_CONFIG`.
 - `lbd` subprocess timeout **60 s**, with env `PYTHONIOENCODING=utf-8`.
-- API errors are JSON `{"error": "<code>", "detail": "<message>"}` with codes: `tv_unreachable` (503), `tv_control_disabled` (503), `letterboxd_unavailable` (503), `letterboxd_error` (502), `not_found` (404), `conflict` (409), `bad_request` (400).
+- API errors are JSON `{"error": "<code>", "detail": "<message>"}` with codes: `tv_unreachable` (503), `tv_control_disabled` (503), `letterboxd_unavailable` (503), `letterboxd_error` (502), `justwatch_error` (502), `not_found` (404), `conflict` (409), `bad_request` (400).
 - No silent swallowing: any caught external failure is either returned to the caller or logged with `logging.warning`.
 - Unit tests never touch the network, the real TV, or the real `lbd`. Real integrations are exercised only at **checkpoints**.
 - CLI commands that write to Letterboxd default to `--dry-run`; posting requires an explicit `--post`.
@@ -31,7 +32,7 @@ Each **iteration** adds one integration or one layer and ends with a **checkpoin
 | Iteration | Integration / layer | Checkpoint proves |
 |---|---|---|
 | 1 | Roku ECP | tvhub can see the TV, press keys, and deep-link a Tubi movie |
-| 2 | Letterboxd (`lbd`) | tvhub reads film data and stream offers, and logs (dry-run, then one real post) |
+| 2 | Letterboxd (`lbd`) + JustWatch | tvhub reads film data (with TMDB id), gets complete stream offers from JustWatch, and logs (dry-run) |
 | 3 | Letterboxd → Tubi | `tvhub play <letterboxd url>` starts the film on the TV |
 | 4 | SQLite + Hub | play creates a session, verification works, log posts from a session |
 | 5 | HTTP API | the API answers from the phone over the LAN |
@@ -54,6 +55,7 @@ src/tvhub/config.py         Config + load_config
 src/tvhub/roku.py           ECP client + SSDP discovery
 src/tvhub/models.py         shared frozen dataclasses
 src/tvhub/letterboxd.py     lbd runner + Letterboxd wrapper
+src/tvhub/justwatch.py      JustWatch GraphQL client (title match + offers)
 src/tvhub/resolver.py       service rules, link extraction, plan ordering (pure)
 src/tvhub/db.py             schema + connect()
 src/tvhub/library.py        SQLite queries
@@ -62,12 +64,13 @@ src/tvhub/api.py            FastAPI app factory
 src/tvhub/cli/__init__.py   main(): argparse root, registers command modules
 src/tvhub/cli/common.py     factories + expected CLI errors
 src/tvhub/cli/probe.py      tvhub probe discover|info|launch|keys|watch
-src/tvhub/cli/lb.py         tvhub lb film|offers|log
+src/tvhub/cli/lb.py         tvhub lb film|log
+src/tvhub/cli/jw.py         tvhub jw offers
 src/tvhub/cli/play.py       tvhub play|prompt|log
 src/tvhub/cli/serve.py      tvhub serve
 tests/fake_roku.py          in-process fake ECP (httpx.MockTransport)
 tests/fixtures/lbd_film_notld.json   recorded `lbd film` output
-tests/fixtures/lbd_watch.json        lbd watch output (observed shape)
+tests/stub_justwatch.py     JustWatch stand-in for Hub/API tests
 tests/test_*.py
 frontend/…                  Svelte PWA
 ```
@@ -1215,10 +1218,435 @@ git commit -m "feat: add tvhub lb commands"
 
 ---
 
+### Task 2.3: JustWatch offers, TMDB id, unknown-film guard
+
+Added after Checkpoint 2 found that `lbd watch` returns only 5 random services per call (Letterboxd's full list is behind Letterboxd Pro) and that `lbd film` returns placeholder data for a non-existent slug instead of failing. User decision: stream offers come from the JustWatch GraphQL API; Letterboxd stays the source of film identity and the logging target.
+
+**Files:**
+- Create: `src/tvhub/justwatch.py`, `src/tvhub/cli/jw.py`
+- Modify: `src/tvhub/config.py`, `config.example.toml`, `tests/test_config.py`, `src/tvhub/models.py`, `src/tvhub/letterboxd.py`, `src/tvhub/cli/lb.py`, `src/tvhub/cli/common.py`, `src/tvhub/cli/__init__.py`, `tests/test_letterboxd.py`
+- Delete: `tests/fixtures/lbd_watch.json`
+- Test: `tests/test_justwatch.py`, `tests/test_letterboxd.py`, `tests/test_config.py`
+
+**Interfaces:**
+- Consumes: `FilmInfo`, `StreamOffer`; `Letterboxd`, `LbdError`.
+- Produces:
+  - `Config.country: str = "CA"` (JustWatch country code).
+  - `FilmInfo` gains a last field `tmdb_id: int | None`.
+  - `LbdNotFound(LbdError)` raised by `Letterboxd.film()` when Letterboxd has no such film.
+  - `Letterboxd.film(slug)` now makes two `lbd` calls: `film <slug> --format json`, then `web get /film/<slug>/ --format raw` to read `data-tmdb-id`.
+  - `Letterboxd.stream_offers` and `tvhub lb offers` are **removed** (clean cutover to JustWatch).
+  - `tvhub.justwatch`: `JW_URL = "https://apis.justwatch.com/graphql"`, `JW_TIMEOUT_S = 10.0`, `PLAYABLE_MONETIZATION = frozenset({"FLATRATE", "FREE", "ADS"})`, `JustWatchError(Exception)`, `JustWatch(country: str = "CA", language: str = "en", transport: httpx.BaseTransport | None = None)` with `find_id(title: str, year: int | None, tmdb_id: int | None) -> str | None` and `offers(jw_id: str) -> list[StreamOffer]`.
+  - `StreamOffer` now carries JustWatch data: `service_id` = package `technicalName` (e.g. `tubitv`, `amazonprimevideo`, `amazonprimevideowithads`), `service_name` = package `clearName`, `target_url` = `standardWebURL`. Only playable monetization types are returned, de-duplicated by (`service_id`, `target_url`), in API order.
+  - `cli.common.make_justwatch(config: Config) -> JustWatch`; `EXPECTED_ERRORS` gains `JustWatchError`; command `tvhub jw offers <ref>`.
+
+`find_id` matching rule: search JustWatch for the title (movies only, first 10 results). If `tmdb_id` is known, return the result whose `externalIds.tmdbId` equals `str(tmdb_id)`, or `None` if none does. Without a TMDB id, return the first result whose title matches case-insensitively and whose release year equals `year`, else `None`. Never fall back to "first result".
+
+- [ ] **Step 1: Write failing tests**
+
+Replace `tests/test_config.py::test_missing_file_gives_defaults` and `test_values_are_read` with:
+
+```python
+def test_missing_file_gives_defaults(tmp_path: Path) -> None:
+    cfg = load_config(tmp_path / "nope.toml")
+    assert cfg == Config()
+    assert cfg.port == 8765
+    assert cfg.services == DEFAULT_SERVICES
+    assert cfg.country == "CA"
+
+
+def test_values_are_read(tmp_path: Path) -> None:
+    p = tmp_path / "config.toml"
+    p.write_text(
+        'tv_ip = "10.0.0.5"\nport = 9000\ndb_path = "x/y.db"\nservices = ["tubi"]\nlbd = "C:/bin/lbd.exe"\ncountry = "US"\n',
+        encoding="utf-8",
+    )
+    cfg = load_config(p)
+    assert cfg.tv_ip == "10.0.0.5"
+    assert cfg.port == 9000
+    assert cfg.db_path == Path("x/y.db")
+    assert cfg.services == ("tubi",)
+    assert cfg.lbd == "C:/bin/lbd.exe"
+    assert cfg.host == "0.0.0.0"
+    assert cfg.country == "US"
+```
+
+In `tests/test_letterboxd.py`: delete `test_stream_offers_decodes_targets_and_skips_rentals`, remove `StreamOffer` from the models import, and replace `test_film_parses_recorded_output`, `test_film_unexpected_output_raises` and `test_film_invalid_json_raises` with:
+
+```python
+PAGE_HTML = '<body class="film backdropped" data-tmdb-id="10331" data-tmdb-type="movie">'
+
+
+def film_runner(film_json: str, page: str = PAGE_HTML) -> FakeRunner:
+    return FakeRunner({"film": film_json, "web": page})
+
+
+def test_film_parses_recorded_output_and_tmdb_id() -> None:
+    runner = film_runner((FIXTURES / "lbd_film_notld.json").read_text(encoding="utf-8"))
+    info = Letterboxd(runner).film("night-of-the-living-dead")
+    assert runner.calls == [
+        ["film", "night-of-the-living-dead", "--format", "json"],
+        ["web", "get", "/film/night-of-the-living-dead/", "--format", "raw"],
+    ]
+    assert info.slug == "night-of-the-living-dead"
+    assert info.title == "Night of the Living Dead"
+    assert info.year == 1968
+    assert info.director == "George A. Romero"
+    assert info.runtime == 96
+    assert info.poster_url == "https://letterboxd.com/film/night-of-the-living-dead/image-230/"
+    assert info.tmdb_id == 10331
+
+
+def test_film_without_tmdb_id_on_page() -> None:
+    runner = film_runner((FIXTURES / "lbd_film_notld.json").read_text(encoding="utf-8"), page="<body>")
+    assert Letterboxd(runner).film("night-of-the-living-dead").tmdb_id is None
+
+
+def test_unknown_film_raises_not_found() -> None:
+    # Observed for the non-existent slug charade-1963: lbd returns placeholders instead of failing.
+    placeholder = json.dumps({"name": "Charade 1963", "year": None, "slug": "charade-1963", "uid": None,
+                              "lid": None, "directors": [], "raw_json": {}})
+    runner = film_runner(placeholder)
+    with pytest.raises(LbdNotFound):
+        Letterboxd(runner).film("charade-1963")
+    assert runner.calls == [["film", "charade-1963", "--format", "json"]]
+
+
+def test_film_unexpected_output_raises() -> None:
+    runner = film_runner(json.dumps({"slug": "x", "uid": "film:1"}))
+    with pytest.raises(LbdError) as exc:
+        Letterboxd(runner).film("x")
+    assert "name" in exc.value.detail
+
+
+def test_film_invalid_json_raises() -> None:
+    with pytest.raises(LbdError):
+        Letterboxd(film_runner("Error: nope")).film("x")
+```
+
+and change the import line to `from tvhub.letterboxd import Letterboxd, LbdError, LbdNotFound, film_url, slug_from_ref`.
+
+Create `tests/test_justwatch.py`:
+
+```python
+import json
+
+import httpx
+import pytest
+
+from tvhub.justwatch import JustWatch, JustWatchError
+from tvhub.models import StreamOffer
+
+SEARCH = {
+    "data": {"popularTitles": {"edges": [
+        {"node": {"id": "tm1538012", "content": {"title": "The Christmas Charade", "originalReleaseYear": 2024,
+                                                 "externalIds": {"tmdbId": "1359867"}}}},
+        {"node": {"id": "tm28600", "content": {"title": "Charade", "originalReleaseYear": 1963,
+                                               "externalIds": {"tmdbId": "4808"}}}},
+        {"node": {"id": "tm999", "content": {"title": "Charade", "originalReleaseYear": 2002,
+                                             "externalIds": {"tmdbId": None}}}},
+    ]}}
+}
+OFFERS = {
+    "data": {"node": {"offers": [
+        {"monetizationType": "ADS", "standardWebURL": "https://tubitv.com/movies/682992",
+         "package": {"clearName": "Tubi TV", "technicalName": "tubitv"}},
+        {"monetizationType": "BUY", "standardWebURL": "https://app.primevideo.com/detail?gti=amzn1.dv.gti.5ab8",
+         "package": {"clearName": "Amazon Video", "technicalName": "amazon"}},
+        {"monetizationType": "FLATRATE", "standardWebURL": "https://app.primevideo.com/detail?gti=amzn1.dv.gti.30b6",
+         "package": {"clearName": "Amazon Prime Video", "technicalName": "amazonprimevideo"}},
+        {"monetizationType": "FREE", "standardWebURL": "https://www.hoopladigital.com/title/11490644",
+         "package": {"clearName": "Hoopla", "technicalName": "hoopla"}},
+        {"monetizationType": "FREE", "standardWebURL": "https://www.hoopladigital.com/title/11490644",
+         "package": {"clearName": "Hoopla", "technicalName": "hoopla"}},
+    ]}}
+}
+
+
+class FakeJustWatchApi:
+    def __init__(self, responses: list[dict] | None = None, status: int = 200) -> None:
+        self.responses = responses or []
+        self.status = status
+        self.requests: list[dict] = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(json.loads(request.content))
+        return httpx.Response(self.status, json=self.responses.pop(0) if self.responses else {})
+
+
+def make(api: FakeJustWatchApi) -> JustWatch:
+    return JustWatch(country="CA", transport=httpx.MockTransport(api.handle))
+
+
+def test_find_id_by_tmdb() -> None:
+    api = FakeJustWatchApi([SEARCH])
+    assert make(api).find_id("Charade", 1963, 4808) == "tm28600"
+    variables = api.requests[0]["variables"]
+    assert variables["q"] == "Charade" and variables["c"] == "CA"
+
+
+def test_find_id_tmdb_mismatch_returns_none() -> None:
+    assert make(FakeJustWatchApi([SEARCH])).find_id("Charade", 1963, 1) is None
+
+
+def test_find_id_falls_back_to_title_and_year_without_tmdb() -> None:
+    assert make(FakeJustWatchApi([SEARCH])).find_id("charade", 2002, None) == "tm999"
+    assert make(FakeJustWatchApi([SEARCH])).find_id("Charade", 1999, None) is None
+
+
+def test_offers_keep_playable_and_dedupe() -> None:
+    api = FakeJustWatchApi([OFFERS])
+    assert make(api).offers("tm28600") == [
+        StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/682992"),
+        StreamOffer("amazonprimevideo", "Amazon Prime Video", "https://app.primevideo.com/detail?gti=amzn1.dv.gti.30b6"),
+        StreamOffer("hoopla", "Hoopla", "https://www.hoopladigital.com/title/11490644"),
+    ]
+    assert api.requests[0]["variables"]["id"] == "tm28600"
+
+
+def test_graphql_errors_raise() -> None:
+    api = FakeJustWatchApi([{"errors": [{"message": "boom"}]}])
+    with pytest.raises(JustWatchError, match="boom"):
+        make(api).offers("tm1")
+
+
+def test_http_error_raises() -> None:
+    with pytest.raises(JustWatchError, match="503"):
+        make(FakeJustWatchApi(status=503)).offers("tm1")
+
+
+def test_unreachable_raises() -> None:
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route", request=request)
+
+    with pytest.raises(JustWatchError):
+        JustWatch(transport=httpx.MockTransport(down)).offers("tm1")
+
+
+def test_unknown_node_gives_no_offers() -> None:
+    assert make(FakeJustWatchApi([{"data": {"node": None}}])).offers("tm0") == []
+```
+
+- [ ] **Step 2: Run tests to verify they fail**
+
+Run: `uv run pytest tests/test_config.py tests/test_letterboxd.py tests/test_justwatch.py -v`
+Expected: FAIL (`ModuleNotFoundError: No module named 'tvhub.justwatch'`, `ImportError: cannot import name 'LbdNotFound'`, missing `country`).
+
+- [ ] **Step 3: Config** — in `src/tvhub/config.py` add the field `country: str = "CA"` after `lbd`, and in `load_config` add `country=data.get("country", defaults.country),`. In `config.example.toml` append:
+
+```toml
+# JustWatch country for streaming availability (ISO 3166-1 alpha-2)
+country = "CA"
+```
+
+- [ ] **Step 4: Models** — in `src/tvhub/models.py`, add `tmdb_id: int | None` as the last field of `FilmInfo`, and replace the `StreamOffer` docstring/comment with:
+
+```python
+@dataclass(frozen=True)
+class StreamOffer:
+    """One playable offer from JustWatch."""
+
+    service_id: str  # JustWatch package technicalName, e.g. "tubitv", "amazonprimevideo"
+    service_name: str  # JustWatch package clearName
+    target_url: str  # the service's own URL for the title
+```
+
+- [ ] **Step 5: Letterboxd** — in `src/tvhub/letterboxd.py`:
+  - delete `stream_offers`, `_target_url`, and the now-unused imports (`parse_qs`, `urlsplit`, `StreamOffer`);
+  - add after `LbdMissing`:
+
+```python
+class LbdNotFound(LbdError):
+    pass
+```
+
+  - add the module constant `_TMDB_RE = re.compile(r'data-tmdb-id="(\d+)"')`;
+  - replace `film` with:
+
+```python
+    def film(self, slug: str) -> FilmInfo:
+        args = ["film", slug, "--format", "json"]
+        data = self._json(args)
+        try:
+            if not data.get("uid"):
+                # lbd answers a non-existent slug with placeholder data instead of failing.
+                raise LbdNotFound(" ".join(args), f"Letterboxd has no film {slug!r}")
+            raw = data.get("raw_json") or {}
+            directors = data.get("directors") or []
+            info_slug = data["slug"]
+            title = data["name"]
+        except (KeyError, TypeError, AttributeError) as e:
+            raise LbdError(" ".join(args), f"unexpected output, missing {e}") from e
+        page = self._run(["web", "get", f"/film/{info_slug}/", "--format", "raw"])
+        tmdb = _TMDB_RE.search(page)
+        return FilmInfo(
+            slug=info_slug,
+            title=title,
+            year=data.get("year"),
+            poster_url=(data.get("poster_urls") or {}).get("image230"),
+            runtime=raw.get("runTime"),
+            director=", ".join(directors) or None,
+            tmdb_id=int(tmdb.group(1)) if tmdb else None,
+        )
+```
+
+- [ ] **Step 6: Create `src/tvhub/justwatch.py`**
+
+```python
+"""Streaming availability from the JustWatch GraphQL API (unofficial, no key)."""
+
+from typing import Any
+
+import httpx
+
+from .models import StreamOffer
+
+JW_URL = "https://apis.justwatch.com/graphql"
+JW_TIMEOUT_S = 10.0
+PLAYABLE_MONETIZATION = frozenset({"FLATRATE", "FREE", "ADS"})
+
+_SEARCH = """
+query($c: Country!, $l: Language!, $q: String!) {
+  popularTitles(country: $c, first: 10, filter: {searchQuery: $q, objectTypes: [MOVIE]}) {
+    edges { node { id ... on Movie {
+      content(country: $c, language: $l) { title originalReleaseYear externalIds { tmdbId } }
+    } } }
+  }
+}"""
+
+_OFFERS = """
+query($id: ID!, $c: Country!) {
+  node(id: $id) { ... on Movie {
+    offers(country: $c, platform: WEB) {
+      monetizationType standardWebURL package { clearName technicalName }
+    }
+  } }
+}"""
+
+
+class JustWatchError(Exception):
+    pass
+
+
+class JustWatch:
+    def __init__(self, country: str = "CA", language: str = "en", transport: httpx.BaseTransport | None = None) -> None:
+        self.country = country
+        self.language = language
+        self._client = httpx.Client(timeout=JW_TIMEOUT_S, transport=transport)
+
+    def _query(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        try:
+            resp = self._client.post(JW_URL, json={"query": query, "variables": variables})
+        except httpx.TransportError as e:
+            raise JustWatchError(f"JustWatch unreachable: {e}") from e
+        if resp.status_code != 200:
+            raise JustWatchError(f"JustWatch HTTP {resp.status_code}")
+        try:
+            body = resp.json()
+        except ValueError as e:
+            raise JustWatchError(f"JustWatch returned invalid JSON: {e}") from e
+        if body.get("errors"):
+            raise JustWatchError("JustWatch: " + "; ".join(str(err.get("message")) for err in body["errors"]))
+        return body.get("data") or {}
+
+    def find_id(self, title: str, year: int | None, tmdb_id: int | None) -> str | None:
+        data = self._query(_SEARCH, {"c": self.country, "l": self.language, "q": title})
+        nodes = [edge["node"] for edge in (data.get("popularTitles") or {}).get("edges", [])]
+        if tmdb_id is not None:
+            wanted = str(tmdb_id)
+            return next(
+                (n["id"] for n in nodes if (n.get("content") or {}).get("externalIds", {}).get("tmdbId") == wanted),
+                None,
+            )
+        for node in nodes:
+            content = node.get("content") or {}
+            if (content.get("title") or "").casefold() == title.casefold() and content.get("originalReleaseYear") == year:
+                return node["id"]
+        return None
+
+    def offers(self, jw_id: str) -> list[StreamOffer]:
+        data = self._query(_OFFERS, {"id": jw_id, "c": self.country})
+        node = data.get("node") or {}
+        result: list[StreamOffer] = []
+        seen: set[tuple[str, str]] = set()
+        for offer in node.get("offers") or []:
+            if offer.get("monetizationType") not in PLAYABLE_MONETIZATION:
+                continue
+            package = offer.get("package") or {}
+            key = (package.get("technicalName", ""), offer.get("standardWebURL", ""))
+            if not all(key) or key in seen:
+                continue
+            seen.add(key)
+            result.append(StreamOffer(service_id=key[0], service_name=package.get("clearName", key[0]), target_url=key[1]))
+        return result
+```
+
+- [ ] **Step 7: CLI** — in `src/tvhub/cli/lb.py` delete the `offers` subparser and `_offers`. In `src/tvhub/cli/common.py` add `from ..justwatch import JustWatch, JustWatchError`, extend `EXPECTED_ERRORS` with `JustWatchError`, and append:
+
+```python
+def make_justwatch(config: Config) -> JustWatch:
+    return JustWatch(country=config.country)
+```
+
+Create `src/tvhub/cli/jw.py`:
+
+```python
+"""`tvhub jw`: exercise the JustWatch integration directly."""
+
+import argparse
+
+from ..config import Config
+from ..letterboxd import slug_from_ref
+from .common import make_justwatch, make_letterboxd
+
+
+def register(sub: argparse._SubParsersAction) -> None:
+    jw = sub.add_parser("jw", help="streaming availability via JustWatch")
+    jsub = jw.add_subparsers(dest="jw_cmd", required=True)
+    offers = jsub.add_parser("offers", help="playable offers for a Letterboxd film")
+    offers.add_argument("ref", help="Letterboxd film URL or slug")
+    offers.set_defaults(func=_offers)
+
+
+def _offers(config: Config, args: argparse.Namespace) -> None:
+    info = make_letterboxd(config).film(slug_from_ref(args.ref))
+    jw = make_justwatch(config)
+    jw_id = jw.find_id(info.title, info.year, info.tmdb_id)
+    print(f"{info.title} ({info.year}) · tmdb {info.tmdb_id} · justwatch {jw_id}")
+    if jw_id is None:
+        print("not found on JustWatch")
+        return
+    offers = jw.offers(jw_id)
+    if not offers:
+        print(f"no playable offers in {config.country}")
+    for offer in offers:
+        print(f"{offer.service_id}\t{offer.service_name}\t{offer.target_url}")
+```
+
+In `src/tvhub/cli/__init__.py`: `from . import jw, lb, probe` and `COMMANDS = (probe, lb, jw)`.
+
+- [ ] **Step 8: Delete the obsolete fixture** — `git rm tests/fixtures/lbd_watch.json`.
+
+- [ ] **Step 9: Run tests to verify they pass**
+
+Run: `uv run pytest -v`
+Expected: all pass (config 2, roku 12, letterboxd 8, justwatch 8).
+Run: `uv run tvhub lb --help` — Expected: `film`, `log` (no `offers`).
+Run: `uv run tvhub jw --help` — Expected: `offers`.
+
+- [ ] **Step 10: Commit**
+
+```bash
+git add -A src tests config.example.toml
+git commit -m "feat: get streaming offers from JustWatch; reject unknown Letterboxd films"
+```
+
+---
+
 ### Checkpoint 2 — real Letterboxd (controller + user)
 
 - [ ] **C2.1** `uv run tvhub lb film https://letterboxd.com/film/night-of-the-living-dead/` prints title, year, director, runtime.
-- [ ] **C2.2** `uv run tvhub lb offers <film>` for a film currently on Tubi (use the Checkpoint 1 film) prints a line starting with the Tubi `service_id` and `https://tubitv.com/movies/<id>`. Record the exact Tubi `service_id` (the plan assumes it starts with `tubi`).
+- [ ] **C2.2** `uv run tvhub jw offers charade` prints `tmdb 4808 · justwatch tm28600` and a `tubitv` line with `https://tubitv.com/movies/682992`; repeated 3 times, the offer list is identical each time. `uv run tvhub jw offers aftersun` shows a `tubitv` line. `uv run tvhub lb film charade-1963` prints `error: … Letterboxd has no film 'charade-1963'`.
 - [ ] **C2.3** `uv run tvhub lb log <film> --rating 4 --review "test"` prints lbd's dry-run request (`"method": "POST"`, `diaryDetails.diaryDate` = today).
 - [ ] **C2.4** With the user's choice of film, rating and review: `uv run tvhub lb log <film> ... --post`. User confirms the entry on letterboxd.com. (If the user prefers not to post yet, record that and move the real post to Checkpoint 4.)
 - [ ] **C2.5 Record** results in the ledger. **Gate:** C2.1–C2.3 must pass.
@@ -1235,10 +1663,10 @@ git commit -m "feat: add tvhub lb commands"
 - Test: `tests/test_resolver.py`
 
 **Interfaces:**
-- Consumes: `StreamOffer`; `make_roku`, `make_letterboxd`; `slug_from_ref`.
+- Consumes: `StreamOffer`; `make_roku`, `make_letterboxd`, `make_justwatch`; `slug_from_ref`; `JustWatch.find_id/offers`.
 - Produces: `ServiceRule` dataclass (`id: str`, `name: str`, `channel_id: str | None`, `app_name_re: str`, `offer_service_re: str`, `url_re: str`, `media_type: str = "movie"`, `post_launch_key: str | None = None`); `RULES: tuple[ServiceRule, ...]` (only `tubi` in this iteration); `rule_for(service_id: str) -> ServiceRule` (raises `KeyError` for unknown ids); `offered_services(offers: list[StreamOffer]) -> set[str]`; `links_from_offers(offers: list[StreamOffer]) -> dict[str, tuple[str, str]]` (tvhub service id → (content_id, media_type)); `POST_LAUNCH_WAIT_S = 2.0` in `cli/play.py`; command `tvhub play <ref> [--dry-run]`.
 
-**Value from Checkpoint 1:** set the Tubi rule's `post_launch_key` to the key recorded at C1.5 (`None` if the deep link started playback on its own). If C2.2 recorded a Tubi `service_id` that does not start with `tubi`, set `offer_service_re` to match it exactly.
+**Values from Checkpoints 1–2:** Tubi's `post_launch_key` is `None` (C1: the deep link starts playback on its own). Tubi's JustWatch `technicalName` is `tubitv` (C2).
 
 - [ ] **Step 1: Write failing tests `tests/test_resolver.py`**
 
@@ -1246,10 +1674,10 @@ git commit -m "feat: add tvhub lb commands"
 from tvhub.models import StreamOffer
 from tvhub.resolver import RULES, links_from_offers, offered_services, rule_for
 
-TUBI = StreamOffer("tubi-tv", "Tubi TV", "https://tubitv.com/movies/675222")
-TUBI_NO_ID = StreamOffer("tubi-tv", "Tubi TV", "https://tubitv.com/")
+TUBI = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/675222")
+TUBI_NO_ID = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/")
 PRIME = StreamOffer(
-    "amazon-prime-video", "Amazon Prime Video",
+    "amazonprimevideo", "Amazon Prime Video",
     "https://app.primevideo.com/detail?gti=amzn1.dv.gti.20bc4553-b941-cf85-1b93-d39251f0cca2",
 )
 NETFLIX = StreamOffer("netflix", "Netflix", "https://www.netflix.com/title/81928701")
@@ -1271,7 +1699,7 @@ def test_offer_without_id_is_offered_but_has_no_link() -> None:
 
 
 def test_first_matching_offer_wins() -> None:
-    second = StreamOffer("tubi-tv", "Tubi TV", "https://tubitv.com/movies/111")
+    second = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/111")
     assert links_from_offers([TUBI, second]) == {"tubi": ("675222", "movie")}
 ```
 
@@ -1297,7 +1725,7 @@ class ServiceRule:
     name: str
     channel_id: str | None  # None: found in /query/apps by app_name_re
     app_name_re: str
-    offer_service_re: str  # matched against lbd's service_id
+    offer_service_re: str  # matched against JustWatch's package technicalName
     url_re: str  # group 1 = Roku contentId
     media_type: str = "movie"
     post_launch_key: str | None = None
@@ -1309,9 +1737,9 @@ RULES: tuple[ServiceRule, ...] = (
         name="Tubi",
         channel_id="41468",
         app_name_re=r"^Tubi",
-        offer_service_re=r"^tubi",
+        offer_service_re=r"^tubitv$",
         url_re=r"tubitv\.com/movies/(\d+)",
-        post_launch_key=None,  # Checkpoint 1 (C1.5) value
+        post_launch_key=None,  # Checkpoint 1: the deep link starts playback without a key
     ),
 )
 _BY_ID = {r.id: r for r in RULES}
@@ -1356,7 +1784,7 @@ import time
 from ..config import Config
 from ..letterboxd import slug_from_ref
 from ..resolver import links_from_offers, rule_for
-from .common import make_letterboxd, make_roku
+from .common import make_justwatch, make_letterboxd, make_roku
 
 POST_LAUNCH_WAIT_S = 2.0
 
@@ -1369,9 +1797,10 @@ def register(sub: argparse._SubParsersAction) -> None:
 
 
 def _play(config: Config, args: argparse.Namespace) -> None:
-    lb = make_letterboxd(config)
-    info = lb.film(slug_from_ref(args.ref))
-    offers = lb.stream_offers(info.slug)
+    info = make_letterboxd(config).film(slug_from_ref(args.ref))
+    jw = make_justwatch(config)
+    jw_id = jw.find_id(info.title, info.year, info.tmdb_id)
+    offers = jw.offers(jw_id) if jw_id else []
     links = links_from_offers(offers)
     print(f"{info.title} ({info.year})")
     service_id = next((s for s in config.services if s in links), None)
@@ -1392,12 +1821,12 @@ def _play(config: Config, args: argparse.Namespace) -> None:
     print("launched")
 ```
 
-- [ ] **Step 6: Register it** in `src/tvhub/cli/__init__.py`: `from . import lb, play, probe` and `COMMANDS = (probe, lb, play)`.
+- [ ] **Step 6: Register it** in `src/tvhub/cli/__init__.py`: `from . import jw, lb, play, probe` and `COMMANDS = (probe, lb, jw, play)`.
 
 - [ ] **Step 7: Check**
 
-Run: `uv run tvhub play night-of-the-living-dead --dry-run`
-Expected: the title line, then either a `Tubi: channel 41468, contentId=…` line or the "not streaming on your services" line (depends on today's catalog).
+Run: `uv run tvhub play charade --dry-run`
+Expected: `Charade (1963)`, then either a `Tubi: channel 41468, contentId=682992, key=None` line or the "not streaming on your services" line (depends on today's catalog). This makes real read-only lbd and JustWatch calls and never touches the TV.
 Run: `uv run pytest -v` — Expected: all pass.
 
 - [ ] **Step 8: Commit**
@@ -1409,7 +1838,7 @@ git commit -m "feat: resolve Tubi links from Letterboxd and add tvhub play"
 
 ### Checkpoint 3 — Letterboxd film plays on the TV (controller + user)
 
-- [ ] **C3.1** Pick a film currently on Tubi (`uv run tvhub lb offers <film>`). Run `uv run tvhub play <letterboxd url> --dry-run`; it prints the Tubi content id.
+- [ ] **C3.1** Pick a recent film currently on Tubi (`uv run tvhub jw offers <film>` shows a `tubitv` line; e.g. `aftersun`). Run `uv run tvhub play <letterboxd url> --dry-run`; it prints the Tubi content id.
 - [ ] **C3.2** Run `uv run tvhub play <letterboxd url>`. User confirms the film starts playing on the TV.
 - [ ] **C3.3** Run `uv run tvhub play <a film not on Tubi>`; it prints the "not streaming on your services" line and the TV is untouched.
 - [ ] **C3.4 Record** in the ledger. **Gate:** C3.2 must pass.
@@ -1428,7 +1857,8 @@ git commit -m "feat: resolve Tubi links from Letterboxd and add tvhub play"
 **Interfaces:**
 - Consumes: `FilmInfo`, `LogRequest`; `ServiceRule`, `RULES`.
 - Produces: `db.connect(path: Path) -> sqlite3.Connection` (row_factory `sqlite3.Row`, foreign keys on, schema applied, parent dir created). New models `PlanKind = Literal["deep_link", "open"]`, `LinkSource = Literal["manual", "auto"]`, `ServiceState(id, name, channel_id: str | None, subscribed: bool, priority: int)`, `Link(service_id, content_id, media_type, source: LinkSource, verified: bool)`, `Plan(service_id, service_name, kind: PlanKind, channel_id: str, content_id: str | None, media_type: str | None, post_launch_key: str | None, link_source: LinkSource | None, verified: bool)`. Library functions (all take `conn: sqlite3.Connection` first; callers own transactions with `with conn:`):
-  - `upsert_film(conn, info: FilmInfo, now: str) -> int`
+  - `upsert_film(conn, info: FilmInfo, now: str) -> int` (stores `tmdb_id`; never touches `justwatch_id`)
+  - `set_justwatch_id(conn, film_id: int, justwatch_id: str) -> None`
   - `get_film(conn, film_id: int) -> sqlite3.Row | None`
   - `get_film_by_slug(conn, slug: str) -> sqlite3.Row | None`
   - `sync_services(conn, rules: Sequence[ServiceRule], subscribed: Sequence[str]) -> None` (raises `ValueError` naming unknown ids)
@@ -1507,7 +1937,7 @@ from tvhub.resolver import RULES
 
 NOW = "2026-12-16T20:00:00+00:00"
 LATER = "2026-12-16T21:00:00+00:00"
-INFO = FilmInfo("the-thing", "The Thing", 1982, "https://p/230", 109, "John Carpenter")
+INFO = FilmInfo("the-thing", "The Thing", 1982, "https://p/230", 109, "John Carpenter", 1091)
 
 
 @pytest.fixture
@@ -1522,11 +1952,13 @@ def conn(tmp_path: Path):
 def test_upsert_film_is_idempotent_and_updates(conn) -> None:
     with conn:
         a = library.upsert_film(conn, INFO, NOW)
-        b = library.upsert_film(conn, FilmInfo("the-thing", "The Thing (1982)", 1982, None, 109, None), LATER)
+        library.set_justwatch_id(conn, a, "tm123")
+        b = library.upsert_film(conn, FilmInfo("the-thing", "The Thing (1982)", 1982, None, 109, None, 1091), LATER)
     assert a == b
     row = library.get_film(conn, a)
     assert row["title"] == "The Thing (1982)"
     assert row["fetched_at"] == LATER
+    assert (row["tmdb_id"], row["justwatch_id"]) == (1091, "tm123")  # re-fetch keeps the JustWatch match
     assert library.get_film_by_slug(conn, "the-thing")["id"] == a
     assert library.get_film_by_slug(conn, "nope") is None
 
@@ -1644,6 +2076,8 @@ CREATE TABLE IF NOT EXISTS film (
     poster_url TEXT,
     runtime INTEGER,
     director TEXT,
+    tmdb_id INTEGER,
+    justwatch_id TEXT,
     fetched_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS service (
@@ -1720,12 +2154,13 @@ _SESSION_SELECT = (
 
 def upsert_film(conn: sqlite3.Connection, info: FilmInfo, now: str) -> int:
     conn.execute(
-        """INSERT INTO film (letterboxd_slug, title, year, poster_url, runtime, director, fetched_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)
+        """INSERT INTO film (letterboxd_slug, title, year, poster_url, runtime, director, tmdb_id, fetched_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(letterboxd_slug) DO UPDATE SET
              title = excluded.title, year = excluded.year, poster_url = excluded.poster_url,
-             runtime = excluded.runtime, director = excluded.director, fetched_at = excluded.fetched_at""",
-        (info.slug, info.title, info.year, info.poster_url, info.runtime, info.director, now),
+             runtime = excluded.runtime, director = excluded.director, tmdb_id = excluded.tmdb_id,
+             fetched_at = excluded.fetched_at""",
+        (info.slug, info.title, info.year, info.poster_url, info.runtime, info.director, info.tmdb_id, now),
     )
     return conn.execute("SELECT id FROM film WHERE letterboxd_slug = ?", (info.slug,)).fetchone()["id"]
 
@@ -1736,6 +2171,10 @@ def get_film(conn: sqlite3.Connection, film_id: int) -> sqlite3.Row | None:
 
 def get_film_by_slug(conn: sqlite3.Connection, slug: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM film WHERE letterboxd_slug = ?", (slug,)).fetchone()
+
+
+def set_justwatch_id(conn: sqlite3.Connection, film_id: int, justwatch_id: str) -> None:
+    conn.execute("UPDATE film SET justwatch_id = ? WHERE id = ?", (justwatch_id, film_id))
 
 
 def sync_services(conn: sqlite3.Connection, rules: Sequence[ServiceRule], subscribed: Sequence[str]) -> None:
@@ -2034,12 +2473,12 @@ git commit -m "feat: add play-plan building to the resolver"
 ### Task 4.3: Hub orchestration
 
 **Files:**
-- Create: `src/tvhub/core.py`
+- Create: `src/tvhub/core.py`, `tests/stub_justwatch.py`
 - Test: `tests/test_core.py`
 
 **Interfaces:**
 - Consumes: everything from Tasks 1.1–4.2.
-- Produces: `Hub(db_path: Path, letterboxd: Letterboxd, roku: Callable[[], Roku], subscribed: Sequence[str], *, now: Callable[[], str] = utcnow, sleep: Callable[[float], None] = time.sleep)` with methods:
+- Produces: `Hub(db_path: Path, letterboxd: Letterboxd, justwatch: JustWatch, roku: Callable[[], Roku], subscribed: Sequence[str], *, now: Callable[[], str] = utcnow, sleep: Callable[[float], None] = time.sleep)` with methods (`film_detail` looks the film up on JustWatch once, stores the JustWatch id on the film row, and fetches offers on every call). Test helper `tests/stub_justwatch.py`: `OFFERS` (list of `StreamOffer`: tubitv 675222, amazonprimevideo GTI, crave 61743, netflix) and `StubJustWatch(offers=OFFERS, jw_id="tm1")` with `find_id`, `offers`, and call logs `find_calls`, `offer_calls`.
   - `startup() -> None` — sync services, retry pending diary posts; `LbdError` is logged with `logging.warning`, not raised.
   - `film_detail(ref: str) -> dict` → `{"film": {...film row...}, "plans": [Plan as dict], "offers": [StreamOffer as dict]}`; raises `ValueError` for a bad ref.
   - `play(film_id: int, service_id: str, kind: PlanKind) -> tuple[int, Plan]`
@@ -2052,6 +2491,40 @@ git commit -m "feat: add play-plan building to the resolver"
   - `tv_status() -> str` (`"connected" | "unreachable" | "control_disabled"`)
   - Errors `NotFound(Exception)`, `Conflict(Exception)`; constants `VERIFY_DELAY_S = 8.0`, `POST_LAUNCH_WAIT_S = 2.0`, `FILM_CACHE_TTL = timedelta(days=7)`, `PLAYING_STATES = {"play", "pause", "buffer"}`; `utcnow() -> str`.
 
+- [ ] **Step 0: Create the JustWatch stub `tests/stub_justwatch.py`**
+
+```python
+"""Stand-in for tvhub.justwatch.JustWatch in Hub/API tests."""
+
+from tvhub.models import StreamOffer
+
+OFFERS = [
+    StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/675222"),
+    StreamOffer(
+        "amazonprimevideo", "Amazon Prime Video",
+        "https://app.primevideo.com/detail?gti=amzn1.dv.gti.20bc4553-b941-cf85-1b93-d39251f0cca2",
+    ),
+    StreamOffer("crave", "Crave", "https://www.crave.ca/en/movie/oppenheimer-61743"),
+    StreamOffer("netflix", "Netflix", "https://www.netflix.com/title/81928701"),
+]
+
+
+class StubJustWatch:
+    def __init__(self, offers: list[StreamOffer] = OFFERS, jw_id: str | None = "tm1") -> None:
+        self.offer_list = list(offers)
+        self.jw_id = jw_id
+        self.find_calls: list[tuple[str, int | None, int | None]] = []
+        self.offer_calls: list[str] = []
+
+    def find_id(self, title: str, year: int | None, tmdb_id: int | None) -> str | None:
+        self.find_calls.append((title, year, tmdb_id))
+        return self.jw_id
+
+    def offers(self, jw_id: str) -> list[StreamOffer]:
+        self.offer_calls.append(jw_id)
+        return list(self.offer_list)
+```
+
 - [ ] **Step 1: Write failing tests `tests/test_core.py`**
 
 ```python
@@ -2061,6 +2534,7 @@ from pathlib import Path
 import pytest
 
 from fake_roku import FakeRoku
+from stub_justwatch import StubJustWatch
 from tvhub.core import POST_LAUNCH_WAIT_S, VERIFY_DELAY_S, Conflict, Hub, NotFound
 from tvhub.letterboxd import Letterboxd, LbdError
 from tvhub.models import LogRequest
@@ -2069,7 +2543,7 @@ from tvhub.roku import Roku
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FILM_JSON = (FIXTURES / "lbd_film_notld.json").read_text(encoding="utf-8")
-WATCH_JSON = (FIXTURES / "lbd_watch.json").read_text(encoding="utf-8")
+PAGE_HTML = '<body class="film" data-tmdb-id="10331" data-tmdb-type="movie">'
 SLUG = "night-of-the-living-dead"
 
 
@@ -2082,8 +2556,8 @@ class Runner:
         self.calls.append(args)
         if args[0] == "film":
             return FILM_JSON
-        if args[0] == "watch":
-            return WATCH_JSON
+        if args[0] == "web":
+            return PAGE_HTML
         if args[0] == "log":
             if self.fail_log:
                 raise LbdError("log", "session expired")
@@ -2099,6 +2573,7 @@ def env(tmp_path: Path):
     hub = Hub(
         tmp_path / "t.db",
         Letterboxd(runner),
+        StubJustWatch(),
         lambda: Roku("10.0.0.5", transport=fake.transport),
         ["tubi"],
         now=lambda: "2026-12-16T20:00:00+00:00",
@@ -2120,13 +2595,26 @@ def test_film_detail_returns_tubi_plan(env) -> None:
         ("tubi", "deep_link", "675222")
     ]
     assert len(detail["offers"]) == 4
+    assert (detail["film"]["tmdb_id"], detail["film"]["justwatch_id"]) == (10331, "tm1")
 
 
-def test_film_detail_uses_cache_within_ttl(env) -> None:
+def test_film_detail_uses_cache_and_stored_justwatch_id(env) -> None:
     hub, _, runner, _ = env
     hub.film_detail(SLUG)
     hub.film_detail(SLUG)
-    assert [c[0] for c in runner.calls] == ["film", "watch", "watch"]
+    assert [c[0] for c in runner.calls] == ["film", "web"]
+    assert hub.justwatch.find_calls == [("Night of the Living Dead", 1968, 10331)]
+    assert hub.justwatch.offer_calls == ["tm1", "tm1"]
+
+
+def test_film_not_on_justwatch_has_no_plans(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(jw_id=None),
+              lambda: Roku("x", transport=fake.transport), ["tubi"], sleep=lambda s: None)
+    hub.startup()
+    detail = hub.film_detail(SLUG)
+    assert (detail["plans"], detail["offers"], detail["film"]["justwatch_id"]) == ([], [], None)
+    assert hub.justwatch.offer_calls == []
 
 
 def test_film_detail_rejects_bad_ref(env) -> None:
@@ -2237,8 +2725,8 @@ def test_log_failure_keeps_entry_pending_then_retry_posts(env) -> None:
 def test_startup_does_not_raise_when_pending_post_fails(tmp_path: Path) -> None:
     runner = Runner()
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(runner), lambda: Roku("x", transport=fake.transport), ["tubi"],
-              sleep=lambda s: None)
+    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
+              ["tubi"], sleep=lambda s: None)
     hub.startup()
     session_id, _ = hub.play(film_id(hub), "tubi", "open")
     runner.fail_log = True
@@ -2274,6 +2762,7 @@ from pathlib import Path
 from typing import Literal
 
 from . import db, library
+from .justwatch import JustWatch
 from .letterboxd import Letterboxd, LbdError, slug_from_ref
 from .models import LogRequest, Plan, PlanKind
 from .resolver import RULES, build_plans, links_from_offers, offered_services, plan_for
@@ -2304,6 +2793,7 @@ class Hub:
         self,
         db_path: Path,
         letterboxd: Letterboxd,
+        justwatch: JustWatch,
         roku: Callable[[], Roku],
         subscribed: Sequence[str],
         *,
@@ -2312,6 +2802,7 @@ class Hub:
     ) -> None:
         self.db_path = db_path
         self.letterboxd = letterboxd
+        self.justwatch = justwatch
         self.roku = roku
         self.subscribed = tuple(subscribed)
         self.now = now
@@ -2351,10 +2842,17 @@ class Hub:
             info = self.letterboxd.film(slug)
             with self._db() as conn:
                 film_id = library.upsert_film(conn, info, self.now())
-            slug = info.slug
         else:
             film_id = row["id"]
-        offers = self.letterboxd.stream_offers(slug)
+        with self._db() as conn:
+            film = dict(library.get_film(conn, film_id))
+        if film["justwatch_id"] is None:
+            jw_id = self.justwatch.find_id(film["title"], film["year"], film["tmdb_id"])
+            if jw_id is not None:
+                with self._db() as conn:
+                    library.set_justwatch_id(conn, film_id, jw_id)
+                film["justwatch_id"] = jw_id
+        offers = self.justwatch.offers(film["justwatch_id"]) if film["justwatch_id"] else []
         with self._db() as conn:
             for service_id, (content_id, media_type) in links_from_offers(offers).items():
                 library.upsert_auto_link(conn, film_id, service_id, content_id, media_type)
@@ -2363,7 +2861,6 @@ class Hub:
                 library.list_links(conn, film_id),
                 offered_services(offers),
             )
-            film = dict(library.get_film(conn, film_id))
         return {"film": film, "plans": [asdict(p) for p in plans], "offers": [asdict(o) for o in offers]}
 
     # --- playback ------------------------------------------------------------
@@ -2477,12 +2974,12 @@ class Hub:
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `uv run pytest tests/test_core.py -v`
-Expected: 14 passed.
+Expected: 15 passed.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/tvhub/core.py tests/test_core.py
+git add src/tvhub/core.py tests/test_core.py tests/stub_justwatch.py
 git commit -m "feat: add Hub orchestration for lookup, play, verify and log"
 ```
 
@@ -2499,11 +2996,13 @@ git commit -m "feat: add Hub orchestration for lookup, play, verify and log"
 
 - [ ] **Step 1: Update `src/tvhub/cli/common.py`**
 
-Add imports `from ..core import Conflict, Hub, NotFound`, change `EXPECTED_ERRORS` to `(RokuError, LbdError, ValueError, NotFound, Conflict)`, and append:
+Add imports `from ..core import Conflict, Hub, NotFound`, change `EXPECTED_ERRORS` to `(RokuError, LbdError, JustWatchError, ValueError, NotFound, Conflict)`, and append:
 
 ```python
 def make_hub(config: Config) -> Hub:
-    return Hub(config.db_path, make_letterboxd(config), lambda: make_roku(config), config.services)
+    return Hub(
+        config.db_path, make_letterboxd(config), make_justwatch(config), lambda: make_roku(config), config.services
+    )
 ```
 
 - [ ] **Step 2: Replace `src/tvhub/cli/play.py`**
@@ -2651,8 +3150,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fake_roku import FakeRoku
+from stub_justwatch import StubJustWatch
 from tvhub.api import create_app
 from tvhub.core import Hub
+from tvhub.justwatch import JustWatchError
 from tvhub.letterboxd import Letterboxd, LbdMissing
 from tvhub.roku import Roku
 
@@ -2661,15 +3162,18 @@ SLUG = "night-of-the-living-dead"
 
 
 def runner(args: list[str]) -> str:
-    name = {"film": "lbd_film_notld.json", "watch": "lbd_watch.json"}.get(args[0])
-    return (FIXTURES / name).read_text(encoding="utf-8") if name else ""
+    if args[0] == "film":
+        return (FIXTURES / "lbd_film_notld.json").read_text(encoding="utf-8")
+    if args[0] == "web":
+        return '<body data-tmdb-id="10331">'
+    return ""
 
 
 @pytest.fixture
 def setup(tmp_path: Path):
     fake = FakeRoku()
     hub = Hub(
-        tmp_path / "t.db", Letterboxd(runner), lambda: Roku("x", transport=fake.transport),
+        tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
         ["tubi"], sleep=lambda s: None,
     )
     hub.startup()
@@ -2750,10 +3254,24 @@ def test_letterboxd_missing_maps_to_503(tmp_path: Path) -> None:
         raise LbdMissing(args[0], "'lbd' not found on PATH")
 
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(missing), lambda: Roku("x", transport=fake.transport), ["tubi"])
+    hub = Hub(tmp_path / "t.db", Letterboxd(missing), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
+              ["tubi"])
     hub.startup()
     r = TestClient(create_app(hub)).get("/api/films", params={"ref": "the-thing"})
     assert (r.status_code, r.json()["error"]) == (503, "letterboxd_unavailable")
+
+
+def test_justwatch_failure_maps_to_502(tmp_path: Path) -> None:
+    class DownJustWatch(StubJustWatch):
+        def find_id(self, title: str, year: int | None, tmdb_id: int | None) -> str | None:
+            raise JustWatchError("JustWatch unreachable: no route")
+
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(runner), DownJustWatch(), lambda: Roku("x", transport=fake.transport),
+              ["tubi"])
+    hub.startup()
+    r = TestClient(create_app(hub)).get("/api/films", params={"ref": SLUG})
+    assert (r.status_code, r.json()["error"]) == (502, "justwatch_error")
 
 
 def test_serves_ui(setup) -> None:
@@ -2781,6 +3299,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .core import Conflict, Hub, NotFound
+from .justwatch import JustWatchError
 from .letterboxd import LbdError, LbdMissing
 from .models import LogRequest
 from .roku import RokuControlDisabled, RokuError, RokuUnreachable
@@ -2811,6 +3330,7 @@ _ERRORS: list[tuple[type[Exception], int, str]] = [
     (RokuError, 502, "tv_unreachable"),
     (LbdMissing, 503, "letterboxd_unavailable"),
     (LbdError, 502, "letterboxd_error"),
+    (JustWatchError, 502, "justwatch_error"),
     (NotFound, 404, "not_found"),
     (Conflict, 409, "conflict"),
     (ValueError, 400, "bad_request"),
@@ -3193,6 +3713,7 @@ const MESSAGES: Record<string, string> = {
     'The TV refused control. Enable Settings > System > Advanced system settings > Control by mobile apps.',
   letterboxd_unavailable: 'lbd is not installed or not on PATH on the server.',
   letterboxd_error: 'Letterboxd request failed.',
+  justwatch_error: 'Could not get streaming availability from JustWatch.',
   bad_request: 'Enter a Letterboxd film URL or slug (e.g. https://letterboxd.com/film/the-thing/).',
 };
 
@@ -3463,7 +3984,7 @@ git commit -m "feat: add Svelte PWA for lookup, play, prompt and log"
 
 ### Checkpoint 7a — Prime on the real TV first (controller + user)
 
-- [ ] **C7a.1** Find a film included with Prime: `uv run tvhub lb offers <film>` shows an `amazon-prime-video` line with `gti=amzn1.dv.gti.…`.
+- [ ] **C7a.1** Find a film included with Prime: `uv run tvhub jw offers <film>` shows an `amazonprimevideo` (or `amazonprimevideowithads`) line with `gti=amzn1.dv.gti.…` (e.g. `charade`).
 - [ ] **C7a.2** `uv run tvhub probe launch 13 --content-id <amzn1.dv.gti.…> --key Select`. User reports: plays / detail page / profile picker / app home.
 - [ ] **C7a.3** If not playing, try without `--key`, then with `--key Play`. Record the outcome and the working key.
 - [ ] **C7a.4 Record** in the ledger and the spec's §4 facts table. Choose the Task 7.1 branch: **A** (GTI deep link works, with key K) or **B** (GTI rejected → Prime is open-channel only in M1; GTI→ASIN resolution is moved to M2 in the spec).
@@ -3483,13 +4004,15 @@ git commit -m "feat: add Svelte PWA for lookup, play, prompt and log"
 ```python
 PRIME_GTI = "amzn1.dv.gti.20bc4553-b941-cf85-1b93-d39251f0cca2"
 STARZ = StreamOffer(
-    "starz-amazon-channel", "Starz Amazon Channel",
+    "amazonstarz", "Starz Amazon Channel",
     "https://app.primevideo.com/detail?gti=amzn1.dv.gti.e2a9f72d-7882-9049-4311-e74d8360643a",
 )
+PRIME_ADS = StreamOffer("amazonprimevideowithads", "Amazon Prime Video with Ads", PRIME.target_url)
 
 
 def test_prime_offer_is_recognised_and_amazon_channels_are_not() -> None:
     assert offered_services([PRIME, STARZ]) == {"prime"}
+    assert offered_services([PRIME_ADS]) == {"prime"}
     assert offered_services([STARZ]) == set()
 
 
@@ -3560,7 +4083,7 @@ Branch A:
         name="Prime Video",
         channel_id="13",
         app_name_re=r"^Prime Video",
-        offer_service_re=r"^amazon-prime-video",
+        offer_service_re=r"^amazonprimevideo(withads)?$",
         url_re=r"[?&]gti=(amzn1\.dv\.gti\.[0-9a-f-]+)",
         post_launch_key="<K from C7a>",
     ),
@@ -3574,7 +4097,7 @@ Branch B:
         name="Prime Video",
         channel_id="13",
         app_name_re=r"^Prime Video",
-        offer_service_re=r"^amazon-prime-video",
+        offer_service_re=r"^amazonprimevideo(withads)?$",
         url_re=r"(?!)",  # <date>: the Roku Prime app rejected GTI content ids (Checkpoint 7a); open-channel only
     ),
 ```
@@ -3607,7 +4130,7 @@ git commit -m "feat: add Prime Video service rule"
 ### Checkpoint 8a — Crave on the real TV first (controller + user)
 
 - [ ] **C8a.1** `uv run tvhub probe info` → record the Crave app id and its exact name.
-- [ ] **C8a.2** Find a Crave film: `uv run tvhub lb offers oppenheimer-2023` shows a `crave` line with `crave.ca/en/movie/oppenheimer-61743` (or use any current Crave film; the id is the trailing number).
+- [ ] **C8a.2** Find a Crave film: `uv run tvhub jw offers oppenheimer-2023` shows a `crave` line with `crave.ca/en/movie/oppenheimer-61743` (or use any current Crave film; the id is the trailing number). The Prime-billed `amazoncrave` line is a different subscription and must not be used.
 - [ ] **C8a.3** `uv run tvhub probe launch <crave app id> --content-id 61743`; if not playing, retry with `--key Select`, then `--key Play`. User reports the outcome.
 - [ ] **C8a.4 Record** in the ledger and the spec's §4 facts table. Choose the Task 8.1 branch: **A** (deep link works, with key K or none) or **B** (rejected → Crave is open-channel only in M1).
 
@@ -3653,7 +4176,7 @@ Append to `tests/test_core.py` (and add `from tvhub import db, library` to its i
 ```python
 def test_startup_resolves_crave_channel_from_apps(tmp_path: Path) -> None:
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), lambda: Roku("x", transport=fake.transport),
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
               ["tubi", "crave"], sleep=lambda s: None)
     hub.startup()
     conn = db.connect(tmp_path / "t.db")
@@ -3664,7 +4187,7 @@ def test_startup_resolves_crave_channel_from_apps(tmp_path: Path) -> None:
 def test_startup_survives_tv_down_and_crave_has_no_plan(tmp_path: Path) -> None:
     fake = FakeRoku()
     fake.down = True
-    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), lambda: Roku("x", transport=fake.transport),
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
               ["tubi", "crave"], sleep=lambda s: None)
     hub.startup()  # must not raise
     services = [p["service_id"] for p in hub.film_detail(SLUG)["plans"]]
