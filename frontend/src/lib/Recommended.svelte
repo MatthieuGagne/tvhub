@@ -1,0 +1,160 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { api, describe, type LogBody, type LogResult, type RecommendationItem, type Recommendations } from './api';
+  import LogForm from './LogForm.svelte';
+
+  let { onopen }: { onopen: (slug: string) => void } = $props();
+
+  const SOURCE_LABEL = { llm: 'AI', letterboxd: 'Letterboxd', both: 'Both' } as const;
+  let data = $state<Recommendations | null>(null);
+  let error = $state<string | null>(null);
+  let busy = $state(false);
+  let logging = $state<RecommendationItem | null>(null);
+
+  const today = () => new Date().toLocaleDateString('en-CA');
+
+  async function load() {
+    data = await api.recommendations();
+  }
+
+  async function waitUntilDone() {
+    for (let i = 0; i < 160; i++) {
+      data = await api.recommendations();
+      if (data.status !== 'running') return;
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+
+  onMount(async () => {
+    try {
+      await load();
+      if (data?.status === 'running') await waitUntilDone();
+    } catch (e) {
+      error = describe(e);
+    }
+  });
+
+  async function refresh() {
+    error = null;
+    busy = true;
+    try {
+      await api.recommendationsRefresh();
+      await waitUntilDone();
+    } catch (e) {
+      error = describe(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function mark(item: RecommendationItem, status: 'not_seen' | 'dismissed') {
+    error = null;
+    try {
+      await api.recommendationFeedback(item.id, { status });
+      await load();
+    } catch (e) {
+      error = describe(e);
+    }
+  }
+
+  async function submitLog(body: LogBody): Promise<LogResult> {
+    if (!logging) throw new Error('no film selected');
+    return api.recommendationFeedback(logging.id, { status: 'seen', ...body });
+  }
+
+  async function logged() {
+    logging = null;
+    try {
+      await load();
+    } catch (e) {
+      error = describe(e);
+    }
+  }
+</script>
+
+{#if error}<div class="card error">{error}</div>{/if}
+
+<div class="card">
+  <div class="row">
+    <strong>Recommended</strong>
+    {#if data?.batch}
+      <span class="muted">Generated {new Date(data.batch.created_at).toLocaleString()}</span>
+    {/if}
+    <span class="grow"></span>
+    <button class="primary" onclick={refresh} disabled={busy || data?.status === 'running'}>
+      {data?.status === 'running' ? 'Building…' : 'Refresh'}
+    </button>
+  </div>
+  {#if data?.last_error}<p class="error">Last refresh failed: {data.last_error}</p>{/if}
+</div>
+
+{#if data === null}
+  <p class="muted">Loading…</p>
+{:else if data.items.length === 0}
+  <div class="card">
+    <p class="muted">
+      {data.status === 'running'
+        ? 'Building recommendations…'
+        : 'No recommendations yet. Press Refresh to build a batch.'}
+    </p>
+  </div>
+{:else}
+  {#each data.items as item (item.id)}
+    <div class="card">
+      <div class="film">
+        {#if item.poster_url}
+          <img src={item.poster_url} alt="" />
+        {:else}
+          <div class="poster-placeholder" aria-hidden="true"></div>
+        {/if}
+        <div>
+          <div class="row">
+            <strong>{item.title}</strong>
+            {#if item.year}<span class="muted">{item.year}</span>{/if}
+          </div>
+          <div class="muted">Score {item.score} · {SOURCE_LABEL[item.source]}</div>
+          {#if item.available}
+            <div class="muted">{item.available}</div>
+          {:else}
+            <div class="muted">Not on your services</div>
+          {/if}
+        </div>
+      </div>
+      {#if item.reason}<p>{item.reason}</p>{/if}
+      {#if logging?.id === item.id}
+        <LogForm title={item.title} defaultDate={today()} submit={submitLog} ondone={logged} />
+      {/if}
+      <div class="row">
+        <button class="primary" onclick={() => onopen(item.letterboxd_slug)}>Open</button>
+        <button onclick={() => (logging = item)}>Seen: rate it</button>
+        <button onclick={() => mark(item, 'not_seen')}>Not seen</button>
+        <button onclick={() => mark(item, 'dismissed')}>Not interested</button>
+      </div>
+    </div>
+  {/each}
+{/if}
+
+{#if data?.maybe_later?.length}
+  <h2>Maybe later</h2>
+  {#each data.maybe_later as item (item.id)}
+    <div class="card">
+      <div class="row">
+        <strong>{item.title}</strong>
+        {#if item.year}<span class="muted">{item.year}</span>{/if}
+      </div>
+      {#if item.reason}<p>{item.reason}</p>{/if}
+      {#if logging?.id === item.id}
+        <LogForm title={item.title} defaultDate={today()} submit={submitLog} ondone={logged} />
+      {/if}
+      <div class="row">
+        <button onclick={() => onopen(item.letterboxd_slug)}>Open</button>
+        <button onclick={() => (logging = item)}>Seen: rate it</button>
+      </div>
+    </div>
+  {/each}
+{/if}
+
+<style>
+  p { margin: 0; }
+  h2 { font-size: 1.1rem; margin: 0.5rem 0 0; }
+</style>

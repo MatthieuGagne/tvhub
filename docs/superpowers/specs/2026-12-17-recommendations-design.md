@@ -92,7 +92,7 @@ Non-secret settings in `config.toml`; the API key comes from the environment
 ```toml
 [recommend]
 model = "deepseek-chat"
-batch_size = 20
+batch_size = 15
 lbd_pages = 6          # depth of the lbd recs pass
 llm_share = 0.6        # target share of LLM-originated picks
 surprise_share = 0.33  # share of bold/deep-cut picks requested
@@ -159,6 +159,8 @@ Rules:
    drop the pick. Attach poster and film id (`upsert_film`).
 7. **Final filters and scoring** — re-apply exclusions (the LLM may name a
    film that is seen even if it was in the exclusion list), drop non-movies,
+   drop picks with no playable offer on the user's subscribed services (the
+   LLM is asked for extra picks to compensate; resolution runs in parallel),
    drop duplicates, then compute the displayed score:
    - `lbd_norm = 100 * (1 - (lbd_rank - 1) / (N - 1))` when an lbd rank exists;
    - `llm_conf` = model confidence (0–100), or 50 when the LLM did not score
@@ -250,8 +252,8 @@ No silent swallowing; failed refreshes never overwrite a good batch.
 ## 12. Out of scope / later iterations
 
 - Scheduled/background refresh (Task Scheduler, cron, server timer).
-- Scoring using streaming availability (availability is displayed, not yet
-  weighted in the score).
+- Scoring using streaming availability beyond the hard availability filter
+  (availability is a filter today, not a ranking weight).
 - Multi-user accounts, online learning from ratings, embedding similarity.
 - Recommendation history/analytics UI beyond the latest batch and the
   Maybe later bank.

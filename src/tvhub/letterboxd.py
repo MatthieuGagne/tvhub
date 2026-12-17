@@ -106,6 +106,23 @@ class Letterboxd:
             tmdb_id=int(tmdb.group(1)) if tmdb else None,
         )
 
+    def recs(self, *, pages: int = 6, limit: int = 300) -> list[dict[str, Any]]:
+        args = [
+            "recs", "--pages", str(pages), "--pool-size", "500",
+            "--limit", str(limit), "--format", "json",
+        ]
+        data = self._json(args)
+        if not isinstance(data, list):
+            raise LbdError(" ".join(args), "expected a JSON list")
+        return data
+
+    def cache_rows(self, kind: str, limit: int = 1000) -> list[dict[str, Any]]:
+        args = ["query", "--source", "local", "--kind", kind, "--format", "json", "--limit", str(limit)]
+        data = self._json(args)
+        if not isinstance(data, list):
+            raise LbdError(" ".join(args), "expected a JSON list")
+        return data
+
     def slug_for_tmdb(self, tmdb_id: int) -> str:
         args = ["web", "get", f"/tmdb/{tmdb_id}/", "--format", "raw"]
         page = self._run(args)

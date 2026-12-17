@@ -100,6 +100,51 @@ export type DiaryEntry = {
   poster_url: string | null;
 };
 
+export type RecommendationSource = 'llm' | 'letterboxd' | 'both';
+export type RecommendationItem = {
+  id: number;
+  batch_id: number;
+  position: number;
+  film_id: number | null;
+  letterboxd_slug: string;
+  title: string;
+  year: number | null;
+  poster_url: string | null;
+  available: string | null;
+  source: RecommendationSource;
+  score: number;
+  lbd_score: number | null;
+  llm_confidence: number | null;
+  reason: string;
+  feedback: 'seen' | 'not_seen' | 'dismissed' | null;
+  feedback_at: string | null;
+  batch_created_at?: string;
+};
+export type RecommendationBatch = {
+  id: number;
+  created_at: string;
+  status: string;
+  model: string | null;
+  error: string | null;
+};
+export type Recommendations = {
+  status: 'running' | 'ok' | 'failed' | null;
+  error: string | null;
+  last_error: string | null;
+  batch: RecommendationBatch | null;
+  items: RecommendationItem[];
+  maybe_later: RecommendationItem[];
+};
+export type RecommendationFeedbackBody = {
+  status: 'seen' | 'not_seen' | 'dismissed';
+  watched_date?: string;
+  rating?: number | null;
+  review?: string | null;
+  liked?: boolean;
+  rewatch?: boolean;
+  tags?: string[];
+};
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -153,6 +198,20 @@ export const api = {
   playlists: () => call<PlaylistSummary[]>('GET', '/api/playlists'),
   playlist: (id: number) => call<PlaylistDetail>('GET', `/api/playlists/${id}`),
   diary: () => call<DiaryEntry[]>('GET', '/api/diary'),
+  recommendations: () => call<Recommendations>('GET', '/api/recommendations'),
+  recommendationsRefresh: () => call<{ status: string; batch_id: number }>('POST', '/api/recommendations/refresh'),
+  recommendationFeedback: async (id: number, body: RecommendationFeedbackBody): Promise<LogResult> => {
+    const res = await call<{
+      post_state?: 'posted' | 'pending';
+      diary_entry_id?: number;
+      error?: string | null;
+    }>('POST', `/api/recommendations/${id}/feedback`, body);
+    return {
+      diary_entry_id: res.diary_entry_id ?? 0,
+      post_state: res.post_state ?? 'posted',
+      error: res.error ?? null,
+    };
+  },
   toutvTitles: (kind: TouTvKind) => call<TouTvTitle[]>('GET', `/api/toutv/titles?kind=${kind}`),
   toutvRefresh: () => call<TouTvTitle[]>('POST', '/api/toutv/refresh'),
   toutvLaunch: (kind: TouTvKind, slug: string) =>
@@ -172,6 +231,8 @@ const MESSAGES: Record<string, string> = {
   toutv_error: 'Could not reach TOU.TV.',
   bad_request: 'Enter a film title or a Letterboxd link.',
   conflict: 'That action is not allowed in the current state.',
+  deepseek_unavailable: 'DEEPSEEK_API_KEY is not set on the server.',
+  deepseek_error: 'The DeepSeek request failed.',
 };
 
 export function describe(e: unknown): string {

@@ -6,6 +6,16 @@ DEFAULT_SERVICES: tuple[str, ...] = ("tubi", "prime", "crave")
 
 
 @dataclass(frozen=True)
+class RecommendConfig:
+    model: str = "deepseek-chat"
+    batch_size: int = 15
+    lbd_pages: int = 6
+    llm_share: float = 0.6
+    surprise_share: float = 0.33
+    cooldown_days: int = 30
+
+
+@dataclass(frozen=True)
 class Config:
     tv_ip: str | None = None
     host: str = "0.0.0.0"
@@ -15,6 +25,7 @@ class Config:
     lbd: str = "lbd"
     country: str = "CA"
     service_rank: dict[str, int] = field(default_factory=dict)  # lower is better; 1 = first pick
+    recommend: RecommendConfig = field(default_factory=RecommendConfig)
 
 
 def load_config(path: Path) -> Config:
@@ -22,6 +33,16 @@ def load_config(path: Path) -> Config:
         return Config()
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     defaults = Config()
+    rec = dict(data.get("recommend", {}))
+    rec_defaults = RecommendConfig()
+    recommend = RecommendConfig(
+        model=str(rec.get("model", rec_defaults.model)),
+        batch_size=int(rec.get("batch_size", rec_defaults.batch_size)),
+        lbd_pages=int(rec.get("lbd_pages", rec_defaults.lbd_pages)),
+        llm_share=float(rec.get("llm_share", rec_defaults.llm_share)),
+        surprise_share=float(rec.get("surprise_share", rec_defaults.surprise_share)),
+        cooldown_days=int(rec.get("cooldown_days", rec_defaults.cooldown_days)),
+    )
     return Config(
         tv_ip=data.get("tv_ip", defaults.tv_ip),
         host=data.get("host", defaults.host),
@@ -31,4 +52,5 @@ def load_config(path: Path) -> Config:
         lbd=data.get("lbd", defaults.lbd),
         country=data.get("country", defaults.country),
         service_rank={str(k): int(v) for k, v in dict(data.get("service_rank", {})).items()},
+        recommend=recommend,
     )

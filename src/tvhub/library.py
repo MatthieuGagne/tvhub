@@ -271,6 +271,142 @@ def replace_toutv_titles(conn: sqlite3.Connection, titles: Sequence[TouTvTitle],
     )
 
 
+def create_recommendation_batch(conn: sqlite3.Connection, now: str, model: str | None) -> int:
+    cur = conn.execute(
+        "INSERT INTO recommendation_batch (created_at, status, model) VALUES (?, 'running', ?)",
+        (now, model),
+    )
+    return cur.lastrowid
+
+
+def finish_recommendation_batch(
+    conn: sqlite3.Connection, batch_id: int, status: str, error: str | None = None
+) -> None:
+    conn.execute(
+        "UPDATE recommendation_batch SET status = ?, error = ? WHERE id = ?",
+        (status, error, batch_id),
+    )
+
+
+def latest_recommendation_batch(
+    conn: sqlite3.Connection, status: str | None = None
+) -> sqlite3.Row | None:
+    if status is None:
+        return conn.execute(
+            "SELECT * FROM recommendation_batch ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    return conn.execute(
+        "SELECT * FROM recommendation_batch WHERE status = ? ORDER BY id DESC LIMIT 1",
+        (status,),
+    ).fetchone()
+
+
+def add_recommendation_item(
+    conn: sqlite3.Connection,
+    batch_id: int,
+    position: int,
+    film_id: int | None,
+    letterboxd_slug: str,
+    title: str,
+    year: int | None,
+    poster_url: str | None,
+    available: str | None,
+    source: str,
+    score: float,
+    lbd_score: float | None,
+    llm_confidence: float | None,
+    reason: str,
+) -> int:
+    cur = conn.execute(
+        """INSERT INTO recommendation_item
+           (batch_id, position, film_id, letterboxd_slug, title, year, poster_url, available,
+            source, score, lbd_score, llm_confidence, reason)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            batch_id, position, film_id, letterboxd_slug, title, year, poster_url, available,
+            source, score, lbd_score, llm_confidence, reason,
+        ),
+    )
+    return cur.lastrowid
+
+
+def recommendation_items(conn: sqlite3.Connection, batch_id: int) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM recommendation_item WHERE batch_id = ? ORDER BY position, id",
+        (batch_id,),
+    ).fetchall()
+
+
+def get_recommendation_item(conn: sqlite3.Connection, item_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM recommendation_item WHERE id = ?", (item_id,)).fetchone()
+
+
+def set_recommendation_feedback(
+    conn: sqlite3.Connection, item_id: int, status: str, now: str
+) -> None:
+    conn.execute(
+        "UPDATE recommendation_item SET feedback = ?, feedback_at = ? WHERE id = ?",
+        (status, now, item_id),
+    )
+
+
+def upsert_recommendation_exclusion(
+    conn: sqlite3.Connection,
+    slug: str,
+    title: str,
+    year: int | None,
+    kind: str,
+    now: str,
+    expires_at: str | None = None,
+) -> None:
+    conn.execute(
+        """INSERT INTO recommendation_exclusion (slug, title, year, kind, created_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(slug) DO UPDATE SET
+             title = excluded.title, year = excluded.year, kind = excluded.kind,
+             created_at = excluded.created_at, expires_at = excluded.expires_at""",
+        (slug, title, year, kind, now, expires_at),
+    )
+
+
+def list_recommendation_exclusions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM recommendation_exclusion").fetchall()
+
+
+def add_seen_film(
+    conn: sqlite3.Connection, slug: str, title: str, year: int | None, source: str, now: str
+) -> None:
+    conn.execute(
+        """INSERT INTO seen_film (slug, title, year, source, added_at) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(slug) DO UPDATE SET
+             title = excluded.title, year = excluded.year, source = excluded.source, added_at = excluded.added_at""",
+        (slug, title, year, source, now),
+    )
+
+
+def list_seen_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM seen_film").fetchall()
+
+
+def diary_slugs(conn: sqlite3.Connection) -> list[str]:
+    rows = conn.execute(
+        "SELECT DISTINCT f.letterboxd_slug FROM diary_entry d JOIN film f ON f.id = d.film_id"
+    ).fetchall()
+    return [r["letterboxd_slug"] for r in rows]
+
+
+def maybe_later_items(conn: sqlite3.Connection, now: str) -> list[sqlite3.Row]:
+    return conn.execute(
+        """SELECT i.*, b.created_at AS batch_created_at
+           FROM recommendation_item i
+           JOIN recommendation_batch b ON b.id = i.batch_id
+           JOIN recommendation_exclusion e ON e.slug = i.letterboxd_slug
+           WHERE i.feedback = 'not_seen' AND (e.expires_at IS NULL OR e.expires_at > ?)
+           ORDER BY i.feedback_at DESC, i.id DESC""",
+        (now,),
+    ).fetchall()
+
+
 def pending_diary_entries(conn: sqlite3.Connection) -> list[tuple[int, str, LogRequest]]:
     rows = conn.execute(
         """SELECT d.*, f.letterboxd_slug FROM diary_entry d JOIN film f ON f.id = d.film_id

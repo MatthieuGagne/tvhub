@@ -45,3 +45,6 @@ class StubJustWatch:
     def search(self, query: str) -> list[tuple[SearchHit, tuple[StreamOffer, ...]]]:
         self.search_calls.append(query)
         return [(hit, ()) for hit in self.search_results]
+
+    def popular(self, first: int = 100, offset: int = 0):
+        return []
