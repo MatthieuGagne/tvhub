@@ -47,6 +47,40 @@ def test_executemany_and_rollback(tmp_path: Path, open_db) -> None:
     assert [r["id"] for r in conn.execute("SELECT id FROM service ORDER BY id")] == ["a", "b"]
 
 
+def test_cursor_lastrowid_is_snapshotted_per_execute(tmp_path: Path, open_db) -> None:
+    conn = open_db(tmp_path / "t.db")
+    with conn:
+        first = conn.execute(
+            "INSERT INTO film (letterboxd_slug, title, fetched_at) VALUES ('a', 'A', '2026-01-01T00:00:00+00:00')"
+        )
+        first_id = first.lastrowid
+        conn.execute(
+            "INSERT INTO film (letterboxd_slug, title, fetched_at) VALUES ('b', 'B', '2026-01-01T00:00:00+00:00')"
+        )
+        assert first.lastrowid == first_id
+        playlist_cur = conn.execute(
+            "INSERT INTO playlist (name, source, imported_at) VALUES ('P', 'letterboxd', '2026-01-01T00:00:00+00:00')"
+        )
+        playlist_id = playlist_cur.lastrowid
+        f1 = conn.execute(
+            "INSERT INTO film (letterboxd_slug, title, fetched_at) VALUES ('c', 'C', '2026-01-01T00:00:00+00:00')"
+        ).lastrowid
+        f2 = conn.execute(
+            "INSERT INTO film (letterboxd_slug, title, fetched_at) VALUES ('d', 'D', '2026-01-01T00:00:00+00:00')"
+        ).lastrowid
+        conn.execute(
+            "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, 0, ?)",
+            (playlist_cur.lastrowid, f1, "2026-01-01T00:00:00+00:00"),
+        )
+        conn.execute(
+            "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, 1, ?)",
+            (playlist_cur.lastrowid, f2, "2026-01-01T00:00:00+00:00"),
+        )
+    assert [r["playlist_id"] for r in conn.execute("SELECT playlist_id FROM playlist_entry")] == [
+        playlist_id, playlist_id,
+    ]
+
+
 def test_unreachable_turso_raises_db_unreachable(tmp_path: Path) -> None:
     from tvhub.config import TursoConfig
 

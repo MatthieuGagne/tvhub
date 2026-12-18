@@ -195,25 +195,30 @@ def _translate(exc: Exception) -> Exception:
 
 
 class _Cursor:
-    def __init__(self, raw: Any) -> None:
+    def __init__(self, raw: Any, call: Any) -> None:
         self._raw = raw
-        names = [d[0] for d in (raw.description or ())]
+        self._call = call
+        description = call(lambda: raw.description)
+        names = [d[0] for d in (description or ())]
         self._index = {name: i for i, name in enumerate(names)}
+        # libsql tracks lastrowid on the connection, so snapshot it at execute() like sqlite3 does.
+        self._lastrowid = call(lambda: raw.lastrowid)
+        self._rowcount = call(lambda: raw.rowcount)
 
     @property
     def lastrowid(self) -> int | None:
-        return self._raw.lastrowid
+        return self._lastrowid
 
     @property
     def rowcount(self) -> int:
-        return self._raw.rowcount
+        return self._rowcount
 
     def fetchone(self) -> Row | None:
-        values = self._raw.fetchone()
+        values = self._call(self._raw.fetchone)
         return None if values is None else Row(self._index, values)
 
     def fetchall(self) -> list[Row]:
-        return [Row(self._index, v) for v in self._raw.fetchall()]
+        return [Row(self._index, v) for v in self._call(self._raw.fetchall)]
 
     def __iter__(self) -> Iterator[Row]:
         return iter(self.fetchall())
@@ -238,7 +243,7 @@ class LibsqlConnection:
             raise DbUnreachable(str(exc)) from exc
 
     def execute(self, sql: str, params: Sequence[Any] = ()) -> _Cursor:
-        return _Cursor(self._call(self._raw.execute, sql, tuple(params)))
+        return _Cursor(self._call(self._raw.execute, sql, tuple(params)), self._call)
 
     def executemany(self, sql: str, seq: Iterable[Sequence[Any]]) -> None:
         self._call(self._raw.executemany, sql, [tuple(p) for p in seq])
