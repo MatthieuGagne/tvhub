@@ -20,3 +20,8 @@ country = "CA"
 # llm_share = 0.6
 # surprise_share = 0.33
 # cooldown_days = 30
+# Shared database on Turso (optional). Without this section tvhub uses the
+# local SQLite file at db_path. With it, db_path holds a local replica and the
+# token comes from TURSO_AUTH_TOKEN (environment variable or .env file).
+# [turso]
+# url = "libsql://tvhub-<org>.turso.io"

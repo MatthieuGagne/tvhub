@@ -51,3 +51,39 @@ def test_service_rank_is_rejected_with_fix(tmp_path: Path) -> None:
     p.write_text('services = ["tubi", "crave"]\n[service_rank]\ncrave = 1\n', encoding="utf-8")
     with pytest.raises(ValueError, match=r"service_rank.*services"):
         load_config(p)
+
+
+def test_no_turso_section_means_local_mode(tmp_path: Path) -> None:
+    p = tmp_path / "config.toml"
+    p.write_text('port = 9000\n', encoding="utf-8")
+    assert load_config(p, env_file=tmp_path / "none.env").turso is None
+
+
+def test_turso_token_read_from_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TURSO_AUTH_TOKEN", raising=False)
+    p = tmp_path / "config.toml"
+    p.write_text('[turso]\nurl = "libsql://db-org.turso.io"\n', encoding="utf-8")
+    env = tmp_path / ".env"
+    env.write_text("TURSO_AUTH_TOKEN=from-file\n", encoding="utf-8")
+    cfg = load_config(p, env_file=env)
+    assert cfg.turso is not None
+    assert cfg.turso.url == "libsql://db-org.turso.io"
+    assert cfg.turso.auth_token == "from-file"
+    assert "from-file" not in repr(cfg)
+
+
+def test_turso_env_var_wins_over_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TURSO_AUTH_TOKEN", "from-env")
+    p = tmp_path / "config.toml"
+    p.write_text('[turso]\nurl = "libsql://db-org.turso.io"\n', encoding="utf-8")
+    env = tmp_path / ".env"
+    env.write_text("TURSO_AUTH_TOKEN=from-file\n", encoding="utf-8")
+    assert load_config(p, env_file=env).turso.auth_token == "from-env"
+
+
+def test_turso_without_token_refuses_to_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TURSO_AUTH_TOKEN", raising=False)
+    p = tmp_path / "config.toml"
+    p.write_text('[turso]\nurl = "libsql://db-org.turso.io"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="TURSO_AUTH_TOKEN"):
+        load_config(p, env_file=tmp_path / "none.env")
