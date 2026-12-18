@@ -118,8 +118,7 @@ listed above against a real Turso database, on the PC and on the phone:
 - `lastrowid`, `executemany`, `executescript`
 - foreign keys
 - a transaction that rolls back on an exception
-- `turso db create --from-file` on a copy of the PC file (it may require
-  converting the file to WAL journal mode first)
+- read-your-writes across a second replica after `sync()`
 
 If transactions or read-your-writes are missing, implementation stops and
 returns to design.
@@ -129,8 +128,8 @@ returns to design.
 The PC database is the reference; the phone database holds no data to keep.
 
 1. Stop tvhub on both devices.
-2. Create the Turso database from the PC file:
-   `turso db create tvhub --from-file data/tvhub.db`.
+2. Create the Turso database from a WAL-mode copy of the PC file, using the
+   Platform API (`seed: database_upload`, then `POST /v1/upload`).
 3. Verify that row counts per table match between the PC file and Turso, for
    all 13 tables.
 4. On each device, rename the old file to `data/tvhub.local-backup.db`. The
@@ -138,7 +137,9 @@ The PC database is the reference; the phone database holds no data to keep.
    path.
 5. Create one token per device and write it to that device's `.env`.
 
-The Turso account and database are created with the `turso` CLI on the PC.
+The Turso CLI requires WSL on Windows, which is not installed. The account and
+the Platform API token are therefore created in the Turso web dashboard, and
+everything else uses the Platform API over `curl`.
 
 ## 8. Testing
 
