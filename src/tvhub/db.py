@@ -1,5 +1,10 @@
 import sqlite3
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
+from typing import Any
+
+from .config import TursoConfig
+from .errors import DbUnreachable
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS film (
@@ -133,10 +138,159 @@ CREATE TABLE IF NOT EXISTS seen_film (
 """
 
 
-def connect(path: Path) -> sqlite3.Connection:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
+# Substrings of libsql exception messages (lower-cased), from the Task 1 findings.
+_SQL_ERROR_MARKERS = ("constraint failed",)
+_NETWORK_ERROR_MARKERS = (
+    "sync error", "dispatch error", "tcp connect", "connection refused", "connection reset",
+    "timed out", "dns", "jwt", "unauthorized", "status=401", "status=403", "status=5",
+)
+
+
+def init_schema(conn: Any) -> None:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+
+
+_schema_ready: set[tuple[str, str]] = set()
+
+
+def connect(path: Path, turso: TursoConfig | None = None) -> "sqlite3.Connection | LibsqlConnection":
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if turso is None:
+        conn = sqlite3.connect(path, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        init_schema(conn)
+        return conn
+    conn = _open_libsql(path, turso.url, turso.auth_token)
+    conn.sync()
+    conn.execute("PRAGMA foreign_keys = ON")  # connection-scoped: every connection needs it
+    key = (str(path.resolve()), turso.url)
+    if key not in _schema_ready:
+        conn.executescript(SCHEMA)
+        _schema_ready.add(key)
     return conn
+
+
+class Row:
+    """Read-only row matching the parts of sqlite3.Row that tvhub uses."""
+
+    __slots__ = ("_index", "_values")
+
+    def __init__(self, index: dict[str, int], values: Sequence[Any]) -> None:
+        self._index = index
+        self._values = tuple(values)
+
+    def __getitem__(self, key: int | str) -> Any:
+        return self._values[self._index[key] if isinstance(key, str) else key]
+
+    def keys(self) -> list[str]:
+        return list(self._index)
+
+    def __iter__(self) -> Iterator[Any]:
+        return iter(self._values)
+
+    def __len__(self) -> int:
+        return len(self._values)
+
+
+def _translate(exc: Exception, remote: bool) -> Exception:
+    message = str(exc).lower()
+    if any(m in message for m in _SQL_ERROR_MARKERS):
+        return sqlite3.IntegrityError(str(exc))
+    if any(m in message for m in _NETWORK_ERROR_MARKERS):
+        return DbUnreachable(str(exc))
+    # Remote statements fail for network reasons far more often than SQL ones, and the primary
+    # prefixes genuine SQL errors with "SQLite error:".
+    if remote and "sqlite error:" not in message:
+        return DbUnreachable(str(exc))
+    return sqlite3.OperationalError(str(exc))
+
+
+class _Cursor:
+    def __init__(self, raw: Any, call: Any) -> None:
+        self._raw = raw
+        self._call = call
+        description = call(lambda: raw.description)
+        names = [d[0] for d in (description or ())]
+        self._index = {name: i for i, name in enumerate(names)}
+        # libsql tracks lastrowid on the connection, so snapshot it at execute() like sqlite3 does.
+        self._lastrowid = call(lambda: raw.lastrowid)
+        self._rowcount = call(lambda: raw.rowcount)
+
+    @property
+    def lastrowid(self) -> int | None:
+        return self._lastrowid
+
+    @property
+    def rowcount(self) -> int:
+        return self._rowcount
+
+    def fetchone(self) -> Row | None:
+        values = self._call(self._raw.fetchone)
+        return None if values is None else Row(self._index, values)
+
+    def fetchall(self) -> list[Row]:
+        return [Row(self._index, v) for v in self._call(self._raw.fetchall)]
+
+    def __iter__(self) -> Iterator[Row]:
+        return iter(self.fetchall())
+
+
+class LibsqlConnection:
+    def __init__(self, raw: Any, remote: bool = False) -> None:
+        self._raw = raw
+        self._remote = remote
+
+    def _call(self, fn: Any, *args: Any) -> Any:
+        try:
+            return fn(*args)
+        except (sqlite3.Error, DbUnreachable):
+            raise
+        except Exception as exc:  # libsql raises its own classes; translate them once, here
+            raise _translate(exc, self._remote) from exc
+
+    def sync(self) -> None:
+        try:
+            self._raw.sync()
+        except Exception as exc:
+            raise DbUnreachable(str(exc)) from exc
+
+    def execute(self, sql: str, params: Sequence[Any] = ()) -> _Cursor:
+        return _Cursor(self._call(self._raw.execute, sql, tuple(params)), self._call)
+
+    def executemany(self, sql: str, seq: Iterable[Sequence[Any]]) -> None:
+        self._call(self._raw.executemany, sql, [tuple(p) for p in seq])
+
+    def executescript(self, script: str) -> None:
+        self._call(self._raw.executescript, script)
+
+    def commit(self) -> None:
+        self._call(self._raw.commit)
+
+    def rollback(self) -> None:
+        self._call(self._raw.rollback)
+
+    def close(self) -> None:
+        self._call(self._raw.close)
+
+    def __enter__(self) -> "LibsqlConnection":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if exc_type is None:
+            self.commit()
+        else:
+            self.rollback()
+
+
+def _open_libsql(path: Path, sync_url: str | None, auth_token: str | None) -> LibsqlConnection:
+    import libsql  # only needed in Turso mode and by its tests
+
+    try:
+        if sync_url is None:
+            raw = libsql.connect(str(path))
+        else:
+            raw = libsql.connect(str(path), sync_url=sync_url, auth_token=auth_token)
+    except Exception as exc:
+        raise DbUnreachable(str(exc)) from exc
+    return LibsqlConnection(raw, remote=sync_url is not None)

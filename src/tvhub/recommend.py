@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from . import db, library
-from .config import RecommendConfig
+from .config import RecommendConfig, TursoConfig
 from .deepseek import DeepSeekError
 from .errors import Conflict, NotFound
 from .justwatch import JustWatch, JustWatchError
@@ -179,8 +179,10 @@ class RecommendationEngine:
         subscribed: Sequence[str],
         *,
         now: Callable[[], str] | None = None,
+        turso: TursoConfig | None = None,
     ) -> None:
         self.db_path = db_path
+        self.turso = turso
         self.letterboxd = letterboxd
         self.justwatch = justwatch
         self.llm = llm
@@ -190,7 +192,7 @@ class RecommendationEngine:
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
-        conn = db.connect(self.db_path)
+        conn = db.connect(self.db_path, self.turso)
         try:
             with conn:
                 yield conn

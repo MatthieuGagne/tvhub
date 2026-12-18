@@ -1,6 +1,9 @@
+import os
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .deepseek import read_dotenv
 
 DEFAULT_SERVICES: tuple[str, ...] = ("tubi", "prime", "crave")
 
@@ -16,6 +19,12 @@ class RecommendConfig:
 
 
 @dataclass(frozen=True)
+class TursoConfig:
+    url: str
+    auth_token: str = field(repr=False)
+
+
+@dataclass(frozen=True)
 class Config:
     tv_ip: str | None = None
     host: str = "0.0.0.0"
@@ -25,9 +34,10 @@ class Config:
     lbd: str = "lbd"
     country: str = "CA"
     recommend: RecommendConfig = field(default_factory=RecommendConfig)
+    turso: TursoConfig | None = None
 
 
-def load_config(path: Path) -> Config:
+def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
     if not path.exists():
         return Config()
     data = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -47,6 +57,23 @@ def load_config(path: Path) -> Config:
         surprise_share=float(rec.get("surprise_share", rec_defaults.surprise_share)),
         cooldown_days=int(rec.get("cooldown_days", rec_defaults.cooldown_days)),
     )
+    turso = None
+    if (section := data.get("turso")) is not None:
+        if not isinstance(section, dict):
+            raise ValueError(f"{path}: [turso] must be a table with a url key, not a value.")
+        url = str(section.get("url", "")).strip()
+        if not url:
+            raise ValueError(
+                f"{path}: [turso] is present but url is missing or empty. Delete the section to use "
+                f'the local database at db_path, or set url = "libsql://<database>-<org>.turso.io".'
+            )
+        token = os.environ.get("TURSO_AUTH_TOKEN") or read_dotenv(env_file).get("TURSO_AUTH_TOKEN")
+        if not token:
+            raise ValueError(
+                f"{path}: [turso] is configured but TURSO_AUTH_TOKEN is not set "
+                f"(environment or {env_file})."
+            )
+        turso = TursoConfig(url=url, auth_token=token)
     return Config(
         tv_ip=data.get("tv_ip", defaults.tv_ip),
         host=data.get("host", defaults.host),
@@ -56,4 +83,5 @@ def load_config(path: Path) -> Config:
         lbd=data.get("lbd", defaults.lbd),
         country=data.get("country", defaults.country),
         recommend=recommend,
+        turso=turso,
     )

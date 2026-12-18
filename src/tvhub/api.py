@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from .core import Conflict, Hub, NotFound
 from .deepseek import DeepSeekError, DeepSeekMissing
+from .errors import DbUnreachable
 from .importer import ExportNetworkError
 from .justwatch import JustWatchError
 from .letterboxd import LbdError, LbdMissing, LbdNotFound
@@ -50,6 +51,7 @@ class FeedbackBody(BaseModel):
 
 # FastAPI picks the handler of the most specific class in the exception's MRO.
 _ERRORS: list[tuple[type[Exception], int, str]] = [
+    (DbUnreachable, 503, "db_unreachable"),
     (RokuControlDisabled, 503, "tv_control_disabled"),
     (RokuUnreachable, 503, "tv_unreachable"),
     (RokuError, 502, "tv_unreachable"),
