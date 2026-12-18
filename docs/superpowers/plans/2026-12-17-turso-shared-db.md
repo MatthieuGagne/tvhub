@@ -697,3 +697,47 @@ Then, each one confirmed against the real UI:
 - [ ] **Step 7: Clean up**
 
 Delete `C:/Users/mathd/tools/libsql_check.py`, `/tmp/tvhub-upload.db`, `/tmp/scratch.jwt`, and `~/libsql_check.py` on the phone. Keep `data/tvhub.local-backup.db` on the PC until the user says otherwise.
+
+## Task 1 findings
+
+Run 2026-12-17 against `libsql://tvhub-scratch-matthieugagne.aws-ca-central-1.turso.io` (group `default`, `aws-ca-central-1`, Montreal), libsql 0.1.11. PC (Windows x64) and phone (Termux aarch64) gave identical results:
+
+```
+OK   sync: None
+OK   pragma fk: None
+OK   executescript: None
+OK   commit: None
+OK   lastrowid: 1
+OK   description: ()
+OK   read-your-write: [(1, 'a')]
+OK   description on select: (('id', None, None, None, None, None, None), ('n', None, None, None, None, None, None))
+OK   executemany: <builtins.Cursor object at 0x…>
+OK   commit 2: None
+FAIL fk violation: builtins.ValueError: Hrana: `stream error: `Error { message: "SQLite error: FOREIGN KEY constraint failed", code: "SQLITE_CONSTRAINT" }``
+OK   rollback: None
+FAIL check violation: builtins.ValueError: Hrana: `stream error: `Error { message: "SQLite error: CHECK constraint failed: n <> ''", code: "SQLITE_CONSTRAINT" }``
+OK   rollback 2: None
+OK   rollback discards: [(0,)]
+OK   second replica sees writes: [('a',), ('b',), ('c',)]
+FAIL unreachable: builtins.ValueError: sync error: http dispatch error: error trying to connect: tcp connect error: No connection could be made because the target machine actively refused it. (os error 10061)
+FAIL bad token: builtins.ValueError: sync error: failed to pull db export: status=400 Bad Request, error={"error":"JWT error: InvalidToken"}
+OK   local file, no sync url: [(1,)]
+```
+
+(Phone: `os error 111` "Connection refused" for `unreachable`; otherwise identical.)
+
+Gate: passed. Every gated item is `OK`; foreign keys are enforced (on the primary).
+
+Exception classes: libsql raises `builtins.ValueError` for **every** failure (constraint, network, auth). It must never escape the adapter untranslated: `api.py` maps `ValueError` to 400 `bad_request`.
+
+Markers for Task 3 (replace the plan's guessed tuples with these):
+
+```python
+_SQL_ERROR_MARKERS = ("constraint failed",)
+_NETWORK_ERROR_MARKERS = (
+    "sync error", "dispatch error", "tcp connect", "connection refused", "connection reset",
+    "timed out", "dns", "jwt", "unauthorized", "status=401", "status=403", "status=5",
+)
+```
+
+`"hrana"` and `"stream error"` are deliberately excluded. They prefix every error returned by the remote primary, including SQL errors such as constraint and syntax failures, so they do not indicate a network problem.
