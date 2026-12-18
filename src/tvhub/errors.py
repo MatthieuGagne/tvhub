@@ -4,3 +4,7 @@ class NotFound(Exception):
 
 class Conflict(Exception):
     pass
+
+
+class DbUnreachable(Exception):
+    """The shared (Turso) database cannot be reached or rejected our credentials."""

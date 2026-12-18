@@ -4,6 +4,54 @@ from pathlib import Path
 import pytest
 
 from tvhub import db
+from tvhub.errors import DbUnreachable
+
+
+@pytest.fixture(params=["sqlite", "libsql"])
+def open_db(request):
+    if request.param == "sqlite":
+        return db.connect
+
+    def _local_libsql(path: Path):
+        conn = db._open_libsql(path, sync_url=None, auth_token=None)
+        db.init_schema(conn)
+        return conn
+
+    return _local_libsql
+
+
+def test_rows_behave_like_sqlite_rows(tmp_path: Path, open_db) -> None:
+    conn = open_db(tmp_path / "t.db")
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO film (letterboxd_slug, title, fetched_at) VALUES ('x', 'X', '2026-01-01T00:00:00+00:00')"
+        )
+    film_id = cur.lastrowid
+    row = conn.execute("SELECT id, title FROM film WHERE id = ?", (film_id,)).fetchone()
+    assert row["title"] == "X"
+    assert row[0] == film_id
+    assert dict(row) == {"id": film_id, "title": "X"}
+    fid, title = row
+    assert (fid, title) == (film_id, "X")
+    assert [r["title"] for r in conn.execute("SELECT title FROM film")] == ["X"]
+
+
+def test_executemany_and_rollback(tmp_path: Path, open_db) -> None:
+    conn = open_db(tmp_path / "t.db")
+    with conn:
+        conn.executemany("INSERT INTO service (id, name) VALUES (?, ?)", [("a", "A"), ("b", "B")])
+    with pytest.raises(RuntimeError):
+        with conn:
+            conn.execute("INSERT INTO service (id, name) VALUES ('c', 'C')")
+            raise RuntimeError("boom")
+    assert [r["id"] for r in conn.execute("SELECT id FROM service ORDER BY id")] == ["a", "b"]
+
+
+def test_unreachable_turso_raises_db_unreachable(tmp_path: Path) -> None:
+    from tvhub.config import TursoConfig
+
+    with pytest.raises(DbUnreachable):
+        db.connect(tmp_path / "r.db", TursoConfig(url="libsql://127.0.0.1:9", auth_token="x"))
 
 
 def test_connect_creates_schema_and_parent_dir(tmp_path: Path) -> None:
@@ -18,8 +66,8 @@ def test_connect_creates_schema_and_parent_dir(tmp_path: Path) -> None:
     db.connect(path).close()  # re-connecting to an existing database must not fail
 
 
-def test_foreign_keys_enforced(tmp_path: Path) -> None:
-    conn = db.connect(tmp_path / "t.db")
+def test_foreign_keys_enforced(tmp_path: Path, open_db) -> None:
+    conn = open_db(tmp_path / "t.db")
     with pytest.raises(sqlite3.IntegrityError):
         with conn:
             conn.execute(
@@ -28,8 +76,8 @@ def test_foreign_keys_enforced(tmp_path: Path) -> None:
             )
 
 
-def test_session_status_is_constrained(tmp_path: Path) -> None:
-    conn = db.connect(tmp_path / "t.db")
+def test_session_status_is_constrained(tmp_path: Path, open_db) -> None:
+    conn = open_db(tmp_path / "t.db")
     with conn:
         conn.execute("INSERT INTO service (id, name) VALUES ('tubi', 'Tubi')")
         conn.execute(
