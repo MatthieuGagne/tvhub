@@ -73,6 +73,14 @@ class ServiceState:
 
 
 @dataclass(frozen=True)
+class WatchOption:
+    """One service offering a film, for the Film screen's where-to-watch list."""
+
+    service_name: str
+    subscribed: bool
+
+
+@dataclass(frozen=True)
 class Link:
     service_id: str
     content_id: str

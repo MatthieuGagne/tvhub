@@ -101,6 +101,16 @@ def playlist_entries(conn: sqlite3.Connection, playlist_id: int) -> list[sqlite3
     ).fetchall()
 
 
+def add_playlist_entry(conn: sqlite3.Connection, playlist_id: int, film_id: int, now: str) -> bool:
+    """Append the film to the playlist; False, and nothing changes, when it is already there."""
+    cur = conn.execute(
+        """INSERT OR IGNORE INTO playlist_entry (playlist_id, film_id, position, added_at)
+           SELECT ?, ?, COALESCE(MAX(position) + 1, 0), ? FROM playlist_entry WHERE playlist_id = ?""",
+        (playlist_id, film_id, now, playlist_id),
+    )
+    return cur.rowcount == 1
+
+
 def list_diary(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(
         """SELECT d.*, f.title, f.year, f.letterboxd_slug, f.poster_url

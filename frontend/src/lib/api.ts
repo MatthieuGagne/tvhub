@@ -31,8 +31,8 @@ export type NowPlaying = {
   film: { session_id: number; title: string; poster_url: string | null } | null;
 };
 
-export type Offer = { service_id: string; service_name: string; target_url: string };
-export type FilmDetail = { film: Film; plans: Plan[]; offers: Offer[] };
+export type WatchOption = { service_name: string; subscribed: boolean };
+export type FilmDetail = { film: Film; plans: Plan[]; where_to_watch: WatchOption[] };
 export type SearchHit = {
   title: string;
   year: number | null;
@@ -209,6 +209,8 @@ export const api = {
   importExport: (file: File) => upload<ImportResult>('/api/import', file),
   playlists: () => call<PlaylistSummary[]>('GET', '/api/playlists'),
   playlist: (id: number) => call<PlaylistDetail>('GET', `/api/playlists/${id}`),
+  addToPlaylist: (playlistId: number, filmId: number) =>
+    call<{ added: boolean }>('POST', `/api/playlists/${playlistId}/films`, { film_id: filmId }),
   diary: () => call<DiaryEntry[]>('GET', '/api/diary'),
   recommendations: () => call<Recommendations>('GET', '/api/recommendations'),
   recommendationsRefresh: () => call<{ status: string; batch_id: number }>('POST', '/api/recommendations/refresh'),

@@ -30,6 +30,7 @@ from .resolver import (
     plan_for,
     rank_services,
     rule_for,
+    where_to_watch,
 )
 from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError, is_remote_key
@@ -283,7 +284,11 @@ class Hub:
                 library.list_links(conn, film_id),
                 offered,
             )
-        return {"film": film, "plans": [asdict(p) for p in plans], "offers": [asdict(o) for o in offers]}
+        return {
+            "film": film,
+            "plans": [asdict(p) for p in plans],
+            "where_to_watch": [asdict(w) for w in where_to_watch(offers, offered, self.subscribed)],
+        }
 
     # --- playback ------------------------------------------------------------
 
@@ -435,6 +440,15 @@ class Hub:
                 raise NotFound(f"playlist {playlist_id}")
             entries = library.playlist_entries(conn, playlist_id)
         return {"playlist": dict(row), "entries": [dict(e) for e in entries]}
+
+    def add_to_playlist(self, playlist_id: int, film_id: int) -> dict:
+        with self._db() as conn:
+            if library.get_playlist(conn, playlist_id) is None:
+                raise NotFound(f"playlist {playlist_id}")
+            if library.get_film(conn, film_id) is None:
+                raise NotFound(f"film {film_id}")
+            added = library.add_playlist_entry(conn, playlist_id, film_id, self.now())
+        return {"added": added}
 
     def diary(self) -> list[dict]:
         with self._db() as conn:

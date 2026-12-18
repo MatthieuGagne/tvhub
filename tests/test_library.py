@@ -37,6 +37,24 @@ def test_upsert_film_is_idempotent_and_updates(conn) -> None:
     assert library.get_film_by_slug(conn, "nope") is None
 
 
+def test_add_playlist_entry_appends_once(conn) -> None:
+    with conn:
+        thing = library.upsert_film(conn, INFO, NOW)
+        heat = library.ensure_film(conn, "heat", "Heat", 1995)
+        pid = conn.execute(
+            "INSERT INTO playlist (name, source) VALUES ('Watchlist', 'letterboxd')"
+        ).lastrowid
+        assert library.add_playlist_entry(conn, pid, heat, NOW) is True
+        assert library.add_playlist_entry(conn, pid, thing, LATER) is True
+        assert library.add_playlist_entry(conn, pid, heat, LATER) is False
+    entries = library.playlist_entries(conn, pid)
+    assert [(e["letterboxd_slug"], e["position"]) for e in entries] == [("heat", 0), ("the-thing", 1)]
+    added_at = conn.execute(
+        "SELECT added_at FROM playlist_entry WHERE playlist_id = ? AND film_id = ?", (pid, heat)
+    ).fetchone()["added_at"]
+    assert added_at == NOW  # a repeat add leaves the existing entry alone
+
+
 def test_sync_services_subscription_and_priority(conn) -> None:
     tubi = library.get_service(conn, "tubi")
     assert (tubi.subscribed, tubi.priority, tubi.channel_id) == (True, 0, "41468")

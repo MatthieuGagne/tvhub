@@ -4,7 +4,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .models import Link, Plan, PlanKind, ServiceState, StreamOffer
+from .models import Link, Plan, PlanKind, ServiceState, StreamOffer, WatchOption
 
 
 @dataclass(frozen=True)
@@ -184,6 +184,39 @@ def _rule_for_offer(offer: StreamOffer) -> ServiceRule | None:
 
 def offered_services(offers: list[StreamOffer]) -> set[str]:
     return {rule.id for o in offers if (rule := _rule_for_offer(o)) is not None}
+
+
+# JustWatch's own channels; never a service you would pick.
+_HIDDEN_PACKAGE = re.compile(r"^justwatch")
+# Resold channels and price tiers of a service, e.g. "Crave Amazon Channel", "Netflix Standard with Ads".
+_VARIANT_SUFFIX = re.compile(
+    r"\s+(?:amazon channel|apple tv channel|(?:standard |basic )?with ads|premium|kids)$", re.IGNORECASE
+)
+
+
+def _service_key(name: str) -> str:
+    """"Paramount+" and "Paramount Plus" are the same service."""
+    return " ".join(name.casefold().replace("+", " plus").split())
+
+
+def where_to_watch(offers: list[StreamOffer], offered: set[str], subscribed: Sequence[str]) -> list[WatchOption]:
+    """Every service offering the film, once: yours in `subscribed` order, then the rest in offer order.
+
+    Resold channels and price tiers merge into their service; JustWatch's own channels are hidden.
+    """
+    options = [WatchOption(rule_for(s).name, True) for s in subscribed if s in offered]
+    seen = {_service_key(o.service_name) for o in options}
+    for offer in offers:
+        if _HIDDEN_PACKAGE.search(offer.service_id):
+            continue
+        rule = _rule_for_offer(offer)
+        if rule is not None and rule.id in subscribed:
+            continue
+        name = rule.name if rule else _VARIANT_SUFFIX.sub("", offer.service_name)
+        if (key := _service_key(name)) not in seen:
+            seen.add(key)
+            options.append(WatchOption(name, False))
+    return options
 
 
 def links_from_offers(offers: list[StreamOffer]) -> dict[str, tuple[str, str]]:

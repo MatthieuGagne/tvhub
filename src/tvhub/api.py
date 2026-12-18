@@ -35,6 +35,10 @@ class LogBody(BaseModel):
     tags: list[str] = []
 
 
+class AddFilmBody(BaseModel):
+    film_id: int
+
+
 class CloseBody(BaseModel):
     status: Literal["unfinished", "not_watched"]
 
@@ -138,6 +142,10 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
     @app.get("/api/playlists/{playlist_id}")
     def playlist(playlist_id: int) -> dict:
         return hub.playlist(playlist_id)
+
+    @app.post("/api/playlists/{playlist_id}/films")
+    def add_to_playlist(playlist_id: int, body: AddFilmBody) -> dict:
+        return hub.add_to_playlist(playlist_id, body.film_id)
 
     @app.get("/api/diary")
     def diary() -> list[dict]:
