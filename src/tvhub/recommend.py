@@ -327,6 +327,7 @@ class RecommendationEngine:
                 if active:
                     slugs.add(row["slug"])
                     titles.add(_plain(row["title"]))
+        watched: dict[str, tuple[str, str, int | None]] = {}
         for kind in ("watched", "rating"):
             try:
                 rows = self.letterboxd.cache_rows(kind)
@@ -339,12 +340,12 @@ class RecommendationEngine:
                 if slug:
                     slugs.add(slug)
                     if kind == "watched" and isinstance(name, str):
-                        with self._db() as conn:
-                            library.add_seen_film(
-                                conn, slug, name, row.get("year"), "letterboxd", now
-                            )
+                        watched[slug] = (slug, name, row.get("year"))
                 if isinstance(name, str):
                     titles.add(_plain(name))
+        if watched:
+            with self._db() as conn:
+                library.add_seen_films(conn, list(watched.values()), "letterboxd", now)
         return slugs, titles
 
     def _build_profile(self) -> str:
