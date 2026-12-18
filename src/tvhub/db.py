@@ -163,7 +163,8 @@ def connect(path: Path, turso: TursoConfig | None = None) -> "sqlite3.Connection
         return conn
     conn = _open_libsql(path, turso.url, turso.auth_token)
     conn.sync()
-    conn.execute("PRAGMA foreign_keys = ON")  # connection-scoped: every connection needs it
+    # No PRAGMA foreign_keys here: writes run on the Turso primary, which enforces foreign keys
+    # without it (measured 2026-12-17), and the replica forwards the PRAGMA there at ~120 ms each.
     key = (str(path.resolve()), turso.url)
     if key not in _schema_ready:
         conn.executescript(SCHEMA)
