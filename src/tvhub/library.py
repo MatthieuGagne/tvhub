@@ -413,15 +413,21 @@ def list_recommendation_exclusions(conn: sqlite3.Connection) -> list[sqlite3.Row
     return conn.execute("SELECT * FROM recommendation_exclusion").fetchall()
 
 
+_UPSERT_SEEN_FILM = """INSERT INTO seen_film (slug, title, year, source, added_at) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(slug) DO UPDATE SET
+             title = excluded.title, year = excluded.year, source = excluded.source, added_at = excluded.added_at"""
+
+
 def add_seen_film(
     conn: sqlite3.Connection, slug: str, title: str, year: int | None, source: str, now: str
 ) -> None:
-    conn.execute(
-        """INSERT INTO seen_film (slug, title, year, source, added_at) VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT(slug) DO UPDATE SET
-             title = excluded.title, year = excluded.year, source = excluded.source, added_at = excluded.added_at""",
-        (slug, title, year, source, now),
-    )
+    conn.execute(_UPSERT_SEEN_FILM, (slug, title, year, source, now))
+
+
+def add_seen_films(
+    conn: sqlite3.Connection, films: Sequence[tuple[str, str, int | None]], source: str, now: str
+) -> None:
+    conn.executemany(_UPSERT_SEEN_FILM, [(slug, title, year, source, now) for slug, title, year in films])
 
 
 def list_seen_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
