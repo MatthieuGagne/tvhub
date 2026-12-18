@@ -3,6 +3,7 @@
 from ..config import Config
 from ..core import Conflict, Hub, NotFound
 from ..deepseek import DeepSeekClient, DeepSeekError
+from ..errors import DbUnreachable
 from ..justwatch import JustWatch, JustWatchError
 from ..letterboxd import Letterboxd, LbdError, subprocess_runner
 from ..roku import Roku, RokuError, RokuUnreachable
@@ -10,7 +11,8 @@ from ..toutv import TouTv, TouTvError
 
 # Failures the CLI reports as one line instead of a traceback.
 EXPECTED_ERRORS: tuple[type[Exception], ...] = (
-    RokuError, LbdError, DeepSeekError, JustWatchError, TouTvError, ValueError, NotFound, Conflict
+    RokuError, LbdError, DeepSeekError, JustWatchError, TouTvError, ValueError, NotFound, Conflict,
+    DbUnreachable,
 )
 
 

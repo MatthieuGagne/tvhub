@@ -151,15 +151,23 @@ def init_schema(conn: Any) -> None:
     conn.executescript(SCHEMA)
 
 
+_schema_ready: set[tuple[str, str]] = set()
+
+
 def connect(path: Path, turso: TursoConfig | None = None) -> "sqlite3.Connection | LibsqlConnection":
     path.parent.mkdir(parents=True, exist_ok=True)
     if turso is None:
         conn = sqlite3.connect(path, check_same_thread=False)
         conn.row_factory = sqlite3.Row
-    else:
-        conn = _open_libsql(path, turso.url, turso.auth_token)
-        conn.sync()
-    init_schema(conn)
+        init_schema(conn)
+        return conn
+    conn = _open_libsql(path, turso.url, turso.auth_token)
+    conn.sync()
+    conn.execute("PRAGMA foreign_keys = ON")  # connection-scoped: every connection needs it
+    key = (str(path.resolve()), turso.url)
+    if key not in _schema_ready:
+        conn.executescript(SCHEMA)
+        _schema_ready.add(key)
     return conn
 
 
@@ -185,11 +193,15 @@ class Row:
         return len(self._values)
 
 
-def _translate(exc: Exception) -> Exception:
+def _translate(exc: Exception, remote: bool) -> Exception:
     message = str(exc).lower()
     if any(m in message for m in _SQL_ERROR_MARKERS):
         return sqlite3.IntegrityError(str(exc))
     if any(m in message for m in _NETWORK_ERROR_MARKERS):
+        return DbUnreachable(str(exc))
+    # Remote statements fail for network reasons far more often than SQL ones, and the primary
+    # prefixes genuine SQL errors with "SQLite error:".
+    if remote and "sqlite error:" not in message:
         return DbUnreachable(str(exc))
     return sqlite3.OperationalError(str(exc))
 
@@ -225,8 +237,9 @@ class _Cursor:
 
 
 class LibsqlConnection:
-    def __init__(self, raw: Any) -> None:
+    def __init__(self, raw: Any, remote: bool = False) -> None:
         self._raw = raw
+        self._remote = remote
 
     def _call(self, fn: Any, *args: Any) -> Any:
         try:
@@ -234,7 +247,7 @@ class LibsqlConnection:
         except (sqlite3.Error, DbUnreachable):
             raise
         except Exception as exc:  # libsql raises its own classes; translate them once, here
-            raise _translate(exc) from exc
+            raise _translate(exc, self._remote) from exc
 
     def sync(self) -> None:
         try:
@@ -258,7 +271,7 @@ class LibsqlConnection:
         self._call(self._raw.rollback)
 
     def close(self) -> None:
-        self._raw.close()
+        self._call(self._raw.close)
 
     def __enter__(self) -> "LibsqlConnection":
         return self
@@ -280,4 +293,4 @@ def _open_libsql(path: Path, sync_url: str | None, auth_token: str | None) -> Li
             raw = libsql.connect(str(path), sync_url=sync_url, auth_token=auth_token)
     except Exception as exc:
         raise DbUnreachable(str(exc)) from exc
-    return LibsqlConnection(raw)
+    return LibsqlConnection(raw, remote=sync_url is not None)

@@ -88,6 +88,58 @@ def test_unreachable_turso_raises_db_unreachable(tmp_path: Path) -> None:
         db.connect(tmp_path / "r.db", TursoConfig(url="libsql://127.0.0.1:9", auth_token="x"))
 
 
+def test_translate_maps_remote_unknown_error_to_db_unreachable() -> None:
+    exc = db._translate(ValueError("Hrana: `stream error: baton expired`"), remote=True)
+    assert isinstance(exc, DbUnreachable)
+
+
+def test_translate_keeps_remote_sql_error_as_operational() -> None:
+    exc = db._translate(ValueError("SQLite error: no such table: film"), remote=True)
+    assert type(exc) is sqlite3.OperationalError
+
+
+def test_translate_keeps_local_unknown_error_as_operational() -> None:
+    exc = db._translate(ValueError("something unexpected"), remote=False)
+    assert type(exc) is sqlite3.OperationalError
+
+
+def test_translate_maps_constraint_failed_to_integrity_either_way() -> None:
+    for remote in (False, True):
+        exc = db._translate(ValueError("SQL error: constraint failed: UNIQUE"), remote=remote)
+        assert isinstance(exc, sqlite3.IntegrityError)
+
+
+def test_turso_schema_is_initialised_once_per_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tvhub.config import TursoConfig
+
+    monkeypatch.setattr(db, "_schema_ready", set())
+    real_open = db._open_libsql
+    scripts = {"count": 0}
+
+    class _Counting:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+        def executescript(self, script):
+            scripts["count"] += 1
+            return self._inner.executescript(script)
+
+        def sync(self):
+            pass
+
+    monkeypatch.setattr(db, "_open_libsql", lambda path, sync_url, auth_token: _Counting(real_open(path, None, None)))
+    path = tmp_path / "t.db"
+    turso = TursoConfig(url="libsql://x", auth_token="t")
+    conn = db.connect(path, turso)
+    conn.close()
+    conn = db.connect(path, turso)
+    conn.close()
+    assert scripts["count"] == 1
+
+
 def test_connect_creates_schema_and_parent_dir(tmp_path: Path) -> None:
     path = tmp_path / "sub" / "t.db"
     conn = db.connect(path)

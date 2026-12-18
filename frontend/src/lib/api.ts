@@ -250,6 +250,7 @@ const MESSAGES: Record<string, string> = {
   conflict: 'That action is not allowed in the current state.',
   deepseek_unavailable: 'DEEPSEEK_API_KEY is not set on the server.',
   deepseek_error: 'The DeepSeek request failed.',
+  db_unreachable: 'The shared database is not reachable. Check this device’s internet connection.',
 };
 
 export function describe(e: unknown): string {

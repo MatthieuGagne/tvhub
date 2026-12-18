@@ -58,14 +58,22 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         cooldown_days=int(rec.get("cooldown_days", rec_defaults.cooldown_days)),
     )
     turso = None
-    if url := data.get("turso", {}).get("url"):
+    if (section := data.get("turso")) is not None:
+        if not isinstance(section, dict):
+            raise ValueError(f"{path}: [turso] must be a table with a url key, not a value.")
+        url = str(section.get("url", "")).strip()
+        if not url:
+            raise ValueError(
+                f"{path}: [turso] is present but url is missing or empty. Delete the section to use "
+                f'the local database at db_path, or set url = "libsql://<database>-<org>.turso.io".'
+            )
         token = os.environ.get("TURSO_AUTH_TOKEN") or read_dotenv(env_file).get("TURSO_AUTH_TOKEN")
         if not token:
             raise ValueError(
                 f"{path}: [turso] is configured but TURSO_AUTH_TOKEN is not set "
                 f"(environment or {env_file})."
             )
-        turso = TursoConfig(url=str(url), auth_token=token)
+        turso = TursoConfig(url=url, auth_token=token)
     return Config(
         tv_ip=data.get("tv_ip", defaults.tv_ip),
         host=data.get("host", defaults.host),

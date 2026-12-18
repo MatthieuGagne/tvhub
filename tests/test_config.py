@@ -87,3 +87,24 @@ def test_turso_without_token_refuses_to_start(tmp_path: Path, monkeypatch: pytes
     p.write_text('[turso]\nurl = "libsql://db-org.turso.io"\n', encoding="utf-8")
     with pytest.raises(ValueError, match="TURSO_AUTH_TOKEN"):
         load_config(p, env_file=tmp_path / "none.env")
+
+
+def test_turso_section_without_url_does_not_fall_back(tmp_path: Path) -> None:
+    p = tmp_path / "config.toml"
+    p.write_text("[turso]\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="url"):
+        load_config(p, env_file=tmp_path / "none.env")
+
+
+def test_turso_section_with_empty_url_does_not_fall_back(tmp_path: Path) -> None:
+    p = tmp_path / "config.toml"
+    p.write_text('[turso]\nurl = ""\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="url"):
+        load_config(p, env_file=tmp_path / "none.env")
+
+
+def test_scalar_turso_is_rejected(tmp_path: Path) -> None:
+    p = tmp_path / "config.toml"
+    p.write_text('turso = "libsql://x"\n', encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_config(p, env_file=tmp_path / "none.env")
