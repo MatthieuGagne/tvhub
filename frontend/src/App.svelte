@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, describe, type FilmDetail, type Plan, type SearchHit, type Session, type TvState } from './lib/api';
+  import AddToPlaylist from './lib/AddToPlaylist.svelte';
   import Diary from './lib/Diary.svelte';
   import LogForm from './lib/LogForm.svelte';
   import NowPlaying from './lib/NowPlaying.svelte';
@@ -260,11 +261,18 @@
           </div>
         </div>
       </div>
+      {#if detail.where_to_watch.length}
+        <div>
+          <span class="muted">Where to watch</span>
+          <ul class="where">
+            {#each detail.where_to_watch as option (option.service_name)}
+              <li class:mine={option.subscribed}>{option.service_name}</li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
       {#if detail.plans.length === 0}
         <p class="muted">Not streaming on your services.</p>
-        {#if detail.offers.length}
-          <p class="muted">Available on: {detail.offers.map((o) => o.service_name).join(', ')}</p>
-        {/if}
       {:else}
         {#each detail.plans as plan, i}
           <button type="button" class:primary={i === 0} disabled={busy} onclick={() => play(filmId, plan)}>
@@ -272,6 +280,7 @@
           </button>
         {/each}
       {/if}
+      {#key filmId}<AddToPlaylist {filmId} />{/key}
     </div>
   {/if}
 
