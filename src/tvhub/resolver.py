@@ -4,7 +4,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .models import Link, Plan, PlanKind, ServiceState, StreamOffer
+from .models import Link, Plan, PlanKind, ServiceState, StreamOffer, WatchOption
 
 
 @dataclass(frozen=True)
@@ -184,6 +184,17 @@ def _rule_for_offer(offer: StreamOffer) -> ServiceRule | None:
 
 def offered_services(offers: list[StreamOffer]) -> set[str]:
     return {rule.id for o in offers if (rule := _rule_for_offer(o)) is not None}
+
+
+def where_to_watch(offers: list[StreamOffer], offered: set[str], subscribed: Sequence[str]) -> list[WatchOption]:
+    """Every service offering the film, once: yours in `subscribed` order, then the rest in offer order."""
+    mine = [WatchOption(rule_for(s).name, True) for s in subscribed if s in offered]
+    others: dict[str, None] = {}
+    for offer in offers:
+        rule = _rule_for_offer(offer)
+        if rule is None or rule.id not in subscribed:
+            others.setdefault(rule.name if rule else offer.service_name)
+    return mine + [WatchOption(name, False) for name in others]
 
 
 def links_from_offers(offers: list[StreamOffer]) -> dict[str, tuple[str, str]]:

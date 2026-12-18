@@ -423,6 +423,21 @@ def test_import_network_failure_leaves_status_unimported(tmp_path: Path) -> None
     assert client.get("/api/import/status").json()["imported"] is False
 
 
+def test_add_film_to_playlist(setup) -> None:
+    client, _ = setup
+    client.post("/api/import", files={"file": ("export.zip", export_zip(), "application/zip")})
+    pid = client.get("/api/playlists").json()[0]["id"]
+    fid = film_id(client)
+    assert client.post(f"/api/playlists/{pid}/films", json={"film_id": fid}).json() == {"added": True}
+    assert client.post(f"/api/playlists/{pid}/films", json={"film_id": fid}).json() == {"added": False}
+    entries = client.get(f"/api/playlists/{pid}").json()["entries"]
+    assert [e["letterboxd_slug"] for e in entries] == ["heat", SLUG]
+    for path, body in ((f"/api/playlists/999/films", {"film_id": fid}), (f"/api/playlists/{pid}/films", {"film_id": 999})):
+        r = client.post(path, json=body)
+        assert (r.status_code, r.json()["error"]) == (404, "not_found")
+    assert [e["letterboxd_slug"] for e in client.get(f"/api/playlists/{pid}").json()["entries"]] == ["heat", SLUG]
+
+
 def test_unknown_playlist_is_404(setup) -> None:
     client, _ = setup
     r = client.get("/api/playlists/999")

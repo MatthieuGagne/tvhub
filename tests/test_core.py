@@ -95,7 +95,12 @@ def test_film_detail_returns_tubi_plan(env) -> None:
     assert [(p["service_id"], p["kind"], p["content_id"]) for p in detail["plans"]] == [
         ("tubi", "deep_link", "675222"), ("prime", "deep_link", PRIME_GTI)
     ]
-    assert len(detail["offers"]) == 4
+    assert detail["where_to_watch"] == [
+        {"service_name": "Tubi", "subscribed": True},
+        {"service_name": "Prime Video", "subscribed": True},
+        {"service_name": "Crave", "subscribed": False},
+        {"service_name": "Netflix", "subscribed": False},
+    ]
     assert (detail["film"]["tmdb_id"], detail["film"]["justwatch_id"]) == (10331, "tm1")
 
 
@@ -179,7 +184,7 @@ def test_film_not_on_justwatch_has_no_plans(tmp_path: Path) -> None:
               lambda: Roku("x", transport=fake.transport), ["tubi"], sleep=lambda s: None)
     hub.startup()
     detail = hub.film_detail(SLUG)
-    assert (detail["plans"], detail["offers"], detail["film"]["justwatch_id"]) == ([], [], None)
+    assert (detail["plans"], detail["where_to_watch"], detail["film"]["justwatch_id"]) == ([], [], None)
     assert detail["film"]["poster_url"] is None
     assert hub.justwatch.offer_calls == []
 

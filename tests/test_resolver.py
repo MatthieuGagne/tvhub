@@ -1,5 +1,13 @@
-from tvhub.models import Link, StreamOffer
-from tvhub.resolver import RULES, build_plans, links_from_offers, offered_services, rank_services, rule_for
+from tvhub.models import Link, StreamOffer, WatchOption
+from tvhub.resolver import (
+    RULES,
+    build_plans,
+    links_from_offers,
+    offered_services,
+    rank_services,
+    rule_for,
+    where_to_watch,
+)
 
 TUBI = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/675222")
 TUBI_NO_ID = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/")
@@ -18,6 +26,19 @@ def test_tubi_rule() -> None:
 
 def test_links_from_offers_extracts_tubi_id_and_ignores_unknown_services() -> None:
     assert links_from_offers([NETFLIX, PRIME, TUBI]) == {"tubi": ("675222", "movie"), "prime": (PRIME_GTI, "movie")}
+
+
+def test_where_to_watch_puts_subscribed_first_in_your_order_then_others_once() -> None:
+    prime_ads = StreamOffer("amazonprimevideowithads", "Amazon Prime Video with Ads", PRIME.target_url)
+    netflix_4k = StreamOffer("netflix", "Netflix", "https://www.netflix.com/title/1")
+    offers = [NETFLIX, PRIME, prime_ads, netflix_4k, TUBI]
+    # TOU.TV is not a JustWatch offer; it comes in through `offered` from the catalog match.
+    assert where_to_watch(offers, offered_services(offers) | {"toutv"}, ["toutv", "tubi"]) == [
+        WatchOption("ICI TOU.TV", True),
+        WatchOption("Tubi", True),
+        WatchOption("Netflix", False),
+        WatchOption("Prime Video", False),
+    ]
 
 
 def test_offer_without_id_is_offered_but_has_no_link() -> None:

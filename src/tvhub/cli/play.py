@@ -41,7 +41,7 @@ def _play(config: Config, args: argparse.Namespace) -> None:
     print(f"{film['title']} ({film['year']})")
     plans = [p for p in detail["plans"] if args.service in (None, p["service_id"])]
     if not plans:
-        names = sorted({o["service_name"] for o in detail["offers"]})
+        names = [w["service_name"] for w in detail["where_to_watch"]]
         print("not streaming on your services; streaming on: " + (", ".join(names) or "nothing"))
         return
     plan = plans[0]
