@@ -592,3 +592,17 @@ def test_now_playing(setup) -> None:
     assert body["film"]["title"] == "Night of the Living Dead"
     fake.active = ("13", "Prime Video")  # another app: the session no longer describes the screen
     assert client.get("/api/now-playing").json()["film"] is None
+
+
+def test_db_unreachable_is_503(setup, monkeypatch) -> None:
+    from tvhub.errors import DbUnreachable
+
+    client, _ = setup
+
+    def down() -> list[dict]:
+        raise DbUnreachable("turso down")
+
+    monkeypatch.setattr(Hub, "playlists", lambda self: down())
+    resp = client.get("/api/playlists")
+    assert resp.status_code == 503
+    assert resp.json() == {"error": "db_unreachable", "detail": "turso down"}

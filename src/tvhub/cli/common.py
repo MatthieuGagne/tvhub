@@ -38,4 +38,5 @@ def make_hub(config: Config) -> Hub:
         toutv=make_toutv(),
         deepseek=DeepSeekClient(model=config.recommend.model),
         recommend_config=config.recommend,
+        turso=config.turso,
     )

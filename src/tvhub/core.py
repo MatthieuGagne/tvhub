@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Literal
 
 from . import db, library
-from .config import RecommendConfig
+from .config import RecommendConfig, TursoConfig
 from .deepseek import DeepSeekClient
 from .errors import Conflict, NotFound
 from .importer import parse_export, resolve_slug
@@ -114,8 +114,10 @@ class Hub:
         pluto: Pluto | None = None,
         deepseek: object | None = None,
         recommend_config: RecommendConfig | None = None,
+        turso: TursoConfig | None = None,
     ) -> None:
         self.db_path = db_path
+        self.turso = turso
         self.letterboxd = letterboxd
         self.justwatch = justwatch
         self.roku = roku
@@ -128,12 +130,12 @@ class Hub:
         rec_config = recommend_config or RecommendConfig()
         llm = deepseek if deepseek is not None else DeepSeekClient(model=rec_config.model)
         self.recommender = RecommendationEngine(
-            db_path, letterboxd, justwatch, llm, rec_config, self.subscribed, now=now
+            db_path, letterboxd, justwatch, llm, rec_config, self.subscribed, now=now, turso=turso
         )
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
-        conn = db.connect(self.db_path)
+        conn = db.connect(self.db_path, self.turso)
         try:
             with conn:
                 yield conn
