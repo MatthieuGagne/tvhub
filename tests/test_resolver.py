@@ -41,6 +41,32 @@ def test_where_to_watch_puts_subscribed_first_in_your_order_then_others_once() -
     ]
 
 
+def test_where_to_watch_merges_channel_and_tier_variants_and_hides_justwatch() -> None:
+    def offer(tech: str, name: str) -> StreamOffer:
+        return StreamOffer(tech, name, f"https://example.com/{tech}")
+
+    offers = [
+        offer("amazoncrave", "Crave Amazon Channel"),
+        offer("crave", "Crave"),
+        offer("netflixbasicwithads", "Netflix Standard with Ads"),
+        offer("netflix", "Netflix"),
+        offer("netflixkids", "Netflix Kids"),
+        offer("amazonparamountplus", "Paramount+ Amazon Channel"),
+        offer("paramountpluspremium", "Paramount Plus Premium"),
+        offer("appletvshudder", "Shudder Apple TV channel"),
+        offer("amazonstarz", "Starz Amazon Channel"),
+        offer("justwatchtv", "JustWatch TV Free"),
+        offer("justwatchtvplus", "JustWatch TV Plus"),
+    ]
+    assert where_to_watch(offers, offered_services(offers), ["crave"]) == [
+        WatchOption("Crave", True),
+        WatchOption("Netflix", False),
+        WatchOption("Paramount+", False),
+        WatchOption("Shudder", False),
+        WatchOption("Starz", False),
+    ]
+
+
 def test_offer_without_id_is_offered_but_has_no_link() -> None:
     assert links_from_offers([TUBI_NO_ID]) == {}
     assert offered_services([TUBI_NO_ID, NETFLIX]) == {"tubi"}
