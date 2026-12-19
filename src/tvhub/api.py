@@ -264,9 +264,13 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.now_playing()
 
     @app.middleware("http")
-    async def revalidate_html(request: Request, call_next):
+    async def cache_policy(request: Request, call_next):
         response = await call_next(request)
-        if request.url.path == "/" or request.url.path.endswith(".html"):
+        path = request.url.path
+        if path.startswith("/api/") and "cache-control" not in response.headers:
+            # The Android WebView otherwise serves stale API JSON from its HTTP cache.
+            response.headers["Cache-Control"] = "no-store"
+        elif path == "/" or path.endswith(".html"):
             response.headers["Cache-Control"] = "no-cache"
         return response
 
