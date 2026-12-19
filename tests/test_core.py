@@ -415,6 +415,17 @@ def test_prompt_and_close(env) -> None:
         hub.close(999, "not_watched")
 
 
+def test_current_sessions_open_and_resume(env) -> None:
+    hub, *_ = env
+    assert hub.current_sessions() == {"open": None, "resume": None}
+    session_id, _ = hub.play(film_id(hub), "tubi", "open")
+    current = hub.current_sessions()
+    assert current["resume"] is None
+    assert (current["open"]["id"], current["open"]["year"], current["open"]["channel_id"]) == (session_id, 1968, "41468")
+    hub.close(session_id, "unfinished")
+    assert hub.current_sessions() == {"open": None, "resume": hub.session(session_id)}
+
+
 def test_log_saves_to_diary_and_finishes_session(env) -> None:
     hub, _, runner, _ = env
     session_id, _ = hub.play(film_id(hub), "tubi", "open")

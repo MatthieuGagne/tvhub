@@ -105,6 +105,16 @@ def test_close(setup) -> None:
     assert (r.status_code, r.json()["error"]) == (409, "conflict")
 
 
+def test_current_sessions_endpoint(setup) -> None:
+    client, _ = setup
+    assert client.get("/api/sessions/current").json() == {"open": None, "resume": None}
+    session_id = client.post(
+        f"/api/films/{film_id(client)}/play", json={"service_id": "tubi", "kind": "open"}
+    ).json()["session_id"]
+    body = client.get("/api/sessions/current").json()
+    assert (body["open"]["id"], body["open"]["channel_id"]) == (session_id, "41468")
+
+
 def test_play_returns_before_prime_post_launch_finishes(tmp_path: Path) -> None:
     import socket
     import threading

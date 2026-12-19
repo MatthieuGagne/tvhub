@@ -454,6 +454,15 @@ class Hub:
             row = library.latest_open_session(conn)
         return dict(row) if row else None
 
+
+    def current_sessions(self) -> dict:
+        """The open session to match or close out, and the unfinished one to resume."""
+        with self._db() as conn:
+            open_row = library.latest_open_session(conn)
+            resume = library.resumable_session(conn)
+        return {"open": dict(open_row) if open_row else None, "resume": dict(resume) if resume else None}
+
+
     def _open_session(self, conn: sqlite3.Connection, session_id: int) -> sqlite3.Row:
         row = library.get_session(conn, session_id)
         if row is None:

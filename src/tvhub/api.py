@@ -142,6 +142,10 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         background.add_task(hub.verify_launch, session_id, plan)
         return {"session_id": session_id, "plan": plan}
 
+    @app.get("/api/sessions/current")
+    def current_sessions() -> dict:
+        return hub.current_sessions()
+
     @app.get("/api/sessions/{session_id}")
     def session(session_id: int) -> dict:
         return hub.session(session_id)
