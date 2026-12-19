@@ -114,7 +114,7 @@ class Roku:
 
     def active_app(self) -> App | None:
         app = self._xml("/query/active-app").find("app")
-        if app is None or app.get("id") is None:
+        if app is None or app.get("id") is None or app.get("type") == "home":
             return None
         return App(app.get("id", ""), (app.text or "").strip())
 

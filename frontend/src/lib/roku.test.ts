@@ -29,6 +29,13 @@ describe('RokuClient', () => {
     expect(await roku.activeApp()).toBeNull();
   });
 
+  it('home screen active app with id and type home is null', async () => {
+    const roku = new RokuClient('h', fakeHttp({
+      '/query/active-app': '<active-app>\n\t<app id="562859" type="home" version="26.40.12" ui-location="home">Roku Dynamic Menu</app>\n</active-app>',
+    }));
+    expect(await roku.activeApp()).toBeNull();
+  });
+
   it('active app after launch', async () => {
     const roku = new RokuClient('h', fakeHttp({
       '/query/active-app': '<active-app><app id="13" type="appl">Prime Video</app></active-app>',

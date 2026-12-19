@@ -74,6 +74,18 @@ describe('deriveNow', () => {
     expect(deriveNow(null, null, [], NOW).media).toBe(false);
   });
 
+  it('has no media without an active app even while buffering', () => {
+    const resume = session({ id: 2, status: 'unfinished' });
+    const v = deriveNow(
+      tvNow({ app: null, state: 'buffer', position_s: null, duration_s: 15 }),
+      { open: null, resume },
+      [],
+      NOW,
+    );
+    expect(v.media).toBe(false);
+    expect(v.resume).toBe(resume);
+  });
+
   it('passes the resumable session through', () => {
     const resume = session({ id: 2, status: 'unfinished' });
     expect(deriveNow(null, { open: null, resume }, [], NOW).resume).toBe(resume);

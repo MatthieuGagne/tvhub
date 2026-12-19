@@ -56,7 +56,8 @@ export class RokuClient {
   async activeApp(): Promise<RokuApp | null> {
     const app = (await this.xml('/query/active-app')).getElementsByTagName('app')[0];
     const id = app?.getAttribute('id');
-    return id ? { id, name: (app.textContent ?? '').trim() } : null;
+    if (!id || app?.getAttribute('type') === 'home') return null;
+    return { id, name: (app.textContent ?? '').trim() };
   }
 
   async mediaPlayer(): Promise<MediaState> {

@@ -9,7 +9,7 @@ export type NowView = {
   resume: Session | null;
   /** The open session is what the TV shows. */
   matched: boolean;
-  /** The TV reports media: playing, paused or buffering. */
+  /** The TV reports media from an active app: playing, paused or buffering. */
   media: boolean;
   remaining_s: number | null;
   /** Only while playing: paused or buffering, it keeps moving. */
@@ -38,7 +38,7 @@ export function deriveNow(
     open,
     resume: sessions?.resume ?? null,
     matched,
-    media: tv !== null && Object.hasOwn(STATE_LABEL, tv.state),
+    media: tv !== null && tv.app !== null && Object.hasOwn(STATE_LABEL, tv.state),
     remaining_s,
     ends_at: remaining_s !== null && tv?.state === 'play' ? new Date(nowMs + remaining_s * 1000) : null,
     can_attach: !matched && app !== null && subscribed.includes(app.id),
