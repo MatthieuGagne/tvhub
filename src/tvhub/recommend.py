@@ -27,6 +27,10 @@ from .tmdb import Tmdb, TmdbError
 
 log = logging.getLogger(__name__)
 
+# A refresh makes two LLM calls (120 s timeout each) plus TMDB and JustWatch lookups; one still 'running'
+# after this long was interrupted (server restart, deploy, crash) and is failed so Refresh works again.
+REFRESH_TIMEOUT = timedelta(minutes=15)
+
 Source = Literal["llm", "tmdb", "both"]
 
 
@@ -172,9 +176,14 @@ class RecommendationEngine:
 
     # --- persistence ---------------------------------------------------------
 
+    def _fail_interrupted(self, conn: sqlite3.Connection) -> None:
+        cutoff = datetime.fromisoformat(self.now()) - REFRESH_TIMEOUT
+        library.fail_stale_recommendation_batches(conn, cutoff.isoformat(timespec="seconds"))
+
     def start_refresh(self) -> int:
         self.llm.require_key()
         with self._db() as conn:
+            self._fail_interrupted(conn)
             if library.latest_recommendation_batch(conn, "running") is not None:
                 raise Conflict("a recommendation refresh is already running")
             return library.create_recommendation_batch(conn, self.now(), self.config.model)
@@ -186,6 +195,7 @@ class RecommendationEngine:
 
     def latest(self) -> dict:
         with self._db() as conn:
+            self._fail_interrupted(conn)
             ok = library.latest_recommendation_batch(conn, "ok")
             attempt = library.latest_recommendation_batch(conn)
             running = library.latest_recommendation_batch(conn, "running")
