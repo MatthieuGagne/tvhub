@@ -402,13 +402,13 @@ def test_verify_launch_failure_when_tv_unreachable(env) -> None:
     assert hub.session(session_id)["launch_check"] == "failed"
 
 
-def test_prompt_and_close(env) -> None:
+def test_close_session(env) -> None:
     hub, *_ = env
-    assert hub.prompt() is None
+    assert hub.current_sessions()["open"] is None
     session_id, _ = hub.play(film_id(hub), "tubi", "open")
-    assert hub.prompt()["id"] == session_id
+    assert hub.current_sessions()["open"]["id"] == session_id
     assert hub.close(session_id, "unfinished")["status"] == "unfinished"
-    assert hub.prompt() is None
+    assert hub.current_sessions()["open"] is None
     with pytest.raises(Conflict):
         hub.close(session_id, "not_watched")
     with pytest.raises(NotFound):

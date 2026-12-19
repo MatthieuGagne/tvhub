@@ -164,10 +164,6 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     def launch_check(session_id: int, body: LaunchCheckBody) -> dict:
         return hub.record_launch_check(session_id, body.ok, body.position_s, body.duration_s, body.link_source)
 
-    @app.get("/api/prompt")
-    def prompt() -> dict | None:
-        return hub.prompt()
-
     @app.post("/api/sessions/{session_id}/log")
     def log_session(session_id: int, body: LogBody, background: BackgroundTasks) -> dict:
         result = hub.log(session_id, body.to_request())

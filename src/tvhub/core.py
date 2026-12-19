@@ -449,11 +449,6 @@ class Hub:
             raise NotFound(f"session {session_id}")
         return dict(row)
 
-    def prompt(self) -> dict | None:
-        with self._db() as conn:
-            row = library.latest_open_session(conn)
-        return dict(row) if row else None
-
     def current_sessions(self) -> dict:
         """The open session to match or close out, and the unfinished one to resume."""
         with self._db() as conn:
@@ -663,35 +658,22 @@ class Hub:
         self.roku().launch(app_id)
 
     def remote_context(self) -> dict:
-        """Database facts the remote and Now Playing need: app order and the open session's channel."""
+        """Database facts the remote and Now Playing need: subscribed channels in configured order."""
         with self._db() as conn:
             subscribed = [s.channel_id for s in library.list_services(conn, subscribed_only=True) if s.channel_id]
-            session = library.latest_open_session(conn)
-            service = library.get_service(conn, session["service_id"]) if session else None
-        open_session = None
-        if session and service and service.channel_id:
-            open_session = {
-                "session_id": session["id"], "title": session["title"],
-                "poster_url": session["poster_url"], "channel_id": service.channel_id,
-            }
-        return {"subscribed_channels": subscribed, "open_session": open_session}
+        return {"subscribed_channels": subscribed}
 
     def now_playing(self) -> dict:
+        """TV state only; the client matches it against the open session."""
         self._require_direct()
         roku = self.roku()
         app = roku.active_app()
         media = roku.media_player()
-        film = None
-        if app is not None:
-            session = self.remote_context()["open_session"]
-            if session and session["channel_id"] == app.id:
-                film = {k: session[k] for k in ("session_id", "title", "poster_url")}
         return {
             "app": None if app is None else {"id": app.id, "name": app.name},
             "state": media.state,
             "position_s": media.position_s,
             "duration_s": media.duration_s,
-            "film": film,
         }
 
     # --- status --------------------------------------------------------------

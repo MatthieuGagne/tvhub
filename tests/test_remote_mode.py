@@ -100,11 +100,8 @@ def test_tv_status_is_remote(remote) -> None:
 
 def test_remote_context(remote) -> None:
     hub, _ = remote
-    assert hub.remote_context() == {"subscribed_channels": ["41468"], "open_session": None}
-    session_id, _ = hub.play(film_id(hub), "tubi", "deep_link")
-    ctx = hub.remote_context()
-    assert ctx["open_session"]["session_id"] == session_id
-    assert ctx["open_session"]["channel_id"] == "41468"
+    hub.play(film_id(hub), "tubi", "deep_link")
+    assert hub.remote_context() == {"subscribed_channels": ["41468"]}
 
 
 def test_toutv_launch_returns_action(tmp_path: Path) -> None:
