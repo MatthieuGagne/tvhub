@@ -56,3 +56,9 @@ def test_no_key_is_unavailable() -> None:
 def test_http_errors_become_tmdb_error() -> None:
     with pytest.raises(TmdbError):
         client({}).details(1)
+
+
+def test_non_json_response_becomes_tmdb_error() -> None:
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=b"<html>"))
+    with pytest.raises(TmdbError, match="invalid JSON"):
+        Tmdb("v3key", transport=transport).details(1)

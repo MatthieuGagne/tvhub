@@ -71,7 +71,10 @@ class Tmdb:
             raise TmdbError("TMDB rejected the API key")
         if response.status_code >= 400:
             raise TmdbError(f"GET {path} -> HTTP {response.status_code}")
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as e:
+            raise TmdbError(f"GET {path}: invalid JSON: {e}") from e
 
     def _movies(self, path: str, **params: Any) -> list[TmdbMovie]:
         return [_movie(r) for r in self._get(path, **params).get("results", []) if r.get("id")]

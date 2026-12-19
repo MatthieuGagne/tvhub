@@ -7,12 +7,12 @@ from ..errors import DbUnreachable
 from ..justwatch import JustWatch, JustWatchError
 from ..letterboxd import Letterboxd, LbdError, subprocess_runner
 from ..roku import Roku, RokuError, RokuUnreachable
-from ..tmdb import Tmdb
+from ..tmdb import Tmdb, TmdbError
 from ..toutv import TouTv, TouTvError
 
 # Failures the CLI reports as one line instead of a traceback.
 EXPECTED_ERRORS: tuple[type[Exception], ...] = (
-    RokuError, LbdError, DeepSeekError, JustWatchError, TouTvError, ValueError, NotFound, Conflict,
+    RokuError, LbdError, DeepSeekError, JustWatchError, TouTvError, TmdbError, ValueError, NotFound, Conflict,
     DbUnreachable,
 )
 
