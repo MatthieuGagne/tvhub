@@ -176,6 +176,10 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     def add_to_playlist(playlist_id: int, body: AddFilmBody) -> dict:
         return hub.add_to_playlist(playlist_id, body.film_id)
 
+    @app.delete("/api/playlists/{playlist_id}/films/{film_id}")
+    def remove_from_playlist(playlist_id: int, film_id: int) -> dict:
+        return hub.remove_from_playlist(playlist_id, film_id)
+
     @app.get("/api/diary")
     def diary() -> list[dict]:
         return hub.diary()

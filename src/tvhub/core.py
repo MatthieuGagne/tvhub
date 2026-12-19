@@ -512,6 +512,14 @@ class Hub:
             added = library.add_playlist_entry(conn, playlist_id, film_id, self.now())
         return {"added": added}
 
+    def remove_from_playlist(self, playlist_id: int, film_id: int) -> dict:
+        with self._db() as conn:
+            if library.get_playlist(conn, playlist_id) is None:
+                raise NotFound(f"playlist {playlist_id}")
+            if not library.remove_playlist_entry(conn, playlist_id, film_id):
+                raise NotFound(f"film {film_id} in playlist {playlist_id}")
+        return {"removed": True}
+
     def diary(self) -> list[dict]:
         with self._db() as conn:
             return [dict(r) for r in library.list_diary(conn)]

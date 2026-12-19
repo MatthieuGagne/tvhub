@@ -458,6 +458,39 @@ def test_add_film_to_playlist(setup, tmp_path: Path) -> None:
     assert [e["letterboxd_slug"] for e in client.get(f"/api/playlists/{pid}").json()["entries"]] == ["heat", SLUG]
 
 
+def test_remove_film_from_playlist_renumbers_positions(setup, tmp_path: Path) -> None:
+    client, _ = setup
+    conn = db.connect(tmp_path / "t.db")
+    with conn:
+        ids = [
+            library.find_or_create_film(conn, title=t, year=1995, letterboxd_slug=t.lower())
+            for t in ("Heat", "Ronin", "Thief")
+        ]
+        pid = conn.execute("INSERT INTO playlist (name, source) VALUES ('Watchlist', 'local')").lastrowid
+        for pos, fid in enumerate(ids):
+            conn.execute(
+                "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, ?, ?)",
+                (pid, fid, pos, "2026-01-01T00:00:00+00:00"),
+            )
+    conn.close()
+    r = client.delete(f"/api/playlists/{pid}/films/{ids[1]}")
+    assert (r.status_code, r.json()) == (200, {"removed": True})
+    entries = client.get(f"/api/playlists/{pid}").json()["entries"]
+    assert [(e["letterboxd_slug"], e["position"]) for e in entries] == [("heat", 0), ("thief", 1)]
+
+
+def test_remove_film_from_playlist_errors(setup, tmp_path: Path) -> None:
+    client, _ = setup
+    conn = db.connect(tmp_path / "t.db")
+    with conn:
+        pid = conn.execute("INSERT INTO playlist (name, source) VALUES ('Watchlist', 'local')").lastrowid
+    conn.close()
+    fid = film_id(client)
+    for path in (f"/api/playlists/999/films/{fid}", f"/api/playlists/{pid}/films/{fid}"):
+        r = client.delete(path)
+        assert (r.status_code, r.json()["error"]) == (404, "not_found")
+
+
 def test_unknown_playlist_is_404(setup) -> None:
     client, _ = setup
     r = client.get("/api/playlists/999")
