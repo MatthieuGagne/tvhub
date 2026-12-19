@@ -1,3 +1,5 @@
+import logging
+
 import httpx
 import pytest
 
@@ -62,3 +64,11 @@ def test_non_json_response_becomes_tmdb_error() -> None:
     transport = httpx.MockTransport(lambda request: httpx.Response(200, content=b"<html>"))
     with pytest.raises(TmdbError, match="invalid JSON"):
         Tmdb("v3key", transport=transport).details(1)
+
+
+def test_api_key_is_redacted_from_httpx_logs(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="httpx")
+    tmdb = client({"/3/movie/top_rated": {"results": []}}, key="shortkey")
+    tmdb.top_rated(1)
+    assert "shortkey" not in caplog.text
+    assert "api_key=***" in caplog.text

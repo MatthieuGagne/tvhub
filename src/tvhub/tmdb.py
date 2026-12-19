@@ -1,5 +1,7 @@
 """TMDB (themoviedb.org) client: film details and recommendation candidates."""
 
+import logging
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -8,6 +10,27 @@ import httpx
 BASE_URL = "https://api.themoviedb.org/3"
 TIMEOUT_S = 15.0
 CAST_LIMIT = 5
+
+_API_KEY_RE = re.compile(r"api_key=[^&\s\"']*")
+
+
+class _RedactApiKey(logging.Filter):
+    """Keep the v3 API key out of httpx request logs."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = _API_KEY_RE.sub("api_key=***", record.getMessage())
+        record.msg = message
+        record.args = ()
+        return True
+
+
+def _install_log_redaction() -> None:
+    logger = logging.getLogger("httpx")
+    if not any(isinstance(f, _RedactApiKey) for f in logger.filters):
+        logger.addFilter(_RedactApiKey())
+
+
+_install_log_redaction()
 
 
 class TmdbError(Exception):
