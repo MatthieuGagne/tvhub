@@ -4,7 +4,7 @@
 
   let { onplay }: { onplay: (id: number) => void } = $props();
 
-  let playlists = $state<PlaylistSummary[]>([]);
+  let playlists = $state<PlaylistSummary[] | null>(null);
   let detail = $state<PlaylistDetail | null>(null);
   let error = $state<string | null>(null);
 
@@ -52,10 +52,11 @@
       {/each}
     {/if}
   </div>
+{:else if playlists === null}
+  {#if !error}<p class="muted">Loading…</p>{/if}
+{:else if playlists.length === 0}
+  <div class="card"><p class="muted">No playlists yet.</p></div>
 {:else}
-  {#if playlists.length === 0}
-    <div class="card"><p class="muted">No playlists yet.</p></div>
-  {/if}
   {#each playlists as playlist (playlist.id)}
     <button class="playlist" onclick={() => open(playlist.id)}>
       <span>

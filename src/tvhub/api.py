@@ -233,6 +233,13 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
     def now_playing() -> dict:
         return hub.now_playing()
 
+    @app.middleware("http")
+    async def revalidate_html(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.endswith(".html"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     if static_dir is not None and static_dir.is_dir():
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="ui")
     return app
