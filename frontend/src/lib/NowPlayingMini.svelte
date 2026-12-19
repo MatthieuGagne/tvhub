@@ -30,7 +30,13 @@
     role="button"
     tabindex="0"
     onclick={onopen}
-    onkeydown={(e) => e.key === 'Enter' && onopen()}
+    onkeydown={(e) => {
+      if (e.currentTarget !== e.target) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        onopen();
+      }
+    }}
   >
     <div class="row">
       <div class="grow">
