@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, describe, type DiaryEntry, type LetterboxdStatus } from './api';
+  import FilmCard from './FilmCard.svelte';
+  import FilmPanel from './FilmPanel.svelte';
+  import type { PanelKind } from './filmCard';
 
   let { onopen }: { onopen: (filmId: number) => void } = $props();
 
@@ -8,6 +11,7 @@
   let status = $state<LetterboxdStatus | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
+  let panel = $state<{ entryId: number; kind: PanelKind } | null>(null);
 
   const waiting = $derived((status?.counts.pending ?? 0) + (status?.counts.failed ?? 0));
   const changes = $derived((status?.counts.dirty ?? 0) + (status?.counts.deleted ?? 0));
@@ -24,6 +28,11 @@
   }
 
   onMount(load);
+
+  async function panelDone() {
+    panel = null;
+    await load();
+  }
 
   async function syncNow() {
     busy = true;
@@ -58,21 +67,26 @@
   <div class="card"><p class="muted">No diary entries yet.</p></div>
 {:else}
   {#each entries as entry (entry.id)}
-    <div class="card">
-      <div class="row">
-        <button class="title" onclick={() => onopen(entry.film_id)}>{entry.title}</button>
-        <span class="muted">{entry.year ?? ''}</span>
-        {#if entry.rating !== null}<span>★ {entry.rating}</span>{/if}
-        {#if entry.rewatch}<span class="muted">rewatch</span>{/if}
-      </div>
-      <div class="muted">{entry.watched_date}</div>
+    <FilmCard
+      title={entry.title}
+      year={entry.year}
+      posterUrl={entry.poster_url}
+      meta={[entry.watched_date, entry.rating !== null && `★ ${entry.rating}`, !!entry.rewatch && 'rewatch']}
+      onclick={() => onopen(entry.film_id)}
+      menu={[
+        { label: 'Add to playlist', action: () => (panel = { entryId: entry.id, kind: 'playlist' }) },
+        { label: 'Log / rate', action: () => (panel = { entryId: entry.id, kind: 'log' }) },
+      ]}
+    >
       {#if entry.review_text}<p>{entry.review_text}</p>{/if}
       {#if entry.tags}<div class="muted">{entry.tags}</div>{/if}
-    </div>
+      {#if panel?.entryId === entry.id}
+        <FilmPanel kind={panel.kind} filmId={entry.film_id} title={entry.title} ondone={panelDone} />
+      {/if}
+    </FilmCard>
   {/each}
 {/if}
 
 <style>
   p { margin: 0; white-space: pre-wrap; }
-  .title { border: 0; background: none; padding: 0; min-height: 0; font-weight: 700; text-align: left; }
 </style>
