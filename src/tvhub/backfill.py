@@ -1,4 +1,4 @@
-"""One-off: give every film a TMDB id so TMDB can be the details source."""
+"""One-offs: give every film a TMDB id so TMDB can be the details source, then its TMDB poster."""
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from . import library
 from .recommend import titles_match
-from .tmdb import Tmdb, TmdbMovie
+from .tmdb import Tmdb, TmdbError, TmdbMovie, TmdbUnavailable
 
 SEARCH_DEPTH = 5
 
@@ -26,6 +26,13 @@ class BackfillResult:
     matched: list[Match] = field(default_factory=list)
     unmatched: list[tuple[int, str, int | None]] = field(default_factory=list)
     conflicts: list[tuple[Match, int]] = field(default_factory=list)
+
+
+@dataclass
+class PosterBackfillResult:
+    updated: int = 0
+    skipped: int = 0
+    failed: list[tuple[int, str, str]] = field(default_factory=list)
 
 
 def _accept(hits: list[TmdbMovie], title: str, year: int | None) -> TmdbMovie | None:
@@ -68,4 +75,25 @@ def backfill_tmdb(connect: Callable[[], AbstractContextManager], tmdb: Tmdb, *, 
                 conn.commit()
             claimed[hit.tmdb_id] = film["id"]
             result.matched.append(match)
+    return result
+
+
+def backfill_posters(connect: Callable[[], AbstractContextManager], tmdb: Tmdb) -> PosterBackfillResult:
+    """Set the TMDB poster on every film with a tmdb_id; a film TMDB has no poster for ends up with none."""
+    result = PosterBackfillResult()
+    with connect() as conn:
+        for film in library.films_with_tmdb(conn):
+            try:
+                poster = tmdb.details(film["tmdb_id"]).poster_url
+            except TmdbUnavailable:
+                raise
+            except TmdbError as e:
+                result.failed.append((film["id"], film["title"], str(e)))
+                continue
+            if poster == film["poster_url"]:
+                result.skipped += 1
+                continue
+            library.set_film_poster(conn, film["id"], poster)
+            conn.commit()
+            result.updated += 1
     return result

@@ -9,7 +9,7 @@ import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -23,7 +23,7 @@ from .models import LogRequest, StreamOffer
 from .pools import SEED_LIMIT, PoolCandidate, build_pool
 from .resolver import offered_services, rule_for
 from .text import plain
-from .tmdb import Tmdb
+from .tmdb import Tmdb, TmdbError
 
 log = logging.getLogger(__name__)
 
@@ -62,8 +62,8 @@ class ResolvedFilm:
     title: str
     year: int | None
     justwatch_id: str
-    poster_url: str | None
     available: tuple[str, ...]
+    poster_url: str | None = None  # from TMDB, filled once the pick survives filtering
 
 
 @dataclass(frozen=True)
@@ -123,7 +123,6 @@ def resolve_pick(justwatch: JustWatch, title: str, year: int | None) -> Resolved
         title=hit.title,
         year=hit.year,
         justwatch_id=hit.justwatch_id,
-        poster_url=hit.poster_url,
         available=tuple(sorted(offered_services(list(offers)))),
     )
 
@@ -538,6 +537,10 @@ class RecommendationEngine:
             if not available_ids:
                 log.info("dropping %r: not available on subscribed services", resolved.title)
                 return None
+            try:
+                resolved = replace(resolved, poster_url=self.tmdb.details(resolved.tmdb_id).poster_url)
+            except TmdbError as e:
+                log.warning("no TMDB poster for %r: %s", resolved.title, e)
             if candidate is not None:
                 computed = score_item(
                     llm_confidence=spec["llm_conf"],
@@ -592,7 +595,9 @@ class RecommendationEngine:
                     justwatch_id=resolved.justwatch_id,
                     poster_url=resolved.poster_url,
                 )
-                library.set_justwatch_match(conn, film_id, resolved.justwatch_id, resolved.poster_url)
+                library.set_justwatch_match(conn, film_id, resolved.justwatch_id)
+                if resolved.poster_url is not None:
+                    library.set_film_poster(conn, film_id, resolved.poster_url)
                 available = ", ".join(pick.available) or None
                 library.add_recommendation_item(
                     conn,

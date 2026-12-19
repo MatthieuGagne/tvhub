@@ -3,8 +3,6 @@
 from tvhub.justwatch import JustWatchMatch
 from tvhub.models import SearchHit, StreamOffer
 
-POSTER_URL = "https://images.justwatch.com/poster/123/s332/night-of-the-living-dead.jpg"
-
 OFFERS = [
     StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/675222"),
     StreamOffer(
@@ -21,12 +19,10 @@ class StubJustWatch:
         self,
         offers: list[StreamOffer] = OFFERS,
         jw_id: str | None = "tm1",
-        poster_url: str | None = POSTER_URL,
         search_results: list[SearchHit] | None = None,
     ) -> None:
         self.offer_list = list(offers)
         self.jw_id = jw_id
-        self.poster_url = poster_url
         self.search_results = list(search_results or [])
         self.find_calls: list[tuple[str, int | None, int | None]] = []
         self.offer_calls: list[str] = []
@@ -36,7 +32,7 @@ class StubJustWatch:
         self.find_calls.append((title, year, tmdb_id))
         if self.jw_id is None:
             return None
-        return JustWatchMatch(id=self.jw_id, poster_url=self.poster_url)
+        return JustWatchMatch(id=self.jw_id)
 
     def offers(self, jw_id: str) -> list[StreamOffer]:
         self.offer_calls.append(jw_id)

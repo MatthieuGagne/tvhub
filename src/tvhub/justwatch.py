@@ -18,7 +18,6 @@ PLAYABLE_MONETIZATION = frozenset({"FLATRATE", "FREE", "ADS"})
 @dataclass(frozen=True)
 class JustWatchMatch:
     id: str
-    poster_url: str | None
 
 
 def build_poster_url(path: str | None) -> str | None:
@@ -61,8 +60,7 @@ query($id: ID!, $c: Country!) {
 
 
 def _match(node: dict[str, Any]) -> JustWatchMatch:
-    content = node.get("content") or {}
-    return JustWatchMatch(id=node["id"], poster_url=build_poster_url(content.get("posterUrl")))
+    return JustWatchMatch(id=node["id"])
 
 
 def _playable_offers(raw_offers: list[dict[str, Any]] | None) -> list[StreamOffer]:

@@ -83,9 +83,26 @@ def find_or_create_film(
 
 def update_film_details(conn: sqlite3.Connection, film_id: int, details: "TmdbDetails", now: str) -> None:
     conn.execute(
-        "UPDATE film SET title = ?, year = ?, runtime = ?, director = ?, fetched_at = ? WHERE id = ?",
-        (details.title, details.year, details.runtime, details.director, now, film_id),
+        "UPDATE film SET title = ?, year = ?, runtime = ?, director = ?, poster_url = ?, fetched_at = ? WHERE id = ?",
+        (details.title, details.year, details.runtime, details.director, details.poster_url, now, film_id),
     )
+
+
+def films_with_tmdb(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT id, title, tmdb_id, poster_url FROM film WHERE tmdb_id IS NOT NULL ORDER BY id"
+    ).fetchall()
+
+
+def posters_by_tmdb(conn: sqlite3.Connection, tmdb_ids: Iterable[int]) -> dict[int, str]:
+    ids = list(tmdb_ids)
+    if not ids:
+        return {}
+    rows = conn.execute(
+        f"SELECT tmdb_id, poster_url FROM film WHERE poster_url IS NOT NULL AND tmdb_id IN ({','.join('?' * len(ids))})",
+        ids,
+    ).fetchall()
+    return {r["tmdb_id"]: r["poster_url"] for r in rows}
 
 
 def films_missing_tmdb(conn: sqlite3.Connection) -> list[sqlite3.Row]:
@@ -198,9 +215,7 @@ def excluded_keys(conn: sqlite3.Connection, now: str) -> tuple[set[int], set[str
     return {r["tmdb_id"] for r in rows if r["tmdb_id"] is not None}, {plain(r["title"]) for r in rows}
 
 
-def set_justwatch_match(
-    conn: sqlite3.Connection, film_id: int, justwatch_id: str, poster_url: str | None
-) -> None:
+def set_justwatch_match(conn: sqlite3.Connection, film_id: int, justwatch_id: str) -> None:
     owner = conn.execute(
         "SELECT id FROM film WHERE justwatch_id = ? AND id != ?", (justwatch_id, film_id)
     ).fetchone()
@@ -211,9 +226,9 @@ def set_justwatch_match(
         )
     conn.execute(
         """UPDATE film SET justwatch_id = CASE WHEN EXISTS(
-             SELECT 1 FROM film WHERE justwatch_id = ? AND id != ?) THEN justwatch_id ELSE ? END,
-           poster_url = ? WHERE id = ?""",
-        (justwatch_id, film_id, justwatch_id, poster_url, film_id),
+             SELECT 1 FROM film WHERE justwatch_id = ? AND id != ?) THEN justwatch_id ELSE ? END
+           WHERE id = ?""",
+        (justwatch_id, film_id, justwatch_id, film_id),
     )
 
 

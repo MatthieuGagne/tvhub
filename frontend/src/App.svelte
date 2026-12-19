@@ -372,7 +372,13 @@
   {/if}
 {/if}
 
+<footer class="muted">
+  <img src="/tmdb.svg" alt="TMDB" width="64" />
+  <small>Posters from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</small>
+</footer>
+
 <style>
+  footer { display: flex; align-items: center; gap: 0.6rem; margin-top: 2rem; }
   .gear { border: 0; background: none; padding: 0.4rem 0.6rem; font-size: 1.2rem; flex-shrink: 0; }
 </style>
 </main>

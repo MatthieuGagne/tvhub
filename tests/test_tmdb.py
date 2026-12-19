@@ -46,8 +46,14 @@ def test_details_with_credits() -> None:
     }})
     d = tmdb.details(78)
     assert (d.title, d.year, d.runtime, d.director, d.collection_id) == ("Blade Runner", 1982, 117, "Ridley Scott", 422837)
+    assert d.poster_url is None
     assert d.directors == ((578, "Ridley Scott"),)
     assert d.cast[:1] == ((3, "Harrison Ford"),)
+
+
+def test_details_builds_poster_url_from_poster_path() -> None:
+    tmdb = client({"/3/movie/78": {"id": 78, "title": "Blade Runner", "poster_path": "/63N9uy8nd9j7Eog2axPQ8lbr3Wj.jpg"}})
+    assert tmdb.details(78).poster_url == "https://image.tmdb.org/t/p/w342/63N9uy8nd9j7Eog2axPQ8lbr3Wj.jpg"
 
 
 def test_no_key_is_unavailable() -> None:

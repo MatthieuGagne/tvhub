@@ -4,7 +4,8 @@ from pathlib import Path
 import pytest
 
 from fake_roku import FakeRoku
-from stub_justwatch import POSTER_URL, StubJustWatch
+from stub_justwatch import StubJustWatch
+from stub_tmdb import StubTmdb
 from tvhub import db, library
 from tvhub.core import (
     POST_LAUNCH_CHANNEL_TIMEOUT_S,
@@ -20,6 +21,7 @@ from tvhub.letterboxd import Letterboxd, LbdError
 from tvhub.models import LogRequest, SearchHit, StreamOffer
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
+from tvhub.tmdb import TmdbDetails
 
 PRIME_GTI = "amzn1.dv.gti.20bc4553-b941-cf85-1b93-d39251f0cca2"
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -140,67 +142,44 @@ def test_film_detail_keeps_manual_link_without_offer(env) -> None:
     assert [(p["service_id"], p["link_source"], p["content_id"]) for p in plans] == [("tubi", "manual", "999")]
 
 
-def test_film_detail_stores_justwatch_poster(env) -> None:
-    hub, *_ = env
-    detail = hub.film_detail(TMDB_REF)
-    assert detail["film"]["poster_url"] == POSTER_URL
-    conn = db.connect(hub.db_path)
-    try:
-        row = library.get_film_by_tmdb(conn, SEED_TMDB)
-    finally:
-        conn.close()
-    assert row["poster_url"] == POSTER_URL
-    assert "letterboxd.com" not in row["poster_url"]
+TMDB_POSTER = "https://image.tmdb.org/t/p/w342/notld.jpg"
 
 
-def test_film_detail_clears_poster_when_justwatch_has_none(tmp_path: Path) -> None:
+def tmdb_hub(tmp_path: Path, jw: StubJustWatch | None = None) -> Hub:
+    tmdb = StubTmdb()
+    tmdb.movies[SEED_TMDB] = TmdbDetails(SEED_TMDB, SEED_TITLE, SEED_YEAR, 96, "George A. Romero", None,
+                                         poster_url=TMDB_POSTER)
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), StubJustWatch(poster_url=None),
-              lambda: Roku("x", transport=fake.transport), ["tubi"], sleep=lambda s: None)
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), jw or StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tubi"], tmdb=tmdb, sleep=lambda s: None)
     hub.startup()
-    seed_slug(hub)
-    detail = hub.film_detail(TMDB_REF)
-    assert detail["film"]["poster_url"] is None
-    conn = db.connect(hub.db_path)
-    try:
-        assert library.get_film_by_tmdb(conn, SEED_TMDB)["poster_url"] is None
-    finally:
-        conn.close()
+    return hub
 
 
-def test_film_detail_replaces_legacy_letterboxd_poster_for_cached_match(env) -> None:
-    hub, *_ = env
-    fid = hub.film_detail(TMDB_REF)["film"]["id"]
-    conn = db.connect(hub.db_path)
-    try:
-        with conn:
-            library.set_film_poster(conn, fid, "https://letterboxd.com/film/night-of-the-living-dead/image-230/")
-    finally:
-        conn.close()
-    detail = hub.film_detail(TMDB_REF)
-    assert (detail["film"]["justwatch_id"], detail["film"]["poster_url"]) == ("tm1", POSTER_URL)
-    conn = db.connect(hub.db_path)
-    try:
-        row = library.get_film(conn, fid)
-    finally:
-        conn.close()
-    assert (row["justwatch_id"], row["poster_url"]) == ("tm1", POSTER_URL)
-    assert len(hub.justwatch.find_calls) == 2
+def test_new_film_gets_tmdb_poster_without_opening_detail(tmp_path: Path) -> None:
+    hub = tmdb_hub(tmp_path)
+    fid = hub.resolve_ref(TMDB_REF)
+    with hub._db() as conn:
+        assert library.get_film(conn, fid)["poster_url"] == TMDB_POSTER
 
 
-def test_film_detail_refetches_missing_poster_for_justwatch_match(env) -> None:
-    hub, *_ = env
+def test_film_detail_replaces_justwatch_poster_with_tmdb(tmp_path: Path) -> None:
+    hub = tmdb_hub(tmp_path)
     fid = seed_slug(hub)
     with hub._db() as conn:
-        library.set_justwatch_match(conn, fid, "tm1", None)
-        conn.execute("UPDATE film SET fetched_at = ? WHERE id = ?", (hub.now(), fid))  # fresh row
-    hub.justwatch.jw_id = "tm999"
-    detail = hub.film_detail(TMDB_REF)
-    assert (detail["film"]["justwatch_id"], detail["film"]["poster_url"]) == ("tm1", POSTER_URL)
-    assert hub.justwatch.find_calls == [(SEED_TITLE, SEED_YEAR, SEED_TMDB)]
+        library.set_film_poster(conn, fid, "https://images.justwatch.com/poster/1/s332/notld.jpg")
+    assert hub.film_detail(TMDB_REF)["film"]["poster_url"] == TMDB_POSTER
     with hub._db() as conn:
-        row = library.get_film(conn, fid)
-    assert (row["justwatch_id"], row["poster_url"]) == ("tm1", POSTER_URL)
+        assert library.get_film(conn, fid)["poster_url"] == TMDB_POSTER
+
+
+def test_search_shows_library_tmdb_poster_over_justwatch(tmp_path: Path) -> None:
+    jw_poster = "https://images.justwatch.com/poster/1/s332/x.jpg"
+    other = SearchHit("Other", 2000, jw_poster, 1, "tm2")
+    jw = StubJustWatch(search_results=[SearchHit(SEED_TITLE, SEED_YEAR, jw_poster, SEED_TMDB, "tm1"), other])
+    hub = tmdb_hub(tmp_path, jw)
+    hub.resolve_ref(TMDB_REF)
+    assert [h.poster_url for h in hub.search("night")] == [TMDB_POSTER, jw_poster]
 
 
 def test_film_detail_uses_cache_and_stored_justwatch_id(env) -> None:
