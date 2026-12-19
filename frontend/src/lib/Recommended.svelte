@@ -2,6 +2,9 @@
   import { onMount } from 'svelte';
   import { api, describe, type LogBody, type LogResult, type RecommendationItem, type Recommendations } from './api';
   import LogForm from './LogForm.svelte';
+  import FilmCard from './FilmCard.svelte';
+  import FilmPanel from './FilmPanel.svelte';
+  import type { MenuItem, PanelKind } from './filmCard';
 
   let { onopen }: { onopen: (id: number) => void } = $props();
 
@@ -10,6 +13,14 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
   let logging = $state<RecommendationItem | null>(null);
+  let panel = $state<{ itemId: number; kind: PanelKind } | null>(null);
+
+  function menuFor(item: RecommendationItem, inMaybeLater: boolean): MenuItem[] {
+    const items: MenuItem[] = [{ label: 'Add to playlist', action: () => (panel = { itemId: item.id, kind: 'playlist' }) }];
+    if (!inMaybeLater) items.push({ label: 'Maybe later', action: () => mark(item, 'not_seen') });
+    items.push({ label: 'Not interested', action: () => mark(item, 'dismissed') });
+    return items;
+  }
 
   const today = () => new Date().toLocaleDateString('en-CA');
 
@@ -101,57 +112,54 @@
   </div>
 {:else}
   {#each data.items as item (item.id)}
-    <div class="card">
-      <div class="film">
-        {#if item.poster_url}
-          <img src={item.poster_url} alt="" />
-        {:else}
-          <div class="poster-placeholder" aria-hidden="true"></div>
-        {/if}
-        <div>
-          <div class="row">
-            <strong>{item.title}</strong>
-            {#if item.year}<span class="muted">{item.year}</span>{/if}
-          </div>
-          <div class="muted">Score {item.score} · {SOURCE_LABEL[item.source]}</div>
-          {#if item.available}
-            <div class="muted">{item.available}</div>
-          {:else}
-            <div class="muted">Not on your services</div>
-          {/if}
-        </div>
-      </div>
+    <FilmCard
+      variant="detailed"
+      title={item.title}
+      year={item.year}
+      posterUrl={item.poster_url}
+      meta={[`${item.score}% match`, SOURCE_LABEL[item.source]]}
+      availability={item.available ? [item.available] : []}
+      onclick={() => onopen(item.film_id)}
+      menu={menuFor(item, false)}
+    >
       {#if item.reason}<p>{item.reason}</p>{/if}
       {#if logging?.id === item.id}
         <LogForm title={item.title} defaultDate={today()} submit={submitLog} ondone={logged} />
       {/if}
-      <div class="row">
-        <button class="primary" onclick={() => onopen(item.film_id)}>Open</button>
-        <button onclick={() => (logging = item)}>Seen: rate it</button>
-        <button onclick={() => mark(item, 'not_seen')}>Not seen</button>
-        <button onclick={() => mark(item, 'dismissed')}>Not interested</button>
-      </div>
-    </div>
+      {#if panel?.itemId === item.id}
+        <FilmPanel kind={panel.kind} filmId={item.film_id} title={item.title} ondone={() => (panel = null)} />
+      {/if}
+      {#snippet actions()}
+        <button class="primary" onclick={() => (logging = item)}>Seen: rate it</button>
+      {/snippet}
+    </FilmCard>
   {/each}
 {/if}
 
 {#if data?.maybe_later?.length}
   <h2>Maybe later</h2>
   {#each data.maybe_later as item (item.id)}
-    <div class="card">
-      <div class="row">
-        <strong>{item.title}</strong>
-        {#if item.year}<span class="muted">{item.year}</span>{/if}
-      </div>
+    <FilmCard
+      variant="detailed"
+      title={item.title}
+      year={item.year}
+      posterUrl={item.poster_url}
+      meta={[`${item.score}% match`, SOURCE_LABEL[item.source]]}
+      availability={item.available ? [item.available] : []}
+      onclick={() => onopen(item.film_id)}
+      menu={menuFor(item, true)}
+    >
       {#if item.reason}<p>{item.reason}</p>{/if}
       {#if logging?.id === item.id}
         <LogForm title={item.title} defaultDate={today()} submit={submitLog} ondone={logged} />
       {/if}
-      <div class="row">
-        <button onclick={() => onopen(item.film_id)}>Open</button>
-        <button onclick={() => (logging = item)}>Seen: rate it</button>
-      </div>
-    </div>
+      {#if panel?.itemId === item.id}
+        <FilmPanel kind={panel.kind} filmId={item.film_id} title={item.title} ondone={() => (panel = null)} />
+      {/if}
+      {#snippet actions()}
+        <button class="primary" onclick={() => (logging = item)}>Seen: rate it</button>
+      {/snippet}
+    </FilmCard>
   {/each}
 {/if}
 
