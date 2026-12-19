@@ -247,6 +247,33 @@ def test_search_marks_seen_films_with_rating_and_like(tmp_path: Path) -> None:
         (True, 4.5, True), (True, None, False), (True, None, False), (False, None, False),
     ]
 
+def test_search_ignores_deleted_diary_entries(tmp_path: Path) -> None:
+    hits = [
+        SearchHit("Charade", 1963, None, 4808, "tm28600"),
+        SearchHit("Heat", 1995, None, 949, "tm949"),
+    ]
+    client = make_client(tmp_path, runner, StubJustWatch(search_results=hits))
+    conn = db.connect(tmp_path / "t.db")
+    charade = library.find_or_create_film(conn, title="Charade", year=1963)
+    heat = library.find_or_create_film(conn, title="Heat", year=1995)
+    library.add_diary_entry(
+        conn, charade, LogRequest(date(2020, 1, 1), rating=3.0, liked=True), origin="app"
+    )
+    deleted = library.add_diary_entry(
+        conn, charade, LogRequest(date(2024, 1, 1), rating=5.0, liked=False), origin="app"
+    )
+    library.delete_diary_entry(conn, deleted)
+    gone = library.add_diary_entry(
+        conn, heat, LogRequest(date(2024, 1, 1), rating=4.0, liked=True), origin="app"
+    )
+    library.delete_diary_entry(conn, gone)
+    conn.commit()
+    conn.close()
+    results = client.get("/api/search", params={"q": "x"}).json()["results"]
+    assert [(h["seen"], h["rating"], h["liked"]) for h in results] == [
+        (True, 3.0, True), (False, None, False),
+    ]
+
 
 def test_search_marks_subscribed_services_and_toutv_catalog_matches(tmp_path: Path) -> None:
     class SearchJustWatch(StubJustWatch):
@@ -352,6 +379,39 @@ def test_film_lookup_by_unknown_tmdb_maps_to_404(tmp_path: Path) -> None:
     hub.startup()
     r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:999"})
     assert (r.status_code, r.json()["error"]) == (404, "not_found")
+
+def test_film_lookup_by_unknown_tmdb_with_hint_is_404_and_creates_no_row(tmp_path: Path) -> None:
+    tmdb = StubTmdb()
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tubi"], tmdb=tmdb)
+    hub.startup()
+    r = TestClient(create_app(hub)).get(
+        "/api/films", params={"ref": "tmdb:999", "title": "Hinted", "year": 2001}
+    )
+    assert (r.status_code, r.json()["error"]) == (404, "not_found")
+    with hub._db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM film").fetchone()[0] == 0
+
+
+def test_film_lookup_justwatch_hint_reuses_existing_film(tmp_path: Path) -> None:
+    tmdb = StubTmdb()
+    tmdb.movies[348] = TmdbDetails(348, "Alien", 1979, 117, "Ridley Scott", None)
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tubi"], tmdb=tmdb)
+    hub.startup()
+    with hub._db() as conn:
+        existing = library.find_or_create_film(conn, title="Alien", year=1979, justwatch_id="tm99")
+    r = TestClient(create_app(hub)).get(
+        "/api/films",
+        params={"ref": "tmdb:348", "title": "Alien", "year": 1979, "justwatch_id": "tm99"},
+    )
+    assert r.status_code == 200
+    assert r.json()["film"]["id"] == existing
+    with hub._db() as conn:
+        rows = conn.execute("SELECT id, tmdb_id FROM film").fetchall()
+    assert [(row["id"], row["tmdb_id"]) for row in rows] == [(existing, 348)]
 
 
 def test_film_lookup_without_tmdb_key_maps_to_503(tmp_path: Path) -> None:

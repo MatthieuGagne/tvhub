@@ -34,7 +34,7 @@ from .resolver import (
 )
 from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError, is_remote_key
-from .tmdb import Tmdb, TmdbError
+from .tmdb import Tmdb, TmdbError, TmdbNotFound
 from .toutv import TouTv, TouTvError
 
 log = logging.getLogger(__name__)
@@ -233,7 +233,9 @@ class Hub:
                 rows = library.list_toutv_titles(conn, "film")
         return {_normalize_title(row["title"]) for row in rows}
 
-    def resolve_ref(self, ref: str, title: str | None = None, year: int | None = None) -> int:
+    def resolve_ref(
+        self, ref: str, title: str | None = None, year: int | None = None, justwatch_id: str | None = None
+    ) -> int:
         cleaned = ref.strip()
         if cleaned.isdigit():
             return int(cleaned)
@@ -249,6 +251,8 @@ class Hub:
             details = None
             try:
                 details = self.tmdb.details(tmdb_id)
+            except TmdbNotFound:
+                raise
             except TmdbError:
                 if title is None:
                     raise
@@ -256,15 +260,17 @@ class Hub:
             with self._db() as conn:
                 film_id = library.find_or_create_film(
                     conn, title=details.title if details else title, year=details.year if details else year,
-                    tmdb_id=tmdb_id,
+                    tmdb_id=tmdb_id, justwatch_id=justwatch_id,
                 )
                 if details is not None:
                     library.update_film_details(conn, film_id, details, self.now())
             return film_id
         raise ValueError("Search by title instead.")
 
-    def film_detail(self, ref: str, title: str | None = None, year: int | None = None) -> dict:
-        return self.film(self.resolve_ref(ref, title, year))
+    def film_detail(
+        self, ref: str, title: str | None = None, year: int | None = None, justwatch_id: str | None = None
+    ) -> dict:
+        return self.film(self.resolve_ref(ref, title, year, justwatch_id))
 
     def film(self, film_id: int) -> dict:
         with self._db() as conn:

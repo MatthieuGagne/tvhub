@@ -45,12 +45,13 @@ def _normalize(scores: dict[int, float]) -> dict[int, float]:
 
 def build_pool(
     tmdb: Tmdb, seeds: Sequence[Any], excluded_tmdb: set[int], excluded_titles: set[str]
-) -> list[PoolCandidate]:
+) -> list[PoolCandidate] | None:
+    """None when TMDB failed; an empty list means a healthy TMDB returned no candidates."""
     try:
         return _build(tmdb, seeds, excluded_tmdb, excluded_titles)
     except TmdbError as e:
         log.warning("TMDB pools unavailable: %s", e)
-        return []
+        return None
 
 
 def _build(tmdb: Tmdb, seeds: Sequence[Any], excluded_tmdb: set[int], excluded_titles: set[str]) -> list[PoolCandidate]:
@@ -61,16 +62,25 @@ def _build(tmdb: Tmdb, seeds: Sequence[Any], excluded_tmdb: set[int], excluded_t
 
     hits: Counter[int] = Counter()
     people: Counter[int] = Counter()
+    ok_seeds = 0
     for s in seeds:
-        details = tmdb.details(s["tmdb_id"])
+        try:
+            details = tmdb.details(s["tmdb_id"])
+            recommendations = tmdb.recommendations(s["tmdb_id"])
+        except TmdbError as e:
+            log.warning("TMDB seed %s skipped: %s", s["tmdb_id"], e)
+            continue
+        ok_seeds += 1
         for pid, _ in details.directors:
             people[pid] += 2
         for pid, _ in details.cast:
             people[pid] += 1
-        for m in tmdb.recommendations(s["tmdb_id"]):
+        for m in recommendations:
             if keep(m) and m.vote_count >= FOR_YOU_MIN_VOTES:
                 meta[m.tmdb_id] = m
                 hits[m.tmdb_id] += 1
+    if seeds and not ok_seeds:
+        raise TmdbError("all seed lookups failed")
     for_you = {i: n + (meta[i].vote_average - 6.5) for i, n in hits.items()}
 
     acclaimed_people: defaultdict[int, int] = defaultdict(int)

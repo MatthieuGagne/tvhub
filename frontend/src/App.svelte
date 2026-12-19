@@ -113,7 +113,11 @@
     busy = true;
     results = null;
     try {
-      detail = await api.film(`tmdb:${hit.tmdb_id}`, { title: hit.title, year: hit.year });
+      detail = await api.film(`tmdb:${hit.tmdb_id}`, {
+        title: hit.title,
+        year: hit.year,
+        justwatch_id: hit.justwatch_id,
+      });
       push();
     } catch (e) {
       error = describe(e);

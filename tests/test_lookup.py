@@ -90,3 +90,13 @@ def test_find_or_create_never_duplicates(hub) -> None:
         c = library.find_or_create_film(conn, title="X", year=2000, tmdb_id=5)
         assert a == b == c
         assert library.get_film(conn, a)["tmdb_id"] == 5  # missing reference filled in
+
+def test_justwatch_hint_reuses_film_without_tmdb_id(hub) -> None:
+    h, _ = hub
+    with h._db() as conn:
+        existing = library.find_or_create_film(conn, title="Alien", year=1979, justwatch_id="tm99")
+    resolved = h.resolve_ref("tmdb:348", title="Alien", year=1979, justwatch_id="tm99")
+    assert resolved == existing
+    with h._db() as conn:
+        rows = conn.execute("SELECT id, tmdb_id FROM film").fetchall()
+    assert [(r["id"], r["tmdb_id"]) for r in rows] == [(existing, 348)]

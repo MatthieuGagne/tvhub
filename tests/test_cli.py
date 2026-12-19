@@ -69,6 +69,7 @@ def test_resolve_cli_ref_skips_search_hits_without_tmdb_id(env) -> None:
 
 def test_resolve_cli_ref_falls_back_from_missing_film_id_to_title(env) -> None:
     hub, jw = env
+    hub.tmdb.movies[530915] = TmdbDetails(530915, "1917", 2019, 119, "Sam Mendes", None)
     jw.search_results = [SearchHit("1917", 2019, None, 530915, "tm-2")]
     film_id = resolve_cli_ref(hub, "1917")
     assert hub.film(film_id)["film"]["title"] == "1917"
@@ -79,3 +80,13 @@ def test_resolve_cli_ref_exits_when_no_search_hits(env) -> None:
     hub, _ = env
     with pytest.raises(SystemExit, match="no film found"):
         resolve_cli_ref(hub, "nothing")
+
+def test_resolve_cli_ref_passes_justwatch_hint(env) -> None:
+    hub, jw = env
+    with hub._db() as conn:
+        existing = library.find_or_create_film(conn, title="Alien", year=1979, justwatch_id="tm-1")
+    jw.search_results = [SearchHit("Alien", 1979, None, 348, "tm-1")]
+    assert resolve_cli_ref(hub, "alien") == existing
+    with hub._db() as conn:
+        rows = conn.execute("SELECT id, tmdb_id FROM film").fetchall()
+    assert [(r["id"], r["tmdb_id"]) for r in rows] == [(existing, 348)]

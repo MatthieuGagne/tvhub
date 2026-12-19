@@ -182,11 +182,12 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
 
 export const api = {
   health: () => call<{ tv: TvState }>('GET', '/api/health'),
-  film: (ref: string, hint?: { title: string; year: number | null }) => {
+  film: (ref: string, hint?: { title: string; year: number | null; justwatch_id?: string }) => {
     const q = new URLSearchParams({ ref });
     if (hint) {
       q.set('title', hint.title);
       if (hint.year != null) q.set('year', String(hint.year));
+      if (hint.justwatch_id) q.set('justwatch_id', hint.justwatch_id);
     }
     return call<FilmDetail>('GET', `/api/films?${q}`);
   },

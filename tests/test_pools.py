@@ -37,7 +37,27 @@ def test_excluded_titles_drop_candidates() -> None:
     assert 200 not in [c.tmdb_id for c in pool]
 
 
-def test_tmdb_failure_gives_empty_pool() -> None:
+def test_tmdb_failure_gives_none_pool() -> None:
     t = setup()
     t.fail = True
-    assert build_pool(t, [seed(1, "Taxi Driver")], set(), set()) == []
+    assert build_pool(t, [seed(1, "Taxi Driver")], set(), set()) is None
+
+
+def test_healthy_tmdb_with_no_candidates_gives_empty_pool() -> None:
+    t = StubTmdb()
+    t.movies[1] = TmdbDetails(1, "Seed", 1990, 100, "Dir", None, ((10, "Dir"),), ((20, "Actor"),))
+    assert build_pool(t, [seed(1, "Seed")], set(), set()) == []
+
+
+def test_failing_seed_is_skipped(caplog) -> None:
+    t = setup()
+    with caplog.at_level("WARNING", logger="tvhub.pools"):
+        pool = build_pool(t, [seed(999, "Stale"), seed(1, "Taxi Driver")], {1}, set())
+    assert pool is not None
+    assert 100 in [c.tmdb_id for c in pool]
+    assert "999" in caplog.text
+
+
+def test_all_seeds_failing_gives_none_pool() -> None:
+    t = setup()
+    assert build_pool(t, [seed(999, "Stale")], set(), set()) is None

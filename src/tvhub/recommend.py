@@ -258,8 +258,9 @@ class RecommendationEngine:
         with self._db() as conn:
             seeds = library.seed_films(conn, SEED_LIMIT)
         pool = build_pool(self.tmdb, seeds, excluded_tmdb, excluded_titles)
-        if not pool and seeds:
+        if pool is None:
             self._note = "TMDB unavailable: built from AI proposals and streaming titles only."
+            pool = []
         streaming = self._streaming_candidates(excluded_titles)
         proposals = self._propose(profile, excluded_titles)
         picks = self._blend(profile, proposals, pool, streaming, excluded_tmdb, excluded_titles)

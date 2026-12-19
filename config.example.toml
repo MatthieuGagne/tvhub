@@ -24,3 +24,7 @@ country = "CA"
 # token comes from TURSO_AUTH_TOKEN (environment variable or .env file).
 # [turso]
 # url = "libsql://tvhub-<org>.turso.io"
+# Letterboxd sync from this device (startup and when you log a film). Off by
+# default: sync only via the weekly GitHub Action or `tvhub letterboxd sync`.
+# [letterboxd]
+# sync = true

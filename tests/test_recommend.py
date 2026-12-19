@@ -233,8 +233,36 @@ def test_tmdb_down_completes_from_llm_and_justwatch_with_note(tmp_path: Path):
     assert result["batch"]["status"] == "ok"
     assert [i["title"] for i in result["items"]] == ["Alpha"]
     assert result["items"][0]["source"] == "llm"
-    assert "TMDB" in result["batch"]["note"]
+    assert result["batch"]["note"] == "TMDB unavailable: built from AI proposals and streaming titles only."
     assert jw.search_calls
+
+
+def test_tmdb_down_without_seeds_sets_note(tmp_path: Path):
+    tmdb = setup_tmdb()
+    tmdb.fail = True
+    llm = FakeLLM([
+        {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
+        {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "llm", "reason": "fits"}]},
+    ])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    assert result["batch"]["note"] == "TMDB unavailable: built from AI proposals and streaming titles only."
+
+
+def test_healthy_tmdb_empty_pool_has_no_note(tmp_path: Path):
+    tmdb = setup_tmdb()
+    tmdb.recs[1] = []
+    tmdb.top = []
+    llm = FakeLLM([
+        {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
+        {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "llm", "reason": "fits"}]},
+    ])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb)
+    seed_film(tmp_path)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    assert result["batch"]["note"] is None
 
 
 def test_seen_candidate_tmdb_id_in_diary_is_never_persisted(tmp_path: Path):

@@ -146,7 +146,7 @@ def test_film_detail_stores_justwatch_poster(env) -> None:
     assert detail["film"]["poster_url"] == POSTER_URL
     conn = db.connect(hub.db_path)
     try:
-        row = library.get_film_by_slug(conn, SLUG)
+        row = library.get_film_by_tmdb(conn, SEED_TMDB)
     finally:
         conn.close()
     assert row["poster_url"] == POSTER_URL
@@ -163,7 +163,7 @@ def test_film_detail_clears_poster_when_justwatch_has_none(tmp_path: Path) -> No
     assert detail["film"]["poster_url"] is None
     conn = db.connect(hub.db_path)
     try:
-        assert library.get_film_by_slug(conn, SLUG)["poster_url"] is None
+        assert library.get_film_by_tmdb(conn, SEED_TMDB)["poster_url"] is None
     finally:
         conn.close()
 

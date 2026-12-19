@@ -100,8 +100,10 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
         return {"tv": hub.tv_status()}
 
     @app.get("/api/films")
-    def film(ref: str, title: str | None = None, year: int | None = None) -> dict:
-        return hub.film_detail(ref, title, year)
+    def film(
+        ref: str, title: str | None = None, year: int | None = None, justwatch_id: str | None = None
+    ) -> dict:
+        return hub.film_detail(ref, title, year, justwatch_id)
 
     @app.get("/api/films/{film_id}")
     def film_by_id(film_id: int) -> dict:

@@ -71,4 +71,4 @@ def _resolve_by_title(hub: Hub, ref: str) -> int:
     if not hits:
         raise SystemExit(f"no film found for {ref!r}")
     hit = hits[0]
-    return hub.resolve_ref(f"tmdb:{hit.tmdb_id}", hit.title, hit.year)
+    return hub.resolve_ref(f"tmdb:{hit.tmdb_id}", hit.title, hit.year, justwatch_id=hit.justwatch_id)

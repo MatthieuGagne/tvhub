@@ -23,10 +23,6 @@ def get_film(conn: sqlite3.Connection, film_id: int) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM film WHERE id = ?", (film_id,)).fetchone()
 
 
-def get_film_by_slug(conn: sqlite3.Connection, slug: str) -> sqlite3.Row | None:
-    return conn.execute("SELECT * FROM film WHERE letterboxd_slug = ?", (slug,)).fetchone()
-
-
 def get_film_by_tmdb(conn: sqlite3.Connection, tmdb_id: int) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM film WHERE tmdb_id = ?", (tmdb_id,)).fetchone()
 
@@ -153,9 +149,11 @@ def watched_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
         """SELECT f.tmdb_id, f.title, f.year,
                   (SELECT d2.rating FROM diary_entry d2
                     WHERE d2.film_id = f.id AND d2.rating IS NOT NULL
+                      AND d2.lb_sync_state != 'deleted'
                     ORDER BY d2.watched_date DESC, d2.id DESC LIMIT 1) AS rating,
                   MAX(d.liked) AS liked
            FROM diary_entry d JOIN film f ON f.id = d.film_id
+           WHERE d.lb_sync_state != 'deleted'
            GROUP BY f.id"""
     ).fetchall()
 
@@ -560,13 +558,6 @@ def upsert_recommendation_exclusion(
     )
 
 
-def list_recommendation_exclusions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute(
-        """SELECT e.*, f.title, f.year, f.tmdb_id, f.letterboxd_slug AS slug
-           FROM recommendation_exclusion e JOIN film f ON f.id = e.film_id"""
-    ).fetchall()
-
-
 _UPSERT_SEEN_FILM = """INSERT INTO seen_film (film_id, source, added_at) VALUES (?, ?, ?)
            ON CONFLICT(film_id) DO UPDATE SET
              source = excluded.source, added_at = excluded.added_at"""
@@ -576,23 +567,11 @@ def add_seen_film(conn: sqlite3.Connection, film_id: int, source: str, now: str)
     conn.execute(_UPSERT_SEEN_FILM, (film_id, source, now))
 
 
-def add_seen_films(conn: sqlite3.Connection, film_ids: Sequence[int], source: str, now: str) -> None:
-    conn.executemany(_UPSERT_SEEN_FILM, [(film_id, source, now) for film_id in film_ids])
-
-
 def list_seen_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(
         """SELECT s.*, f.title, f.year, f.tmdb_id, f.letterboxd_slug AS slug
            FROM seen_film s JOIN film f ON f.id = s.film_id"""
     ).fetchall()
-
-
-def diary_slugs(conn: sqlite3.Connection) -> list[str]:
-    rows = conn.execute(
-        "SELECT DISTINCT f.letterboxd_slug FROM diary_entry d JOIN film f ON f.id = d.film_id"
-        " WHERE f.letterboxd_slug IS NOT NULL"
-    ).fetchall()
-    return [r["letterboxd_slug"] for r in rows]
 
 
 def maybe_later_items(conn: sqlite3.Connection, now: str) -> list[sqlite3.Row]:
