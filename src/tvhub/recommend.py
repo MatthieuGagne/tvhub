@@ -6,7 +6,6 @@ import logging
 import math
 import re
 import sqlite3
-import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -23,6 +22,7 @@ from .justwatch import JustWatch, JustWatchError
 from .letterboxd import Letterboxd, LbdError, slug_from_ref
 from .models import FilmInfo, LogRequest, StreamOffer
 from .resolver import offered_services, rule_for
+from .text import plain
 
 log = logging.getLogger(__name__)
 
@@ -30,15 +30,9 @@ Source = Literal["llm", "letterboxd", "both"]
 _SLUG_IN_URL = re.compile(r"/film/([^/]+)/")
 
 
-def _plain(text: str) -> str:
-    decomposed = unicodedata.normalize("NFD", text)
-    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    return " ".join(stripped.casefold().replace("&", " and ").split())
-
-
 def titles_match(a: str, b: str) -> bool:
     def key(text: str) -> str:
-        return " ".join(re.sub(r"[^a-z0-9]+", " ", _plain(text)).split())
+        return " ".join(re.sub(r"[^a-z0-9]+", " ", plain(text)).split())
     return bool(a and b) and key(a) == key(b)
 
 
@@ -304,14 +298,14 @@ class RecommendationEngine:
             slugs.update(library.diary_slugs(conn))
             seen_rows = library.list_seen_films(conn)
             slugs.update(r["slug"] for r in seen_rows)
-            titles.update(_plain(r["title"]) for r in seen_rows)
+            titles.update(plain(r["title"]) for r in seen_rows)
             for row in library.list_recommendation_exclusions(conn):
                 active = row["kind"] in ("seen", "dismissed") or (
                     row["expires_at"] is None or row["expires_at"] > now
                 )
                 if active:
                     slugs.add(row["slug"])
-                    titles.add(_plain(row["title"]))
+                    titles.add(plain(row["title"]))
         watched: dict[str, tuple[str, str, int | None]] = {}
         for kind in ("watched", "rating"):
             try:
@@ -327,7 +321,7 @@ class RecommendationEngine:
                     if kind == "watched" and isinstance(name, str):
                         watched[slug] = (slug, name, row.get("year"))
                 if isinstance(name, str):
-                    titles.add(_plain(name))
+                    titles.add(plain(name))
         if watched:
             with self._db() as conn:
                 film_ids = [
@@ -396,7 +390,7 @@ class RecommendationEngine:
                 slug = slug_from_ref(url)
             except ValueError:
                 continue
-            if slug in excluded_slugs or _plain(title) in excluded_titles or slug in seen:
+            if slug in excluded_slugs or plain(title) in excluded_titles or slug in seen:
                 continue
             rank = row.get("rank")
             score = row.get("score")
@@ -415,7 +409,7 @@ class RecommendationEngine:
         found: dict[str, tuple[str, int | None, tuple[str, ...]]] = {}
         for offset in range(0, 1000, 100):
             for hit, offers in self.justwatch.popular(first=100, offset=offset):
-                key = _plain(hit.title)
+                key = plain(hit.title)
                 if not key or key in excluded_titles or key in found:
                     continue
                 available_ids = [sid for sid in offered_services(list(offers)) if sid in self.subscribed]
@@ -474,7 +468,7 @@ class RecommendationEngine:
                     year = int(year)
                 else:
                     year = None
-            key = _plain(title)
+            key = plain(title)
             if key in excluded_titles or key in seen:
                 continue
             seen.add(key)
@@ -495,9 +489,9 @@ class RecommendationEngine:
         excluded_slugs: set[str],
         excluded_titles: set[str],
     ) -> list[ScoredPick]:
-        proposal_map = {_plain(p.title): p for p in proposals}
-        lbd_map = {_plain(c.title): c for c in lbd_pool}
-        stream_map = {_plain(t): (t, y, avail) for t, y, avail in streaming}
+        proposal_map = {plain(p.title): p for p in proposals}
+        lbd_map = {plain(c.title): c for c in lbd_pool}
+        stream_map = {plain(t): (t, y, avail) for t, y, avail in streaming}
         request_count = max(self.config.batch_size * 2, 30)
         service_names = ", ".join(rule_for(s).name for s in self.subscribed) or "(none)"
         if streaming:
@@ -569,7 +563,7 @@ class RecommendationEngine:
                     year = int(year)
                 else:
                     year = None
-            key = _plain(title)
+            key = plain(title)
             if key in excluded_titles or key in seen_keys:
                 continue
             seen_keys.add(key)
@@ -611,7 +605,7 @@ class RecommendationEngine:
             if resolved is None:
                 log.info("dropping unresolved recommendation %r (%s)", spec["title"], spec["year"])
                 return None
-            if resolved.film.slug in excluded_slugs or _plain(resolved.film.title) in excluded_titles:
+            if resolved.film.slug in excluded_slugs or plain(resolved.film.title) in excluded_titles:
                 return None
             available_ids = tuple(sid for sid in resolved.available if sid in self.subscribed)
             if not available_ids:
@@ -652,9 +646,9 @@ class RecommendationEngine:
                 for pick in executor.map(resolve_spec, specs):
                     if pick is None:
                         continue
-                    existing = merged.get(_plain(pick.title))
+                    existing = merged.get(plain(pick.title))
                     if existing is None or pick.score > existing.score:
-                        merged[_plain(pick.title)] = pick
+                        merged[plain(pick.title)] = pick
         return list(merged.values())
 
     def _persist(self, batch_id: int, picks: Sequence[Any]) -> None:

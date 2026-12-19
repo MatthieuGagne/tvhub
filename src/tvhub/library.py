@@ -7,6 +7,7 @@ from datetime import date
 
 from .models import FilmInfo, Link, LogRequest, ServiceState, TouTvKind, TouTvTitle
 from .resolver import ServiceRule
+from .text import plain
 
 log = logging.getLogger(__name__)
 
@@ -196,6 +197,30 @@ def watched_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
            FROM diary_entry d JOIN film f ON f.id = d.film_id
            GROUP BY f.id"""
     ).fetchall()
+
+
+def seed_films(conn: sqlite3.Connection, limit: int) -> list[sqlite3.Row]:
+    return conn.execute(
+        """SELECT f.id AS film_id, f.tmdb_id, f.title, f.year, MAX(d.rating) AS rating, MAX(d.liked) AS liked,
+                  MAX(d.watched_date) AS last_watched
+           FROM diary_entry d JOIN film f ON f.id = d.film_id
+           WHERE d.lb_sync_state != 'deleted' AND f.tmdb_id IS NOT NULL
+           GROUP BY f.id HAVING MAX(d.rating) >= 5
+           ORDER BY MAX(d.liked) DESC, last_watched DESC LIMIT ?""",
+        (limit,),
+    ).fetchall()
+
+
+def excluded_keys(conn: sqlite3.Connection, now: str) -> tuple[set[int], set[str]]:
+    rows = conn.execute(
+        """SELECT f.tmdb_id, f.title FROM film f WHERE f.id IN (
+             SELECT film_id FROM diary_entry WHERE lb_sync_state != 'deleted'
+             UNION SELECT film_id FROM seen_film
+             UNION SELECT film_id FROM recommendation_exclusion
+               WHERE kind IN ('seen', 'dismissed') OR expires_at IS NULL OR expires_at > ?)""",
+        (now,),
+    ).fetchall()
+    return {r["tmdb_id"] for r in rows if r["tmdb_id"] is not None}, {plain(r["title"]) for r in rows}
 
 
 def set_justwatch_match(
