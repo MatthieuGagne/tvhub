@@ -47,6 +47,19 @@ def ensure_film(conn: sqlite3.Connection, slug: str, title: str, year: int | Non
     return conn.execute("SELECT id FROM film WHERE letterboxd_slug = ?", (slug,)).fetchone()["id"]
 
 
+def films_missing_tmdb(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT id, title, year FROM film WHERE tmdb_id IS NULL ORDER BY id").fetchall()
+
+
+def film_id_for_tmdb(conn: sqlite3.Connection, tmdb_id: int) -> int | None:
+    row = conn.execute("SELECT id FROM film WHERE tmdb_id = ?", (tmdb_id,)).fetchone()
+    return row["id"] if row else None
+
+
+def set_film_tmdb_id(conn: sqlite3.Connection, film_id: int, tmdb_id: int) -> None:
+    conn.execute("UPDATE film SET tmdb_id = ? WHERE id = ?", (tmdb_id, film_id))
+
+
 def import_status(conn: sqlite3.Connection) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM import_run WHERE id = 1").fetchone()
 
