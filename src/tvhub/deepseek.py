@@ -95,29 +95,45 @@ class DeepSeekClient:
 
     def complete_json(self, system: str, user: str, *, max_tokens: int = 2400) -> dict[str, Any]:
         self.require_key()
-        payload = {
-            "model": self.model,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-            "response_format": {"type": "json_object"},
-            "temperature": 0.7,
-            "max_tokens": max_tokens,
-        }
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
-        body = self._post(DEEPSEEK_URL, headers, payload)
-        try:
-            data = json.loads(body)
-            content = data["choices"][0]["message"]["content"]
-        except (json.JSONDecodeError, KeyError, TypeError, IndexError) as e:
-            raise DeepSeekError(f"invalid response: {e}") from e
-        if not isinstance(content, str):
-            raise DeepSeekError("response content is not text")
-        try:
-            result = _parse_content(content)
-        except (json.JSONDecodeError, ValueError) as e:
-            raise DeepSeekError(f"invalid response: {e}; content: {content[:200]!r}") from e
-        if not isinstance(result, dict):
-            raise DeepSeekError("response is not a JSON object")
-        return result
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
+        error: DeepSeekError | None = None
+        for attempt in range(2):
+            payload = {
+                "model": self.model,
+                "messages": messages,
+                "response_format": {"type": "json_object"},
+                "temperature": 0.7 if attempt == 0 else 0.2,
+                "max_tokens": max_tokens,
+            }
+            body = self._post(DEEPSEEK_URL, headers, payload)
+            try:
+                data = json.loads(body)
+                content = data["choices"][0]["message"]["content"]
+            except (json.JSONDecodeError, KeyError, TypeError, IndexError) as e:
+                error = DeepSeekError(f"invalid response: {e}")
+                content = ""
+            else:
+                if not isinstance(content, str):
+                    raise DeepSeekError("response content is not text")
+                try:
+                    result = _parse_content(content)
+                except (json.JSONDecodeError, ValueError) as e:
+                    error = DeepSeekError(f"invalid response: {e}; content: {content[:200]!r}")
+                else:
+                    if not isinstance(result, dict):
+                        raise DeepSeekError("response is not a JSON object")
+                    return result
+            messages = messages + [
+                {"role": "assistant", "content": content},
+                {
+                    "role": "user",
+                    "content": f"Your previous reply was not valid JSON ({error}). "
+                    "Reply again with only the corrected JSON object.",
+                },
+            ]
+        assert error is not None
+        raise error

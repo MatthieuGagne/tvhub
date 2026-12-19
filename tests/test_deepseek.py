@@ -39,6 +39,34 @@ def test_invalid_response_content_raises_typed_error():
         client.complete_json("s", "u")
 
 
+def test_complete_json_retries_once_on_invalid_json():
+    calls = []
+
+    def post(url, headers, payload):
+        calls.append(payload)
+        return chat_body("not json" if len(calls) == 1 else '{"picks": []}')
+
+    client = DeepSeekClient(api_key="k", post=post)
+    assert client.complete_json("s", "u") == {"picks": []}
+    assert len(calls) == 2
+    assert calls[1]["temperature"] < calls[0]["temperature"]
+    assert "not valid JSON" in calls[1]["messages"][-1]["content"]
+    assert calls[1]["messages"][-2] == {"role": "assistant", "content": "not json"}
+
+
+def test_complete_json_gives_up_after_two_invalid_replies():
+    calls = []
+
+    def post(url, headers, payload):
+        calls.append(payload)
+        return chat_body('{"picks": [{"title": "X", "reason": "bad "quote""}]}')
+
+    client = DeepSeekClient(api_key="k", post=post)
+    with pytest.raises(DeepSeekError):
+        client.complete_json("s", "u")
+    assert len(calls) == 2
+
+
 def test_non_object_json_raises_typed_error():
     client = DeepSeekClient(api_key="k", post=lambda *a: chat_body("[1,2]"))
     with pytest.raises(DeepSeekError):
