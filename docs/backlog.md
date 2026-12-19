@@ -7,7 +7,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Now: bugs and quick fixes** ||||
-| #70 Bump `action-gh-release` to v3 | 5-minute change that silences the Node 20 warning on every release | S | — |
 | #65 App version from the release tag | Small, and #76 needs it | S | — |
 | #76 In-app update check | Every UX release below then reaches the phone in one tap | M | #65 |
 | **Next: recommendations** ||||

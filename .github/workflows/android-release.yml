@@ -25,5 +25,5 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           VERSION_CODE: ${{ github.run_number }}
       - run: mv android/app/build/outputs/apk/release/app-release.apk tvhub.apk
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with: { files: frontend/tvhub.apk, tag_name: "${{ github.ref_name }}" }
