@@ -17,7 +17,7 @@ from . import db, library
 from .config import RecommendConfig, RokuMode, TursoConfig
 from .deepseek import DeepSeekClient
 from .errors import Conflict, NotFound, RemoteModeDisabled, SyncDisabled
-from .justwatch import POSTER_BASE_URL, JustWatch
+from .justwatch import JustWatch
 from .lbsync import LetterboxdSync
 from .letterboxd import Letterboxd, LbdError
 from .models import Link, LogRequest, Plan, PlanKind, SearchHit, TouTvKind
@@ -206,12 +206,17 @@ class Hub:
                 by_title.setdefault((_normalize_title(row["title"]), row["year"]), (None, False))
         results = self.justwatch.search(query)
         with self._db() as conn:
-            stored = library.links_by_tmdb(conn, {h.tmdb_id for h, _ in results if h.tmdb_id is not None})
+            tmdb_ids = {h.tmdb_id for h, _ in results if h.tmdb_id is not None}
+            stored = library.links_by_tmdb(conn, tmdb_ids)
+            posters = library.posters_by_tmdb(conn, tmdb_ids)
         hits: list[SearchHit] = []
         for hit, offers in results:
             status = by_tmdb.get(hit.tmdb_id) or by_title.get((_normalize_title(hit.title), hit.year))
             if status is not None:
                 hit = replace(hit, seen=True, rating=status[0], liked=status[1])
+            # Films in the library show their TMDB poster; JustWatch's only stands in for titles not added yet.
+            if hit.tmdb_id in posters:
+                hit = replace(hit, poster_url=posters[hit.tmdb_id])
             offered = offered_services(offers)
             if "toutv" in self.subscribed and _normalize_title(hit.title) in toutv_films:
                 offered.add("toutv")
@@ -299,31 +304,12 @@ class Hub:
                     library.update_film_details(conn, film_id, details, self.now())
         with self._db() as conn:
             film = dict(library.get_film(conn, film_id))
-        if film["justwatch_id"] is not None and film["poster_url"] and not film["poster_url"].startswith(POSTER_BASE_URL):
-            # Never serve the 403 Letterboxd image URL for films matched before posters came from JustWatch.
-            with self._db() as conn:
-                library.set_film_poster(conn, film_id, None)
-            film["poster_url"] = None
-        if film["justwatch_id"] is not None and film["poster_url"] is None:
-            # Refill a missing poster for an existing match without changing its justwatch_id. Films JustWatch
-            # has no poster for pay one search per view, next to the offers call every view already makes.
-            match = self.justwatch.find_id(film["title"], film["year"], film["tmdb_id"])
-            if match is not None and match.poster_url:
-                with self._db() as conn:
-                    library.set_film_poster(conn, film_id, match.poster_url)
-                film["poster_url"] = match.poster_url
         if film["justwatch_id"] is None:
             match = self.justwatch.find_id(film["title"], film["year"], film["tmdb_id"])
-            with self._db() as conn:
-                if match is not None:
-                    library.set_justwatch_match(conn, film_id, match.id, match.poster_url)
-                else:
-                    library.set_film_poster(conn, film_id, None)
             if match is not None:
+                with self._db() as conn:
+                    library.set_justwatch_match(conn, film_id, match.id)
                 film["justwatch_id"] = match.id
-                film["poster_url"] = match.poster_url
-            else:
-                film["poster_url"] = None
         offers = self.justwatch.offers(film["justwatch_id"]) if film["justwatch_id"] else []
         offered = offered_services(offers)
         if "toutv" in self.subscribed and _normalize_title(film["title"]) in self._toutv_film_titles(fetch_if_empty=True):

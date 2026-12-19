@@ -10,6 +10,7 @@ import httpx
 BASE_URL = "https://api.themoviedb.org/3"
 TIMEOUT_S = 15.0
 CAST_LIMIT = 5
+POSTER_BASE_URL = "https://image.tmdb.org/t/p/w342"
 
 _API_KEY_RE = re.compile(r"api_key=[^&\s\"']*")
 
@@ -64,6 +65,11 @@ class TmdbDetails:
     collection_id: int | None
     directors: tuple[tuple[int, str], ...] = ()
     cast: tuple[tuple[int, str], ...] = ()
+    poster_url: str | None = None
+
+
+def poster_url(poster_path: str | None) -> str | None:
+    return POSTER_BASE_URL + poster_path if poster_path else None
 
 
 def _year(release_date: str | None) -> int | None:
@@ -129,6 +135,7 @@ class Tmdb:
             collection_id=collection.get("id"),
             directors=directors,
             cast=cast,
+            poster_url=poster_url(raw.get("poster_path")),
         )
 
     def recommendations(self, tmdb_id: int) -> list[TmdbMovie]:

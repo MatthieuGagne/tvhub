@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from .. import db
-from ..backfill import backfill_tmdb
+from ..backfill import backfill_posters, backfill_tmdb
 from ..config import Config
 from .common import make_tmdb
 
@@ -17,6 +17,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     backfill = fsub.add_parser("backfill-tmdb", help="match films without a TMDB id against TMDB")
     backfill.add_argument("--apply", action="store_true", help="write the matches to the database")
     backfill.set_defaults(func=_backfill_tmdb)
+    posters = fsub.add_parser("backfill-posters", help="set the TMDB poster on every film with a TMDB id")
+    posters.set_defaults(func=_backfill_posters)
 
 
 def _connect(config: Config):
@@ -56,3 +58,12 @@ def _backfill_tmdb(config: Config, args: argparse.Namespace) -> None:
     )
     if not args.apply:
         print("dry run: nothing written; re-run with --apply")
+
+
+def _backfill_posters(config: Config, args: argparse.Namespace) -> None:
+    result = backfill_posters(_connect(config), make_tmdb(config))
+    if result.failed:
+        print("FAILED")
+        for film_id, title, error in result.failed:
+            print(f"{film_id}  {title}: {error}")
+    print(f"{result.updated} updated, {result.skipped} skipped, {len(result.failed)} failed")

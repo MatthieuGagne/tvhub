@@ -186,7 +186,7 @@ def test_resolve_pick_matches_year_and_returns_justwatch_fields():
         resolved.year,
         resolved.justwatch_id,
         resolved.poster_url,
-    ) == (101, "Alpha", 2000, "tm-1", "https://images.justwatch.com/a.jpg")
+    ) == (101, "Alpha", 2000, "tm-1", None)
     assert resolved.available == ("tubi",)
     assert resolve_pick(jw, "Alpha", 1990) is None
     assert resolve_pick(jw, "Unknown", 2000) is None

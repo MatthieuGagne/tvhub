@@ -3,8 +3,8 @@ from pathlib import Path
 
 from stub_tmdb import StubTmdb
 from tvhub import db, library
-from tvhub.backfill import backfill_tmdb, match_film
-from tvhub.tmdb import TmdbMovie
+from tvhub.backfill import backfill_posters, backfill_tmdb, match_film
+from tvhub.tmdb import TmdbDetails, TmdbMovie
 
 
 def connect_factory(path: Path):
@@ -17,6 +17,29 @@ def connect_factory(path: Path):
         finally:
             conn.close()
     return connect
+
+
+def test_backfill_posters_replaces_justwatch_posters_and_reruns(tmp_path: Path) -> None:
+    connect = connect_factory(tmp_path / "t.db")
+    jw_poster = "https://images.justwatch.com/poster/1/s332/x.jpg"
+    with connect() as conn:
+        alien = library.find_or_create_film(conn, title="Alien", year=1979, tmdb_id=348, poster_url=jw_poster)
+        bare = library.find_or_create_film(conn, title="No Poster", year=2001, tmdb_id=7, poster_url=jw_poster)
+        gone = library.find_or_create_film(conn, title="Gone", year=2002, tmdb_id=8)
+        library.find_or_create_film(conn, title="No TMDB", year=2003, letterboxd_slug="no-tmdb")
+    tmdb_poster = "https://image.tmdb.org/t/p/w342/alien.jpg"
+    tmdb = StubTmdb()
+    tmdb.movies[348] = TmdbDetails(348, "Alien", 1979, 117, "Ridley Scott", None, poster_url=tmdb_poster)
+    tmdb.movies[7] = TmdbDetails(7, "No Poster", 2001, None, None, None)
+
+    first = backfill_posters(connect, tmdb)
+    assert (first.updated, first.skipped, [f[0] for f in first.failed]) == (2, 0, [gone])
+    with connect() as conn:
+        assert library.get_film(conn, alien)["poster_url"] == tmdb_poster
+        assert library.get_film(conn, bare)["poster_url"] is None  # no TMDB poster means no poster
+
+    again = backfill_posters(connect, tmdb)
+    assert (again.updated, again.skipped, len(again.failed)) == (0, 2, 1)
 
 
 def test_match_needs_year_within_one_or_matching_title() -> None:

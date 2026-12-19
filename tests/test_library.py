@@ -24,12 +24,11 @@ def test_set_justwatch_match_keeps_existing_owner(conn) -> None:
     with conn:
         first = library.find_or_create_film(conn, title="First", year=2000, letterboxd_slug="first")
         second = library.find_or_create_film(conn, title="Second", year=2001, letterboxd_slug="second")
-        library.set_justwatch_match(conn, first, "tm99", "https://images.justwatch.com/1.jpg")
-        library.set_justwatch_match(conn, second, "tm99", "https://images.justwatch.com/2.jpg")
+        library.set_justwatch_match(conn, first, "tm99")
+        library.set_justwatch_match(conn, second, "tm99")
     assert library.get_film(conn, first)["justwatch_id"] == "tm99"
     row = library.get_film(conn, second)
     assert row["justwatch_id"] is None
-    assert row["poster_url"] == "https://images.justwatch.com/2.jpg"
 
 
 def test_add_playlist_entry_appends_once(conn) -> None:
