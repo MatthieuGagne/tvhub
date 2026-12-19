@@ -51,13 +51,14 @@ full card and keeps only keypad and apps. The global prompt card is removed from
 
 Top to bottom:
 
-1. **Header**: app icon and TV state: Playing, Paused, Buffering, Home (no media),
-   Off, or Unreachable.
+1. **Header**: app icon, app name and TV state: Playing, Paused, Buffering, Open (an
+   app without media), Home (no active app), or Unreachable. ECP does not distinguish
+   a TV in standby from one on the home screen, so there is no separate "Off".
 2. **Film block** (when a film is matched): poster, title, year. Tapping it opens the
-   existing film screen (`FilmPanel`).
+   existing film screen (the Lookup detail view, through `App.svelte`'s `openFilm`).
 3. **Progress** (when the TV reports a position): a progress bar, `position / duration`,
-   time remaining, and "ends at HH:MM" (now + remaining). "Ends at" is hidden while
-   paused, since it keeps moving.
+   time remaining, and "ends at HH:MM" (now + remaining). "Ends at" shows only while
+   playing; paused or buffering, it keeps moving.
 4. **Transport**: instant replay, rewind scan, play/pause, fast-forward scan, sending the
    ECP keys `InstantReplay`, `Rev`, `Play`, `Fwd` through `tv.press`, so the browser and
    the Android app behave alike. Disabled when the TV is unreachable.
@@ -66,12 +67,14 @@ Top to bottom:
      *Didn't watch*.
    - Open session exists but does not match (other app, or TV idle): "You started X on
      <date>, stopped at ~Y of Z" and the same three buttons.
-   - No match, no open session, and the active app is a subscribed service: a
-     **What's this?** button opening film search; picking a film attaches it.
    - Otherwise: nothing.
-6. **Resume** (when no media is playing): the most recent `unfinished` session's film,
-   relaunched through the normal `tv.play` flow on the same service. The streaming app
-   restores its own position.
+   Separately, when nothing is matched and the active app is a subscribed service, a
+   **What's this?** button opens film search; picking a film attaches it. With an
+   unmatched open session, the button notes that attaching closes it as *Didn't finish*.
+6. **Resume** (when no media is playing): shown when the most recently closed session
+   is `unfinished`, so a film finished or abandoned since is not offered. Relaunches it
+   through the normal `tv.play` flow on the same service. The streaming app restores
+   its own position.
 
 *Finished: log it* opens the existing `LogForm` inside the tab.
 
@@ -99,7 +102,8 @@ Tapping the strip outside the button opens the Now Playing tab.
 ```
 
 - `open`: the latest session with status `playing`.
-- `resume`: the latest session with status `unfinished`.
+- `resume`: the most recently started closed session (status other than `playing`)
+  when its status is `unfinished`; otherwise null.
 - `Session` gains `year` (from `film`) and `channel_id` (the service's Roku channel),
   added to `_SESSION_SELECT`.
 
@@ -114,8 +118,8 @@ components) feeds both the tab and the mini strip, with a single poll loop:
 - Derived:
   - `matched = open !== null && app !== null && open.channel_id === app.id`
   - `remaining_s = duration_s - position_s` when both are known
-  - `ends_at = now + remaining_s`, null while paused
-  - `can_attach = !matched && open === null && app.id ∈ subscribed_channels`
+  - `ends_at = now + remaining_s` while the state is `play`, otherwise null
+  - `can_attach = !matched && app !== null && app.id ∈ subscribed_channels`
 - The client knows `subscribed_channels` from `GET /api/remote/context`.
 
 ### New endpoints
@@ -179,8 +183,8 @@ A new `ServiceRule` in `src/tvhub/resolver.py`, and `youtube` added to the confi
   real state.
 - **Attach 409**: does not happen in normal use, because the button renders only for
   subscribed channels. If it does, the tab shows the error message.
-- **Session-state fetch fails**: keep the last known value and report through the
-  header's existing error area, as `api.prompt()` failures are today.
+- **Session-state fetch fails**: keep the last known value and show the error on the
+  tab's error line. The mini strip keeps the last known value silently.
 - **Progress write fails**: ignored; the next tick retries.
 
 ## Testing
@@ -198,9 +202,9 @@ A new `ServiceRule` in `src/tvhub/resolver.py`, and `youtube` added to the confi
   - Existing assertions on now-playing `film`, `open_session` and `/api/prompt` are
     updated or removed.
 - **vitest**
-  - `nowPlaying.test.ts`: `matched`, `remaining_s`, `ends_at` (null while paused),
-    `can_attach`, and the 30 s progress throttle with fake timers. Time values use
-    tolerance-based assertions.
+  - `nowPlaying.test.ts`: `matched`, `remaining_s`, `ends_at` (null unless playing),
+    `can_attach`, and the 30 s progress throttle (a pure function of the current time,
+    so no fake timers). Time values use tolerance-based assertions.
   - `tv.test.ts`: native `nowPlaying` no longer calls `remoteContext`.
 - **Static**: `npm run check`.
 - **Runtime acceptance** (required before merge)
