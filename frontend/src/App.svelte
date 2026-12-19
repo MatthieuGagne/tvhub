@@ -210,6 +210,8 @@
 
 <svelte:window onpopstate={restore} />
 
+<div class="status-bar" aria-hidden="true"></div>
+
 <main>
   <header>
     <h1>tvhub</h1>
@@ -302,14 +304,13 @@
 
   {#if detail}
     {@const filmId = detail.film.id}
+    {@const meta = [detail.film.year, detail.film.director, detail.film.runtime ? `${detail.film.runtime} min` : null].filter((part) => part !== null && part !== '').join(' · ')}
     <div class="card">
       <div class="film">
         {#if detail.film.poster_url}<img src={detail.film.poster_url} alt="" />{:else}<div class="poster-placeholder" aria-hidden="true"></div>{/if}
         <div>
           <strong>{detail.film.title}</strong>
-          <div class="muted">
-            {detail.film.year ?? ''}{#if detail.film.director} · {detail.film.director}{/if}{#if detail.film.runtime} · {detail.film.runtime} min{/if}
-          </div>
+          <div class="muted">{meta}</div>
         </div>
       </div>
       {#if detail.where_to_watch.length}
