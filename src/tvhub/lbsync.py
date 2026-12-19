@@ -85,9 +85,13 @@ class LetterboxdSync:
                 continue
             with self.connect() as conn:
                 if not library.claim_diary_entry(conn, row["id"], self.now()):
+                    log.info("entry %s: claim lost to another run", row["id"])
                     continue
+                claimed = library.sync_entry(conn, row["id"])
+            if claimed is None:
+                continue
             try:
-                output = self.letterboxd.log(self._slug(row), request_from_row(row))
+                output = self.letterboxd.log(self._slug(claimed), request_from_row(claimed))
             except LbdMissing:
                 with self.connect() as conn:
                     library.release_claim(conn, row["id"])
@@ -97,7 +101,10 @@ class LetterboxdSync:
                     library.mark_sync_failed(conn, row["id"], str(e))
                 report.failed.append((row["id"], str(e)))
                 continue
+            lb_entry_id = _entry_id(output)
+            if lb_entry_id is None:
+                log.info("entry %s: lbd output had no entry id", row["id"])
             with self.connect() as conn:
-                library.mark_synced(conn, row["id"], self.now(), _entry_id(output))
+                library.mark_synced(conn, row["id"], self.now(), lb_entry_id)
             report.synced += 1
         return report

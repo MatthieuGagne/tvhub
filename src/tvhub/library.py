@@ -377,6 +377,14 @@ def sync_queue(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def sync_entry(conn: sqlite3.Connection, entry_id: int) -> sqlite3.Row | None:
+    return conn.execute(
+        """SELECT d.*, f.letterboxd_slug, f.tmdb_id, f.title FROM diary_entry d JOIN film f ON f.id = d.film_id
+           WHERE d.id = ?""",
+        (entry_id,),
+    ).fetchone()
+
+
 def claim_diary_entry(conn: sqlite3.Connection, entry_id: int, now: str) -> bool:
     cur = conn.execute(
         """UPDATE diary_entry SET lb_sync_state = 'syncing', lb_claimed_at = ?

@@ -7,7 +7,7 @@ import pytest
 
 from tvhub import db, library
 from tvhub.lbsync import LetterboxdSync
-from tvhub.letterboxd import LbdError, LbdNotFound
+from tvhub.letterboxd import LbdError, LbdMissing, LbdNotFound
 from tvhub.models import LogRequest
 
 NOW = "2026-12-21T13:00:00+00:00"
@@ -16,15 +16,20 @@ NOW = "2026-12-21T13:00:00+00:00"
 class FakeLetterboxd:
     def __init__(self) -> None:
         self.posted: list[tuple[str, date]] = []
+        self.logged: list[LogRequest] = []
         self.lock = threading.Lock()
         self.fail_slugs: set[str] = set()
+        self.missing_slugs: set[str] = set()
         self.slugs = {348: "alien"}
 
     def log(self, slug: str, req: LogRequest, *, dry_run: bool = False) -> str:
         if slug in self.fail_slugs:
             raise LbdError("log", "session expired")
+        if slug in self.missing_slugs:
+            raise LbdMissing("log", "film not found")
         with self.lock:
             self.posted.append((slug, req.watched_date))
+            self.logged.append(req)
         return '{"id": "lb-%d"}' % len(self.posted)
 
     def slug_for_tmdb(self, tmdb_id: int) -> str:
@@ -91,12 +96,23 @@ def test_failed_entries_retry(setup) -> None:
 def test_concurrent_runs_post_once(setup) -> None:
     connect, lb, _, (e1, _) = setup
     runs = [LetterboxdSync(connect, lb, lambda: NOW) for _ in range(4)]
-    threads = [threading.Thread(target=r.run) for r in runs]
+    errors: list[BaseException] = []
+
+    def call(run) -> None:
+        try:
+            run.run()
+        except BaseException as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=call, args=(r,)) for r in runs]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
+    assert errors == []
     assert lb.posted.count(("alien", date(2026, 12, 1))) == 1
+    assert state(connect, e1)["lb_sync_state"] == "synced"
+    assert runs[0].status()["syncing"] == 0
 
 
 def test_stale_claim_released(setup) -> None:
@@ -128,6 +144,40 @@ def test_edit_and_delete_states(setup) -> None:
     posted = len(lb.posted)
     sync.run()
     assert len(lb.posted) == posted  # dirty/deleted are never posted
+
+
+def test_edit_between_queue_and_claim_posts_edited_row(setup, monkeypatch) -> None:
+    connect, lb, sync, (e1, _) = setup
+    with connect() as conn:
+        stale = library.sync_queue(conn)
+    with connect() as conn:
+        library.update_diary_entry(conn, e1, LogRequest(date(2026, 12, 1), rating=4.0))
+    monkeypatch.setattr(library, "sync_queue", lambda conn: stale)
+    sync.run()
+    first = [req for req in lb.logged if req.watched_date == date(2026, 12, 1)]
+    assert len(first) == 1 and first[0].rating == 4.0
+
+
+def test_missing_from_lbd_releases_claim(setup) -> None:
+    connect, lb, sync, (e1, e2) = setup
+    lb.missing_slugs.add("alien")
+    with pytest.raises(LbdMissing):
+        sync.run()
+    assert state(connect, e1)["lb_sync_state"] == "pending"
+    assert state(connect, e1)["lb_claimed_at"] is None
+    assert state(connect, e2)["lb_sync_state"] == "pending"
+    assert lb.posted == []
+
+
+def test_slug_conflict_marks_failed(setup) -> None:
+    connect, lb, sync, (e1, _) = setup
+    with connect() as conn:
+        library.find_or_create_film(conn, title="Other Alien", year=1979, letterboxd_slug="alien")
+    report = sync.run()
+    assert state(connect, e1)["lb_sync_state"] == "failed"
+    assert "already linked to another tvhub film" in state(connect, e1)["lb_error"]
+    assert report.failed[0][0] == e1
+    assert lb.posted == []
 
 
 def test_edit_during_post_stays_dirty(setup) -> None:
