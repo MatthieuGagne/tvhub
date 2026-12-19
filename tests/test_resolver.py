@@ -67,6 +67,13 @@ def test_where_to_watch_merges_channel_and_tier_variants_and_hides_justwatch() -
     ]
 
 
+def test_crave_amazon_channel_alone_counts_as_crave() -> None:
+    channel = StreamOffer("amazoncrave", "Crave Amazon Channel", "https://app.primevideo.com/detail?gti=amzn1.dv.gti.x")
+    assert offered_services([channel]) == {"crave"}
+    assert where_to_watch([channel], offered_services([channel]), ["crave"]) == [WatchOption("Crave", True)]
+    assert links_from_offers([channel]) == {}  # open-channel only, never a Prime deep link
+
+
 def test_offer_without_id_is_offered_but_has_no_link() -> None:
     assert links_from_offers([TUBI_NO_ID]) == {}
     assert offered_services([TUBI_NO_ID, NETFLIX]) == {"tubi"}
@@ -364,13 +371,16 @@ MIDNIGHT_PULP_BAD_ID = StreamOffer(
 )
 
 
-def test_shudder_rule_deep_links_and_ignores_amazon_apple_channels() -> None:
+def test_shudder_rule_deep_links_including_resold_channels() -> None:
     rule = rule_for("shudder")
     assert (rule.channel_id, rule.app_name_re, rule.post_launch_key) == ("59997", r"^Shudder$", None)
     assert offered_services([SHUDDER]) == {"shudder"}
     assert links_from_offers([SHUDDER]) == {"shudder": ("826433", "movie")}
-    assert offered_services([SHUDDER_AMAZON, SHUDDER_APPLETV]) == set()
-    assert links_from_offers([SHUDDER_AMAZON, SHUDDER_APPLETV]) == {}
+    assert offered_services([SHUDDER_AMAZON]) == offered_services([SHUDDER_APPLETV]) == {"shudder"}
+    # JustWatch gives resold channels Shudder's own interstitial URL, so they deep link too.
+    assert links_from_offers([SHUDDER_AMAZON]) == links_from_offers([SHUDDER_APPLETV]) == {"shudder": ("826433", "movie")}
+    amazon_url = StreamOffer("amazonshudder", "Shudder Amazon Channel", "https://app.primevideo.com/detail?gti=x")
+    assert links_from_offers([amazon_url]) == {}
 
 
 def test_midnightpulp_rule_deep_links_hex_id() -> None:
