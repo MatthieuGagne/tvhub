@@ -61,13 +61,54 @@ def get_film_by_slug(conn: sqlite3.Connection, slug: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM film WHERE letterboxd_slug = ?", (slug,)).fetchone()
 
 
-def ensure_film(conn: sqlite3.Connection, slug: str, title: str, year: int | None) -> int:
-    conn.execute(
-        """INSERT INTO film (letterboxd_slug, title, year, fetched_at) VALUES (?, ?, ?, ?)
-           ON CONFLICT(letterboxd_slug) DO NOTHING""",
-        (slug, title, year, STUB_FETCHED_AT),
+def get_film_by_tmdb(conn: sqlite3.Connection, tmdb_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM film WHERE tmdb_id = ?", (tmdb_id,)).fetchone()
+
+
+_REF_COLUMNS = ("tmdb_id", "letterboxd_slug", "justwatch_id")
+
+
+def _fill_refs(conn: sqlite3.Connection, film_id: int, refs: dict[str, object]) -> None:
+    for column, value in refs.items():
+        if value is None:
+            continue
+        conn.execute(
+            f"""UPDATE film SET {column} = ? WHERE id = ? AND {column} IS NULL
+                AND NOT EXISTS (SELECT 1 FROM film WHERE {column} = ?)""",
+            (value, film_id, value),
+        )
+
+
+def find_or_create_film(
+    conn: sqlite3.Connection, *, title: str, year: int | None, tmdb_id: int | None = None,
+    letterboxd_slug: str | None = None, justwatch_id: str | None = None, poster_url: str | None = None,
+) -> int:
+    """The only way film rows are created: reuse a row that shares any external id."""
+    refs = {"tmdb_id": tmdb_id, "letterboxd_slug": letterboxd_slug, "justwatch_id": justwatch_id}
+    for column in _REF_COLUMNS:
+        if refs[column] is None:
+            continue
+        row = conn.execute(f"SELECT id FROM film WHERE {column} = ?", (refs[column],)).fetchone()
+        if row is not None:
+            _fill_refs(conn, row["id"], refs)
+            return row["id"]
+    cur = conn.execute(
+        """INSERT INTO film (title, year, poster_url, tmdb_id, letterboxd_slug, justwatch_id, fetched_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (title, year, poster_url, tmdb_id, letterboxd_slug, justwatch_id, STUB_FETCHED_AT),
     )
-    return conn.execute("SELECT id FROM film WHERE letterboxd_slug = ?", (slug,)).fetchone()["id"]
+    return cur.lastrowid
+
+
+def update_film_details(conn: sqlite3.Connection, film_id: int, details: "TmdbDetails", now: str) -> None:
+    conn.execute(
+        "UPDATE film SET title = ?, year = ?, runtime = ?, director = ?, fetched_at = ? WHERE id = ?",
+        (details.title, details.year, details.runtime, details.director, now, film_id),
+    )
+
+
+def ensure_film(conn: sqlite3.Connection, slug: str, title: str, year: int | None) -> int:
+    return find_or_create_film(conn, title=title, year=year, letterboxd_slug=slug)
 
 
 def films_missing_tmdb(conn: sqlite3.Connection) -> list[sqlite3.Row]:

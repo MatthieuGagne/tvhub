@@ -1,0 +1,71 @@
+from pathlib import Path
+
+import pytest
+
+from fake_roku import FakeRoku
+from stub_justwatch import StubJustWatch
+from stub_tmdb import StubTmdb
+from tvhub import library
+from tvhub.core import Hub
+from tvhub.letterboxd import Letterboxd
+from tvhub.roku import Roku
+from tvhub.tmdb import TmdbDetails
+
+
+def no_lbd(args: list[str]) -> str:
+    raise AssertionError(f"lbd called: {args}")
+
+
+@pytest.fixture
+def hub(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[348] = TmdbDetails(348, "Alien", 1979, 117, "Ridley Scott", None)
+    fake = FakeRoku()
+    h = Hub(tmp_path / "t.db", Letterboxd(no_lbd), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
+            ["tubi"], sleep=lambda s: None, tmdb=tmdb)
+    h.startup()
+    return h, tmdb
+
+
+def test_tmdb_ref_creates_film_with_details(hub) -> None:
+    h, _ = hub
+    film = h.film_detail("tmdb:348")["film"]
+    assert (film["title"], film["year"], film["runtime"], film["director"], film["tmdb_id"]) == ("Alien", 1979, 117, "Ridley Scott", 348)
+    assert film["letterboxd_slug"] is None
+
+
+def test_same_tmdb_ref_reuses_film(hub) -> None:
+    h, _ = hub
+    assert h.resolve_ref("tmdb:348") == h.resolve_ref("tmdb:348")
+
+
+def test_open_by_id(hub) -> None:
+    h, _ = hub
+    fid = h.resolve_ref("tmdb:348")
+    assert h.film(fid)["film"]["id"] == fid
+
+
+def test_tmdb_down_uses_hints(hub) -> None:
+    h, tmdb = hub
+    tmdb.fail = True
+    film = h.film_detail("tmdb:999", title="Hinted", year=2001)["film"]
+    assert (film["title"], film["year"], film["tmdb_id"]) == ("Hinted", 2001, 999)
+
+
+def test_letterboxd_ref_only_for_known_films(hub) -> None:
+    h, _ = hub
+    with h._db() as conn:
+        fid = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
+    assert h.resolve_ref("https://letterboxd.com/film/heat/") == fid
+    with pytest.raises(ValueError, match="Search by title"):
+        h.resolve_ref("https://letterboxd.com/film/unknown-film/")
+
+
+def test_find_or_create_never_duplicates(tmp_path: Path, hub) -> None:
+    h, _ = hub
+    with h._db() as conn:
+        a = library.find_or_create_film(conn, title="X", year=2000, justwatch_id="tm1")
+        b = library.find_or_create_film(conn, title="X", year=2000, tmdb_id=5, justwatch_id="tm1")
+        c = library.find_or_create_film(conn, title="X", year=2000, tmdb_id=5)
+        assert a == b == c
+        assert library.get_film(conn, a)["tmdb_id"] == 5  # missing reference filled in

@@ -33,6 +33,7 @@ from .resolver import (
 )
 from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError, is_remote_key
+from .tmdb import Tmdb, TmdbError
 from .toutv import TouTv, TouTvError
 
 log = logging.getLogger(__name__)
@@ -111,6 +112,7 @@ class Hub:
         sleep: Callable[[float], None] = time.sleep,
         toutv: TouTv | None = None,
         pluto: Pluto | None = None,
+        tmdb: Tmdb | None = None,
         deepseek: object | None = None,
         recommend_config: RecommendConfig | None = None,
         turso: TursoConfig | None = None,
@@ -125,6 +127,7 @@ class Hub:
         self.sleep = sleep
         self.toutv = toutv if toutv is not None else TouTv()
         self.pluto = pluto if pluto is not None else Pluto()
+        self.tmdb = tmdb if tmdb is not None else Tmdb(None)
         rec_config = recommend_config or RecommendConfig()
         llm = deepseek if deepseek is not None else DeepSeekClient(model=rec_config.model)
         self.recommender = RecommendationEngine(
@@ -232,24 +235,60 @@ class Hub:
                 rows = library.list_toutv_titles(conn, "film")
         return {_normalize_title(row["title"]) for row in rows}
 
-    def film_detail(self, ref: str) -> dict:
+    def resolve_ref(self, ref: str, title: str | None = None, year: int | None = None) -> int:
         cleaned = ref.strip()
+        if cleaned.isdigit():
+            return int(cleaned)
         if cleaned.startswith("tmdb:"):
             try:
                 tmdb_id = int(cleaned[5:])
             except ValueError:
                 raise ValueError(f"not a TMDB id ref: {ref!r}") from None
-            slug = self.letterboxd.slug_for_tmdb(tmdb_id)
-        else:
-            slug = slug_from_ref(ref)
+            with self._db() as conn:
+                row = library.get_film_by_tmdb(conn, tmdb_id)
+            if row is not None:
+                return row["id"]
+            details = None
+            try:
+                details = self.tmdb.details(tmdb_id)
+            except TmdbError:
+                if title is None:
+                    raise
+                log.warning("TMDB unavailable; creating film %s from hints", tmdb_id)
+            with self._db() as conn:
+                film_id = library.find_or_create_film(
+                    conn, title=details.title if details else title, year=details.year if details else year,
+                    tmdb_id=tmdb_id,
+                )
+                if details is not None:
+                    library.update_film_details(conn, film_id, details, self.now())
+            return film_id
+        try:
+            slug = slug_from_ref(cleaned)
+        except ValueError:
+            raise ValueError("Search by title instead.") from None
         with self._db() as conn:
             row = library.get_film_by_slug(conn, slug)
-        if row is None or self._is_stale(row["fetched_at"]):
-            info = replace(self.letterboxd.film(slug), poster_url=None)
-            with self._db() as conn:
-                film_id = library.upsert_film(conn, info, self.now())
-        else:
-            film_id = row["id"]
+        if row is None:
+            raise ValueError("No film with that Letterboxd link yet. Search by title instead.")
+        return row["id"]
+
+    def film_detail(self, ref: str, title: str | None = None, year: int | None = None) -> dict:
+        return self.film(self.resolve_ref(ref, title, year))
+
+    def film(self, film_id: int) -> dict:
+        with self._db() as conn:
+            row = library.get_film(conn, film_id)
+        if row is None:
+            raise NotFound(f"film {film_id}")
+        if row["tmdb_id"] is not None and self._is_stale(row["fetched_at"]):
+            try:
+                details = self.tmdb.details(row["tmdb_id"])
+            except TmdbError as e:
+                log.warning("TMDB details for film %d unavailable: %s", film_id, e)
+            else:
+                with self._db() as conn:
+                    library.update_film_details(conn, film_id, details, self.now())
         with self._db() as conn:
             film = dict(library.get_film(conn, film_id))
         if film["justwatch_id"] is not None and film["poster_url"] and not film["poster_url"].startswith(POSTER_BASE_URL):

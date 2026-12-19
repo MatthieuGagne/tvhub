@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 
 import pytest
@@ -6,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from fake_roku import FakeRoku
 from stub_justwatch import StubJustWatch
+from stub_tmdb import StubTmdb
 from stub_toutv import FILMS as TOUTV_FILMS, SERIES as TOUTV_SERIES, StubTouTv
 from tvhub import db, library
 from tvhub.api import create_app
@@ -15,9 +15,17 @@ from tvhub.letterboxd import Letterboxd, LbdMissing
 from tvhub.models import SearchHit, StreamOffer, TouTvTitle
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
+from tvhub.tmdb import TmdbDetails
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SLUG = "night-of-the-living-dead"
+
+
+def seed_slug(hub: Hub) -> int:
+    with hub._db() as conn:
+        return library.find_or_create_film(
+            conn, title="Night of the Living Dead", year=1968, tmdb_id=10331, letterboxd_slug=SLUG,
+        )
 
 
 def runner(args: list[str]) -> str:
@@ -36,6 +44,7 @@ def setup(tmp_path: Path):
         ["tubi"], sleep=lambda s: None,
     )
     hub.startup()
+    seed_slug(hub)
     (tmp_path / "ui").mkdir()
     (tmp_path / "ui" / "index.html").write_text("<h1>tvhub</h1>", encoding="utf-8")
     return TestClient(create_app(hub, tmp_path / "ui")), fake
@@ -58,6 +67,15 @@ def test_film_lookup_and_bad_ref(setup) -> None:
     assert body["plans"][0]["service_id"] == "tubi"
     r = client.get("/api/films", params={"ref": "The Thing"})
     assert (r.status_code, r.json()["error"]) == (400, "bad_request")
+
+
+def test_open_film_by_id(setup) -> None:
+    client, _ = setup
+    fid = film_id(client)
+    body = client.get(f"/api/films/{fid}").json()
+    assert body["film"]["id"] == fid
+    r = client.get("/api/films/999")
+    assert (r.status_code, r.json()["error"]) == (404, "not_found")
 
 
 def test_play_runs_verification_then_log(setup) -> None:
@@ -109,6 +127,7 @@ def test_play_returns_before_prime_post_launch_finishes(tmp_path: Path) -> None:
         lambda: Roku("x", transport=fake.transport), ["tubi", "prime"], sleep=sleep,
     )
     hub.startup()
+    seed_slug(hub)
     fid = hub.film_detail(SLUG)["film"]["id"]
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -157,14 +176,16 @@ def test_rating_validation(setup) -> None:
     assert r.status_code == 422
 
 
-def test_letterboxd_missing_maps_to_503(tmp_path: Path) -> None:
-    def missing(args: list[str]) -> str:
-        raise LbdMissing(args[0], "'lbd' not found on PATH")
-
+def test_letterboxd_missing_maps_to_503(tmp_path: Path, monkeypatch) -> None:
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(missing), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
+    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
               ["tubi"])
     hub.startup()
+
+    def missing(*args, **kwargs):
+        raise LbdMissing("film", "'lbd' not found on PATH")
+
+    monkeypatch.setattr(hub, "film_detail", missing)
     r = TestClient(create_app(hub)).get("/api/films", params={"ref": "the-thing"})
     assert (r.status_code, r.json()["error"]) == (503, "letterboxd_unavailable")
 
@@ -178,6 +199,7 @@ def test_justwatch_failure_maps_to_502(tmp_path: Path) -> None:
     hub = Hub(tmp_path / "t.db", Letterboxd(runner), DownJustWatch(), lambda: Roku("x", transport=fake.transport),
               ["tubi"])
     hub.startup()
+    seed_slug(hub)
     r = TestClient(create_app(hub)).get("/api/films", params={"ref": SLUG})
     assert (r.status_code, r.json()["error"]) == (502, "justwatch_error")
 
@@ -272,6 +294,7 @@ def test_film_detail_offers_toutv_only_when_film_is_in_catalog(tmp_path: Path) -
         hub = Hub(tmp_path / name, Letterboxd(runner), StubJustWatch(),
                   lambda: Roku("x", transport=fake.transport), ["tubi", "toutv"], toutv=stub)
         hub.startup()
+        seed_slug(hub)
         r = TestClient(create_app(hub)).get("/api/films", params={"ref": SLUG})
         assert r.status_code == 200
         return [p["service_id"] for p in r.json()["plans"]]
@@ -298,51 +321,46 @@ def test_search_justwatch_failure_maps_to_502(tmp_path: Path) -> None:
 
 
 def test_film_lookup_by_tmdb_ref(tmp_path: Path) -> None:
+    tmdb = StubTmdb()
+    tmdb.movies[348] = TmdbDetails(348, "Alien", 1979, 117, "Ridley Scott", None)
     calls: list[list[str]] = []
 
-    def tmdb_runner(args: list[str]) -> str:
+    def no_lbd(args: list[str]) -> str:
         calls.append(args)
-        if args[0] == "film":
-            return json.dumps({
-                "name": "Charade", "year": 1963, "slug": "charade", "uid": "film:1",
-                "directors": ["Stanley Donen"], "poster_urls": {}, "raw_json": {"runTime": 113},
-            })
-        if args[0] == "web":
-            if args[2].startswith("/tmdb/"):
-                return (FIXTURES / "lb_tmdb_4808.html").read_text(encoding="utf-8")
-            return '<body data-tmdb-id="4808">'
-        return ""
+        raise AssertionError(f"lbd called: {args}")
 
-    client = make_client(tmp_path, tmdb_runner)
-    r = client.get("/api/films", params={"ref": "tmdb:4808"})
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(no_lbd), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tubi"], tmdb=tmdb)
+    hub.startup()
+    r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:348"})
     assert r.status_code == 200
     body = r.json()
-    assert body["film"]["letterboxd_slug"] == "charade"
-    assert body["film"]["title"] == "Charade"
-    assert ["web", "get", "/tmdb/4808/", "--format", "raw"] in calls
-    assert ["film", "charade", "--format", "json"] in calls
+    assert (body["film"]["title"], body["film"]["tmdb_id"], body["film"]["letterboxd_slug"]) == (
+        "Alien", 348, None,
+    )
+    assert calls == []
 
 
-def test_film_lookup_by_unknown_tmdb_maps_to_404(tmp_path: Path) -> None:
-    def no_film(args: list[str]) -> str:
-        if args[0] == "web":
-            return '<meta property="og:url" content="https://letterboxd.com/tmdb/999/">'
-        return ""
-
-    client = make_client(tmp_path, no_film)
+def test_film_lookup_tmdb_failure_maps_to_502(tmp_path: Path) -> None:
+    tmdb = StubTmdb()
+    tmdb.fail = True
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tubi"], tmdb=tmdb)
+    hub.startup()
+    client = TestClient(create_app(hub))
     r = client.get("/api/films", params={"ref": "tmdb:999"})
-    assert (r.status_code, r.json()["error"]) == (404, "not_found")
+    assert (r.status_code, r.json()["error"]) == (502, "tmdb_error")
+    r = client.get("/api/films", params={"ref": "tmdb:999", "title": "Hinted", "year": 2001})
+    assert r.status_code == 200
+    assert (r.json()["film"]["title"], r.json()["film"]["year"]) == ("Hinted", 2001)
 
 
-def test_film_lookup_by_unknown_slug_maps_to_404(tmp_path: Path) -> None:
-    def no_film(args: list[str]) -> str:
-        if args[0] == "film":
-            return "{}"  # lbd placeholder output for a missing slug: no uid
-        return ""
-
-    client = make_client(tmp_path, no_film)
+def test_film_lookup_by_unknown_slug_is_bad_request(tmp_path: Path) -> None:
+    client = make_client(tmp_path, runner)
     r = client.get("/api/films", params={"ref": "does-not-exist"})
-    assert (r.status_code, r.json()["error"]) == (404, "not_found")
+    assert (r.status_code, r.json()["error"]) == (400, "bad_request")
 
 
 def test_serves_ui(setup) -> None:

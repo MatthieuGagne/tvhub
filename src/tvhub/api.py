@@ -17,6 +17,7 @@ from .justwatch import JustWatchError
 from .letterboxd import LbdError, LbdMissing, LbdNotFound
 from .models import LogRequest
 from .roku import RokuControlDisabled, RokuError, RokuUnreachable
+from .tmdb import TmdbError
 from .toutv import TouTvError
 
 
@@ -64,6 +65,7 @@ _ERRORS: list[tuple[type[Exception], int, str]] = [
     (LbdNotFound, 404, "not_found"),
     (LbdError, 502, "letterboxd_error"),
     (JustWatchError, 502, "justwatch_error"),
+    (TmdbError, 502, "tmdb_error"),
     (TouTvError, 502, "toutv_error"),
     (NotFound, 404, "not_found"),
     (Conflict, 409, "conflict"),
@@ -86,8 +88,12 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
         return {"tv": hub.tv_status()}
 
     @app.get("/api/films")
-    def film(ref: str) -> dict:
-        return hub.film_detail(ref)
+    def film(ref: str, title: str | None = None, year: int | None = None) -> dict:
+        return hub.film_detail(ref, title, year)
+
+    @app.get("/api/films/{film_id}")
+    def film_by_id(film_id: int) -> dict:
+        return hub.film(film_id)
 
     @app.get("/api/search")
     def search(q: str = "") -> dict:
