@@ -1,0 +1,65 @@
+# Deploy backend to Cloud Run
+
+Run these commands in **Cloud Shell** in the browser (no local Docker or gcloud).
+Create a GCP project with billing enabled and a budget alert at $1 first; send
+only the project ID.
+
+## One-time setup
+
+```bash
+PROJECT=<id>; REGION=northamerica-northeast1
+gcloud config set project $PROJECT
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com secretmanager.googleapis.com iamcredentials.googleapis.com
+# Each secret: paste the value at the prompt, then Ctrl-D. Never echo it.
+gcloud secrets create turso-token --data-file=-
+gcloud secrets create deepseek-key --data-file=-
+gcloud secrets create tmdb-key --data-file=-
+openssl rand -hex 32 | tee /dev/stderr | gcloud secrets create app-token --data-file=-   # note it for the phone
+PN=$(gcloud projects describe $PROJECT --format='value(projectNumber)')
+for s in turso-token deepseek-key tmdb-key app-token; do
+  gcloud secrets add-iam-policy-binding $s --member=serviceAccount:$PN-compute@developer.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+done
+```
+
+The secrets map to environment variables: `turso-token` → `TURSO_AUTH_TOKEN`,
+`deepseek-key` → `DEEPSEEK_API_KEY`, `tmdb-key` → `TMDB_API_KEY`,
+`app-token` → `TVHUB_API_TOKEN`.
+
+## First deploy from source
+
+```bash
+git clone https://github.com/MatthieuGagne/tvhub && cd tvhub && git checkout <branch>
+gcloud run deploy tvhub --source . --region $REGION --allow-unauthenticated \
+  --min-instances 0 --cpu 1 --memory 512Mi --cpu-throttling \
+  --set-secrets TURSO_AUTH_TOKEN=turso-token:latest,DEEPSEEK_API_KEY=deepseek-key:latest,TMDB_API_KEY=tmdb-key:latest,TVHUB_API_TOKEN=app-token:latest
+```
+
+`--allow-unauthenticated` is correct here: the app token, not IAM, guards `/api/*`.
+
+## Workload Identity Federation for GitHub
+
+```bash
+gcloud iam service-accounts create gh-deploy
+SA=gh-deploy@$PROJECT.iam.gserviceaccount.com
+for r in run.admin cloudbuild.builds.editor artifactregistry.admin storage.admin iam.serviceAccountUser serviceusage.serviceUsageConsumer; do
+  gcloud projects add-iam-policy-binding $PROJECT --member=serviceAccount:$SA --role=roles/$r
+done
+gcloud iam workload-identity-pools create github --location=global
+gcloud iam workload-identity-pools providers create-oidc github --location=global --workload-identity-pool=github \
+  --issuer-uri=https://token.actions.githubusercontent.com \
+  --attribute-mapping=google.subject=assertion.sub,attribute.repository=assertion.repository \
+  --attribute-condition="assertion.repository=='MatthieuGagne/tvhub'"
+gcloud iam service-accounts add-iam-policy-binding $SA --role=roles/iam.workloadIdentityUser \
+  --member="principalSet://iam.googleapis.com/projects/$PN/locations/global/workloadIdentityPools/github/attribute.repository/MatthieuGagne/tvhub"
+```
+
+Set these GitHub repository **variables**:
+
+- `GCP_PROJECT`: the project ID.
+- `GCP_WIF_PROVIDER`: `projects/$PN/locations/global/workloadIdentityPools/github/providers/github`.
+- `GCP_SA`: `gh-deploy@$PROJECT.iam.gserviceaccount.com`.
+
+## Cloud Run free tier
+
+To be recorded at setup: monthly requests, vCPU-seconds and GiB-seconds limits,
+with a link to the current Cloud Run pricing page.
