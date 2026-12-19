@@ -550,6 +550,16 @@ def finish_recommendation_batch(
     )
 
 
+def fail_stale_recommendation_batches(conn: sqlite3.Connection, before: str) -> int:
+    """Fail batches still 'running' that started before `before`: their refresh was interrupted."""
+    cur = conn.execute(
+        """UPDATE recommendation_batch SET status = 'failed', error = 'refresh interrupted (server stopped)'
+           WHERE status = 'running' AND created_at < ?""",
+        (before,),
+    )
+    return cur.rowcount
+
+
 def latest_recommendation_batch(
     conn: sqlite3.Connection, status: str | None = None
 ) -> sqlite3.Row | None:
