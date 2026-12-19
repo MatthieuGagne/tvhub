@@ -5,7 +5,7 @@ roku_mode = "remote"
 host = "0.0.0.0"
 port = 8080
 db_path = "/tmp/tvhub.db"
-services = ["crave", "shudder", "tubi", "appletv", "disney", "prime", "telequebec", "tv5", "nfb", "toutv", "midnightpulp", "pluto", "plex", "fawesome"]
+services = ["crave", "shudder", "tubi", "appletv", "disney", "prime", "telequebec", "tv5", "nfb", "toutv", "midnightpulp", "pluto", "plex", "fawesome", "youtube"]
 
 [turso]
 url = "libsql://tvhub-matthieugagne.aws-ca-central-1.turso.io"
