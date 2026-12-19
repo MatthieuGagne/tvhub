@@ -12,7 +12,6 @@ DEFAULT_SERVICES: tuple[str, ...] = ("tubi", "prime", "crave")
 class RecommendConfig:
     model: str = "deepseek-chat"
     batch_size: int = 15
-    lbd_pages: int = 6
     llm_share: float = 0.6
     surprise_share: float = 0.33
     cooldown_days: int = 30
@@ -58,7 +57,6 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
     recommend = RecommendConfig(
         model=str(rec.get("model", rec_defaults.model)),
         batch_size=int(rec.get("batch_size", rec_defaults.batch_size)),
-        lbd_pages=int(rec.get("lbd_pages", rec_defaults.lbd_pages)),
         llm_share=float(rec.get("llm_share", rec_defaults.llm_share)),
         surprise_share=float(rec.get("surprise_share", rec_defaults.surprise_share)),
         cooldown_days=int(rec.get("cooldown_days", rec_defaults.cooldown_days)),

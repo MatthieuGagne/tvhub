@@ -134,7 +134,7 @@ class Hub:
         rec_config = recommend_config or RecommendConfig()
         llm = deepseek if deepseek is not None else DeepSeekClient(model=rec_config.model)
         self.recommender = RecommendationEngine(
-            db_path, letterboxd, justwatch, llm, rec_config, self.subscribed, now=now, turso=turso
+            db_path, justwatch, self.tmdb, llm, rec_config, self.subscribed, now=now, turso=turso
         )
 
     @contextmanager

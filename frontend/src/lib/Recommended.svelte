@@ -5,7 +5,7 @@
 
   let { onopen }: { onopen: (id: number) => void } = $props();
 
-  const SOURCE_LABEL = { llm: 'AI', letterboxd: 'Letterboxd', both: 'Both' } as const;
+  const SOURCE_LABEL = { llm: 'AI', tmdb: 'TMDB', letterboxd: 'Letterboxd', both: 'Both' } as const;
   let data = $state<Recommendations | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -86,6 +86,7 @@
     </button>
   </div>
   {#if data?.last_error}<p class="error">Last refresh failed: {data.last_error}</p>{/if}
+  {#if data?.batch?.note}<p class="muted">{data.batch.note}</p>{/if}
 </div>
 
 {#if data === null}

@@ -507,11 +507,15 @@ def create_recommendation_batch(conn: sqlite3.Connection, now: str, model: str |
 
 
 def finish_recommendation_batch(
-    conn: sqlite3.Connection, batch_id: int, status: str, error: str | None = None
+    conn: sqlite3.Connection,
+    batch_id: int,
+    status: str,
+    error: str | None = None,
+    note: str | None = None,
 ) -> None:
     conn.execute(
-        "UPDATE recommendation_batch SET status = ?, error = ? WHERE id = ?",
-        (status, error, batch_id),
+        "UPDATE recommendation_batch SET status = ?, error = ?, note = ? WHERE id = ?",
+        (status, error, note, batch_id),
     )
 
 

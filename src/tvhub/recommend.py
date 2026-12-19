@@ -1,4 +1,4 @@
-"""On-demand hybrid recommendations: LLM taste proposals + lbd recs novelty pool."""
+"""On-demand hybrid recommendations: LLM taste proposals + TMDB candidate pools."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -19,15 +19,15 @@ from .config import RecommendConfig, TursoConfig
 from .deepseek import DeepSeekError
 from .errors import Conflict, NotFound
 from .justwatch import JustWatch, JustWatchError
-from .letterboxd import Letterboxd, LbdError, slug_from_ref
-from .models import FilmInfo, LogRequest, StreamOffer
+from .models import LogRequest, StreamOffer
+from .pools import SEED_LIMIT, PoolCandidate, build_pool
 from .resolver import offered_services, rule_for
 from .text import plain
+from .tmdb import Tmdb
 
 log = logging.getLogger(__name__)
 
-Source = Literal["llm", "letterboxd", "both"]
-_SLUG_IN_URL = re.compile(r"/film/([^/]+)/")
+Source = Literal["llm", "tmdb", "both"]
 
 
 def titles_match(a: str, b: str) -> bool:
@@ -58,7 +58,9 @@ def score_item(
 
 @dataclass(frozen=True)
 class ResolvedFilm:
-    film: FilmInfo
+    tmdb_id: int
+    title: str
+    year: int | None
     justwatch_id: str
     poster_url: str | None
     available: tuple[str, ...]
@@ -100,9 +102,7 @@ def select_final(picks: Sequence[ScoredPick], batch_size: int, llm_share: float)
     return sorted(chosen, key=lambda p: p.score, reverse=True)
 
 
-def resolve_pick(
-    justwatch: JustWatch, letterboxd: Letterboxd, title: str, year: int | None
-) -> ResolvedFilm | None:
+def resolve_pick(justwatch: JustWatch, title: str, year: int | None) -> ResolvedFilm | None:
     try:
         hits = justwatch.search(title)
     except JustWatchError:
@@ -118,21 +118,12 @@ def resolve_pick(
     if match is None:
         return None
     hit, offers = match
-    try:
-        slug = letterboxd.slug_for_tmdb(hit.tmdb_id)
-        info = letterboxd.film(slug)
-    except LbdError as e:
-        log.info("could not resolve %r (%s) on Letterboxd: %s", title, year, e)
-        return None
-    if not titles_match(info.title, title):
-        return None
-    if year is not None and info.year is not None and abs(info.year - year) > 1:
-        return None
-    poster = hit.poster_url or info.poster_url
     return ResolvedFilm(
-        film=replace(info, poster_url=poster),
+        tmdb_id=hit.tmdb_id,
+        title=hit.title,
+        year=hit.year,
         justwatch_id=hit.justwatch_id,
-        poster_url=poster,
+        poster_url=hit.poster_url,
         available=tuple(sorted(offered_services(list(offers)))),
     )
 
@@ -145,29 +136,12 @@ class _Proposal:
     reason: str
 
 
-@dataclass(frozen=True)
-class _LbdCandidate:
-    slug: str
-    title: str
-    year: int | None
-    rank: int
-    score: float
-
-
-def _slug_from_uri(row: dict[str, Any]) -> str | None:
-    for key in ("url", "letterboxd_uri", "letterboxd_url", "letterboxdUri"):
-        value = row.get(key)
-        if isinstance(value, str) and (m := _SLUG_IN_URL.search(value)):
-            return m.group(1)
-    return None
-
-
 class RecommendationEngine:
     def __init__(
         self,
         db_path: Path,
-        letterboxd: Letterboxd,
         justwatch: JustWatch,
+        tmdb: Tmdb,
         llm: Any,
         config: RecommendConfig,
         subscribed: Sequence[str],
@@ -177,11 +151,12 @@ class RecommendationEngine:
     ) -> None:
         self.db_path = db_path
         self.turso = turso
-        self.letterboxd = letterboxd
         self.justwatch = justwatch
+        self.tmdb = tmdb
         self.llm = llm
         self.config = config
         self.subscribed = tuple(subscribed)
+        self._note: str | None = None
         self.now = now or (lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
     @contextmanager
@@ -265,24 +240,29 @@ class RecommendationEngine:
     # --- refresh pipeline ----------------------------------------------------
 
     def run_refresh(self, batch_id: int) -> None:
+        self._note = None
         try:
             self._run(batch_id)
         except Exception as e:
             log.warning("recommendation refresh %d failed: %s", batch_id, e)
             with self._db() as conn:
-                library.finish_recommendation_batch(conn, batch_id, "failed", str(e))
+                library.finish_recommendation_batch(conn, batch_id, "failed", str(e), note=self._note)
             raise
         else:
             with self._db() as conn:
-                library.finish_recommendation_batch(conn, batch_id, "ok")
+                library.finish_recommendation_batch(conn, batch_id, "ok", note=self._note)
 
     def _run(self, batch_id: int) -> None:
-        excluded_slugs, excluded_titles = self._collect_exclusions()
+        excluded_tmdb, excluded_titles = self._collect_exclusions()
         profile = self._build_profile()
-        lbd_pool = self._lbd_candidates(excluded_slugs, excluded_titles)
+        with self._db() as conn:
+            seeds = library.seed_films(conn, SEED_LIMIT)
+        pool = build_pool(self.tmdb, seeds, excluded_tmdb, excluded_titles)
+        if not pool and seeds:
+            self._note = "TMDB unavailable: built from AI proposals and streaming titles only."
         streaming = self._streaming_candidates(excluded_titles)
-        proposals = self._propose(profile, excluded_slugs, excluded_titles)
-        picks = self._blend(profile, proposals, lbd_pool, streaming, excluded_slugs, excluded_titles)
+        proposals = self._propose(profile, excluded_titles)
+        picks = self._blend(profile, proposals, pool, streaming, excluded_tmdb, excluded_titles)
         if not picks:
             raise ValueError("no recommendations could be resolved")
         final = select_final(picks, self.config.batch_size, self.config.llm_share)
@@ -290,46 +270,9 @@ class RecommendationEngine:
             raise ValueError("no recommendations could be resolved")
         self._persist(batch_id, final)
 
-    def _collect_exclusions(self) -> tuple[set[str], set[str]]:
-        now = self.now()
-        slugs: set[str] = set()
-        titles: set[str] = set()
+    def _collect_exclusions(self) -> tuple[set[int], set[str]]:
         with self._db() as conn:
-            slugs.update(library.diary_slugs(conn))
-            seen_rows = library.list_seen_films(conn)
-            slugs.update(r["slug"] for r in seen_rows)
-            titles.update(plain(r["title"]) for r in seen_rows)
-            for row in library.list_recommendation_exclusions(conn):
-                active = row["kind"] in ("seen", "dismissed") or (
-                    row["expires_at"] is None or row["expires_at"] > now
-                )
-                if active:
-                    slugs.add(row["slug"])
-                    titles.add(plain(row["title"]))
-        watched: dict[str, tuple[str, str, int | None]] = {}
-        for kind in ("watched", "rating"):
-            try:
-                rows = self.letterboxd.cache_rows(kind)
-            except LbdError as e:
-                log.info("could not read lbd %s cache for exclusions: %s", kind, e)
-                continue
-            for row in rows:
-                name = row.get("name") or row.get("title")
-                slug = _slug_from_uri(row)
-                if slug:
-                    slugs.add(slug)
-                    if kind == "watched" and isinstance(name, str):
-                        watched[slug] = (slug, name, row.get("year"))
-                if isinstance(name, str):
-                    titles.add(plain(name))
-        if watched:
-            with self._db() as conn:
-                film_ids = [
-                    library.ensure_film(conn, slug, name, year)
-                    for slug, name, year in watched.values()
-                ]
-                library.add_seen_films(conn, film_ids, "letterboxd", now)
-        return slugs, titles
+            return library.excluded_keys(conn, self.now())
 
     def _build_profile(self) -> str:
         lines: list[str] = []
@@ -348,59 +291,42 @@ class RecommendationEngine:
                 if row["review_text"]:
                     text = " ".join(str(row["review_text"]).split())[:280]
                     lines.append(f"  Review: {text}")
-        try:
-            ratings = self.letterboxd.cache_rows("rating")
-        except LbdError as e:
-            log.info("could not read lbd ratings cache for taste profile: %s", e)
-            ratings = []
-        rated = [r for r in ratings if isinstance(r.get("rating"), (int, float))]
+        by_film: dict[int, dict[str, Any]] = {}
+        for row in diary:
+            entry = by_film.setdefault(
+                row["film_id"],
+                {"title": row["title"], "year": row["year"], "rating": None, "liked": False},
+            )
+            entry["liked"] = entry["liked"] or bool(row["liked"])
+            rating = row["rating"]
+            if isinstance(rating, (int, float)) and (
+                entry["rating"] is None or float(rating) > float(entry["rating"])
+            ):
+                entry["rating"] = float(rating)
+        films = list(by_film.values())
+        rated = [f for f in films if isinstance(f["rating"], (int, float))]
         if rated:
             counts: dict[float, int] = {}
-            for r in rated:
-                counts[float(r["rating"])] = counts.get(float(r["rating"]), 0) + 1
+            for f in rated:
+                counts[float(f["rating"])] = counts.get(float(f["rating"]), 0) + 1
             dist = ", ".join(f"{value:g}★ x{count}" for value, count in sorted(counts.items(), reverse=True))
             lines.append(f"Rating distribution: {dist}")
-            top = sorted(rated, key=lambda r: float(r["rating"]), reverse=True)[:30]
+            top = sorted(rated, key=lambda f: float(f["rating"]), reverse=True)[:30]
             lines.append("Highest-rated films:")
-            for r in top:
-                name = r.get("name") or r.get("title") or "?"
-                year = f" ({r['year']})" if r.get("year") else ""
-                liked = ", liked" if r.get("like") else ""
-                lines.append(f"- {name}{year}: {float(r['rating']):g} stars{liked}")
-            liked_films = [r for r in ratings if r.get("like") and not isinstance(r.get("rating"), (int, float))]
-            if liked_films:
-                names = ", ".join(f"{r.get('name')}" for r in liked_films[:20])
-                lines.append(f"Other liked films: {names}")
+            for f in top:
+                name = f["title"] or "?"
+                year = f" ({f['year']})" if f["year"] else ""
+                liked = ", liked" if f["liked"] else ""
+                lines.append(f"- {name}{year}: {float(f['rating']):g} stars{liked}")
+        liked_films = [f for f in films if f["liked"] and not isinstance(f["rating"], (int, float))]
+        if liked_films:
+            names = ", ".join(str(f["title"]) for f in liked_films[:20])
+            lines.append(f"Other liked films: {names}")
         lines.append(
             "The user likes all kinds of movies and enjoys being surprised — mix sure fits "
             "with bold/deep-cut feature films."
         )
         return "\n".join(lines)
-
-    def _lbd_candidates(self, excluded_slugs: set[str], excluded_titles: set[str]) -> list[_LbdCandidate]:
-        rows = self.letterboxd.recs(pages=self.config.lbd_pages, limit=300)
-        out: list[_LbdCandidate] = []
-        seen: set[str] = set()
-        for row in rows:
-            url = row.get("url")
-            title = row.get("name") or row.get("title")
-            if not isinstance(url, str) or not isinstance(title, str):
-                continue
-            try:
-                slug = slug_from_ref(url)
-            except ValueError:
-                continue
-            if slug in excluded_slugs or plain(title) in excluded_titles or slug in seen:
-                continue
-            rank = row.get("rank")
-            score = row.get("score")
-            if not isinstance(rank, (int, float)) or not isinstance(score, (int, float)):
-                continue
-            seen.add(slug)
-            year = row.get("year") if isinstance(row.get("year"), int) else None
-            out.append(_LbdCandidate(slug=slug, title=title, year=year, rank=int(rank), score=float(score)))
-        out.sort(key=lambda c: c.rank)
-        return out
 
     def _streaming_candidates(
         self, excluded_titles: set[str]
@@ -429,9 +355,7 @@ class RecommendationEngine:
             return "(none)"
         return "; ".join(names)
 
-    def _propose(
-        self, profile: str, excluded_slugs: set[str], excluded_titles: set[str]
-    ) -> list[_Proposal]:
+    def _propose(self, profile: str, excluded_titles: set[str]) -> list[_Proposal]:
         system = (
             "You are a film recommendation engine. Reply with one JSON object only. "
             "Suggest feature films (not TV series, miniseries, specials, concert films or documentaries) "
@@ -484,13 +408,13 @@ class RecommendationEngine:
         self,
         profile: str,
         proposals: list[_Proposal],
-        lbd_pool: list[_LbdCandidate],
+        pool: list[PoolCandidate],
         streaming: list[tuple[str, int | None, tuple[str, ...]]],
-        excluded_slugs: set[str],
+        excluded_tmdb: set[int],
         excluded_titles: set[str],
     ) -> list[ScoredPick]:
         proposal_map = {plain(p.title): p for p in proposals}
-        lbd_map = {plain(c.title): c for c in lbd_pool}
+        pool_map = {plain(c.title): c for c in pool}
         stream_map = {plain(t): (t, y, avail) for t, y, avail in streaming}
         request_count = max(self.config.batch_size * 2, 30)
         service_names = ", ".join(rule_for(s).name for s in self.subscribed) or "(none)"
@@ -501,16 +425,19 @@ class RecommendationEngine:
             )
             pool_heading = "Streaming-available candidates (verified on the user's services — pick from these):"
             source_note = (
-                "For titles from the streaming-available list use source 'letterboxd'; "
+                "For titles from the streaming-available list use source 'tmdb'; "
                 "'both' when a title is also an LLM proposal."
             )
         else:
             pool_lines = "\n".join(
-                f"{i + 1}. {c.title} ({c.year or '?'}) — lbd score {c.score:g}" for i, c in enumerate(lbd_pool[:120])
+                f"{i + 1}. {c.title} ({c.year or '?'}) — score {c.score:g}" for i, c in enumerate(pool[:120])
             ) or "(none)"
-            pool_heading = "Letterboxd candidates (ranked; older deeper tail may be arbitrary — judge by taste):"
+            pool_heading = (
+                "TMDB candidates (ranked: similar to the user's favourites, and acclaimed films "
+                "sharing their directors or cast):"
+            )
             source_note = (
-                "Sources: 'llm' for proposals, 'letterboxd' for pool-only titles, "
+                "Sources: 'llm' for proposals, 'tmdb' for pool-only titles, "
                 "'both' when a title appears in both."
             )
         proposal_lines = "\n".join(
@@ -534,7 +461,7 @@ class RecommendationEngine:
             f"LLM-originated picks; include bold choices (~{round(self.config.surprise_share * 100)}%). "
             f"{source_note} LLM proposal titles: {proposal_titles}.\n"
             "Reply as {\"picks\":[{\"title\":str,\"year\":int,\"score\":0-100,"
-            "\"source\":\"llm\"|\"letterboxd\"|\"both\",\"reason\":str}]}."
+            "\"source\":\"llm\"|\"tmdb\"|\"both\",\"reason\":str}]}."
         )
         data = self.llm.complete_json(system, user)
         raw = data.get("picks")
@@ -554,7 +481,7 @@ class RecommendationEngine:
                 raise DeepSeekError("pick missing title")
             if not isinstance(reason, str):
                 raise DeepSeekError("pick missing reason")
-            if source not in ("llm", "letterboxd", "both"):
+            if source not in ("llm", "tmdb", "both"):
                 raise DeepSeekError("pick has invalid source")
             if not isinstance(score, (int, float)):
                 raise DeepSeekError("pick missing score")
@@ -568,15 +495,15 @@ class RecommendationEngine:
                 continue
             seen_keys.add(key)
             proposal = proposal_map.get(key)
-            lbd = lbd_map.get(key)
+            candidate = pool_map.get(key)
             stream = stream_map.get(key)
-            has_catalog = lbd is not None or stream is not None
+            has_catalog = candidate is not None or stream is not None
             if proposal is not None and has_catalog:
                 final_source: Source = "both"
             elif proposal is not None:
                 final_source = "llm"
             elif has_catalog:
-                final_source = "letterboxd"
+                final_source = "tmdb"
             else:
                 final_source = source
             llm_conf = (
@@ -586,7 +513,7 @@ class RecommendationEngine:
             specs.append({
                 "title": title.strip(),
                 "year": year,
-                "lbd": lbd,
+                "pool": candidate,
                 "stream": stream,
                 "model_score": max(0.0, min(100.0, float(score))),
                 "source": final_source,
@@ -595,27 +522,26 @@ class RecommendationEngine:
             })
 
         def resolve_spec(spec: dict[str, Any]) -> ScoredPick | None:
-            lbd = spec["lbd"]
+            candidate = spec["pool"]
             resolved = resolve_pick(
                 self.justwatch,
-                self.letterboxd,
                 spec["title"],
-                spec["year"] if spec["year"] is not None else (lbd.year if lbd else None),
+                spec["year"] if spec["year"] is not None else (candidate.year if candidate else None),
             )
             if resolved is None:
                 log.info("dropping unresolved recommendation %r (%s)", spec["title"], spec["year"])
                 return None
-            if resolved.film.slug in excluded_slugs or plain(resolved.film.title) in excluded_titles:
+            if resolved.tmdb_id in excluded_tmdb or plain(resolved.title) in excluded_titles:
                 return None
             available_ids = tuple(sid for sid in resolved.available if sid in self.subscribed)
             if not available_ids:
-                log.info("dropping %r: not available on subscribed services", resolved.film.title)
+                log.info("dropping %r: not available on subscribed services", resolved.title)
                 return None
-            if lbd is not None:
+            if candidate is not None:
                 computed = score_item(
                     llm_confidence=spec["llm_conf"],
-                    pool_rank=lbd.rank,
-                    pool_size=len(lbd_pool),
+                    pool_rank=candidate.rank,
+                    pool_size=len(pool),
                     both=spec["source"] == "both",
                 )
             elif spec["stream"] is not None:
@@ -628,13 +554,13 @@ class RecommendationEngine:
                     both=spec["source"] == "both",
                 )
             return ScoredPick(
-                title=resolved.film.title,
-                year=resolved.film.year,
+                title=resolved.title,
+                year=resolved.year,
                 score=computed,
                 source=spec["source"],
                 reason=spec["reason"],
-                pool_rank=lbd.rank if lbd else None,
-                pool_score=lbd.score if lbd else None,
+                pool_rank=candidate.rank if candidate else None,
+                pool_score=candidate.score if candidate else None,
                 llm_confidence=spec["llm_conf"],
                 available=tuple(rule_for(sid).name for sid in available_ids),
                 resolved=resolved,
@@ -657,7 +583,14 @@ class RecommendationEngine:
         with self._db() as conn:
             for position, pick in enumerate(picks):
                 resolved: ResolvedFilm = pick.resolved
-                film_id = library.upsert_film(conn, resolved.film, now)
+                film_id = library.find_or_create_film(
+                    conn,
+                    title=resolved.title,
+                    year=resolved.year,
+                    tmdb_id=resolved.tmdb_id,
+                    justwatch_id=resolved.justwatch_id,
+                    poster_url=resolved.poster_url,
+                )
                 library.set_justwatch_match(conn, film_id, resolved.justwatch_id, resolved.poster_url)
                 available = ", ".join(pick.available) or None
                 library.add_recommendation_item(
@@ -665,8 +598,8 @@ class RecommendationEngine:
                     batch_id,
                     position,
                     film_id,
-                    resolved.film.title,
-                    resolved.film.year,
+                    resolved.title,
+                    resolved.year,
                     resolved.poster_url,
                     available,
                     pick.source,

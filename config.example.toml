@@ -16,7 +16,6 @@ country = "CA"
 # [recommend]
 # model = "deepseek-chat"
 # batch_size = 15
-# lbd_pages = 6
 # llm_share = 0.6
 # surprise_share = 0.33
 # cooldown_days = 30

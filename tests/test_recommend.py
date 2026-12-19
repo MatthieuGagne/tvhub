@@ -1,14 +1,15 @@
-import sqlite3
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 import pytest
 
+from stub_justwatch import StubJustWatch
+from stub_tmdb import StubTmdb
 from tvhub import db, library
 from tvhub.config import RecommendConfig
 from tvhub.deepseek import DeepSeekError
-from tvhub.justwatch import JustWatchMatch
-from tvhub.models import FilmInfo, SearchHit, StreamOffer
+from tvhub.models import LogRequest, SearchHit, StreamOffer
 from tvhub.recommend import (
     RecommendationEngine,
     ScoredPick,
@@ -17,6 +18,8 @@ from tvhub.recommend import (
     select_final,
     titles_match,
 )
+from tvhub.resolver import RULES
+from tvhub.tmdb import TmdbDetails, TmdbMovie
 
 
 def test_titles_match_normalizes_punctuation_case_and_and():
@@ -45,61 +48,36 @@ def test_select_final_caps_llm_share_and_keeps_order():
         _pick("L2", 98, "llm"),
         _pick("L3", 97, "llm"),
         _pick("L4", 96, "llm"),
-        _pick("B1", 70, "letterboxd"),
-        _pick("B2", 60, "letterboxd"),
+        _pick("B1", 70, "tmdb"),
+        _pick("B2", 60, "tmdb"),
     ]
     out = select_final(picks, batch_size=5, llm_share=0.6)
     assert [p.title for p in out] == ["L1", "L2", "L3", "B1", "B2"]
 
 
 def test_select_final_fills_shortage_with_overflow_llm():
-    picks = [_pick(f"L{i}", 100 - i, "llm") for i in range(6)] + [_pick("B", 10, "letterboxd")]
+    picks = [_pick(f"L{i}", 100 - i, "llm") for i in range(6)] + [_pick("B", 10, "tmdb")]
     out = select_final(picks, batch_size=5, llm_share=0.6)
     assert len(out) == 5
     assert [p.title for p in out] == ["L0", "L1", "L2", "L3", "B"]
 
 
-@dataclass
-class FakeLetterboxd:
-    film_info: dict[str, FilmInfo]
-    recs_rows: list[dict]
-    ratings: list[dict]
-    watched: list[dict]
-
-    def __post_init__(self) -> None:
-        self.logged: list[tuple[str, object]] = []
-        self.recs_calls: list[tuple[int, int]] = []
-
-    def recs(self, *, pages: int = 6, limit: int = 300) -> list[dict]:
-        self.recs_calls.append((pages, limit))
-        return list(self.recs_rows)
-
-    def cache_rows(self, kind: str, limit: int = 1000) -> list[dict]:
-        if kind == "rating":
-            return list(self.ratings)
-        if kind == "watched":
-            return list(self.watched)
-        return []
-
-    def slug_for_tmdb(self, tmdb_id: int) -> str:
-        return f"tmdb-{tmdb_id}"
-
-    def film(self, slug: str) -> FilmInfo:
-        if slug not in self.film_info:
-            from tvhub.letterboxd import LbdNotFound
-            raise LbdNotFound("film", slug)
-        return self.film_info[slug]
-
-    def log(self, slug: str, req: object) -> str:
-        self.logged.append((slug, req))
-        return "posted"
+TUBI = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1")
+HIT = SearchHit("Alpha", 2000, "https://images.justwatch.com/a.jpg", 101, "tm-1")
+BETA_HIT = SearchHit("Beta", 2001, "https://images.justwatch.com/b.jpg", 102, "tm-2")
+WATCHED_HIT = SearchHit("Watched", 1999, None, 103, "tm-3")
 
 
-class FakeJustWatch:
-    def __init__(self, hits: dict[str, tuple[SearchHit, tuple[StreamOffer, ...]]]) -> None:
-        self.hits = hits
-        self.search_calls: list[str] = []
-        self.popular_list: list[tuple[SearchHit, tuple[StreamOffer, ...]]] = []
+class FakeJustWatch(StubJustWatch):
+    def __init__(
+        self,
+        hits: dict[str, tuple[SearchHit, tuple[StreamOffer, ...]]] | None = None,
+        popular_list: list[tuple[SearchHit, tuple[StreamOffer, ...]]] | None = None,
+    ) -> None:
+        super().__init__()
+        self.hits = dict(hits or {})
+        self.popular_list = list(popular_list or [])
+        self.search_calls = []
 
     def search(self, query: str):
         self.search_calls.append(query)
@@ -126,45 +104,161 @@ class FakeLLM:
         return item
 
 
-FILM = FilmInfo("tmdb-101", "Alpha", 2000, None, None, None, 101)
-HIT = SearchHit("Alpha", 2000, "https://images.justwatch.com/a.jpg", 101, "tm-1")
-
-
-def make_engine(tmp_path: Path, llm: FakeLLM, letterboxd: FakeLetterboxd | None = None, justwatch: FakeJustWatch | None = None):
-    lb = letterboxd or FakeLetterboxd(
-        film_info={FILM.slug: FILM},
-        recs_rows=[{"name": "Alpha", "year": 2000, "url": "https://letterboxd.com/film/alpha/", "score": 19.0, "rank": 1, "reasons": []}],
-        ratings=[],
-        watched=[],
+def setup_tmdb(*, include_watched: bool = False) -> StubTmdb:
+    tmdb = StubTmdb()
+    tmdb.movies[1] = TmdbDetails(
+        1, "Seed", 1990, 100, "Dir", None, ((10, "Dir"),), ((20, "Actor"),),
     )
-    jw = justwatch or FakeJustWatch({"alpha": (HIT, (StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"),))})
+    recs = [
+        TmdbMovie(101, "Alpha", 2000, 8.5, 600),
+        TmdbMovie(102, "Beta", 2001, 7.5, 600),
+    ]
+    if include_watched:
+        recs.append(TmdbMovie(103, "Watched", 1999, 8.2, 600))
+    tmdb.recs[1] = recs
+    return tmdb
+
+
+def make_engine(
+    tmp_path: Path,
+    llm,
+    *,
+    tmdb: StubTmdb | None = None,
+    justwatch: FakeJustWatch | None = None,
+):
+    tm = tmdb if tmdb is not None else setup_tmdb()
+    jw = justwatch or FakeJustWatch({
+        "alpha": (HIT, (TUBI,)),
+        "beta": (BETA_HIT, (TUBI,)),
+        "watched": (WATCHED_HIT, (TUBI,)),
+    })
     engine = RecommendationEngine(
         tmp_path / "r.db",
-        lb,
         jw,
+        tm,
         llm,
         RecommendConfig(batch_size=2, llm_share=0.5, cooldown_days=30),
         subscribed=["tubi"],
     )
     conn = db.connect(tmp_path / "r.db")
-    library.sync_services(conn, __import__("tvhub.resolver", fromlist=["RULES"]).RULES, ["tubi"])
+    try:
+        with conn:
+            library.sync_services(conn, RULES, ["tubi"])
+    finally:
+        conn.close()
+    return engine, tm, jw
+
+
+def seed_film(
+    tmp_path: Path,
+    tmdb_id: int = 1,
+    title: str = "Seed",
+    year: int = 1990,
+    rating: float | None = 5.0,
+    *,
+    liked: bool = False,
+    seen: bool = False,
+) -> None:
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        with conn:
+            film_id = library.find_or_create_film(conn, title=title, year=year, tmdb_id=tmdb_id)
+            if seen:
+                library.add_seen_film(conn, film_id, "test", "2026-12-01T00:00:00")
+            else:
+                library.add_diary_entry(
+                    conn,
+                    film_id,
+                    LogRequest(watched_date=date(2026, 12, 1), rating=rating, liked=liked),
+                    origin="app",
+                )
+    finally:
+        conn.close()
+
+
+def test_resolve_pick_matches_year_and_returns_justwatch_fields():
+    jw = FakeJustWatch({"alpha": (HIT, (TUBI,))})
+    resolved = resolve_pick(jw, "Alpha", 2000)
+    assert resolved is not None
+    assert (
+        resolved.tmdb_id,
+        resolved.title,
+        resolved.year,
+        resolved.justwatch_id,
+        resolved.poster_url,
+    ) == (101, "Alpha", 2000, "tm-1", "https://images.justwatch.com/a.jpg")
+    assert resolved.available == ("tubi",)
+    assert resolve_pick(jw, "Alpha", 1990) is None
+    assert resolve_pick(jw, "Unknown", 2000) is None
+
+
+def test_resolve_pick_rejects_justwatch_title_mismatch():
+    jw = FakeJustWatch({"alpha": (SearchHit("Puss in Boots", 2000, None, 101, "tm-1"), ())})
+    assert resolve_pick(jw, "Alpha", 2000) is None
+
+
+def test_engine_has_no_letterboxd_attribute(tmp_path: Path):
+    engine, _, _ = make_engine(tmp_path, FakeLLM([]))
+    assert not hasattr(engine, "letterboxd")
+
+
+def test_pool_to_batch_marks_tmdb_source_and_matches_film_tmdb_id(tmp_path: Path):
+    llm = FakeLLM([
+        {"proposals": []},
+        {"picks": [{"title": "Beta", "year": 2001, "score": 55, "source": "tmdb", "reason": "pool match"}]},
+    ])
+    engine, _, _ = make_engine(tmp_path, llm)
+    seed_film(tmp_path)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    assert [i["title"] for i in result["items"]] == ["Beta"]
+    item = result["items"][0]
+    assert item["source"] == "tmdb"
+    conn = db.connect(tmp_path / "r.db")
+    row = conn.execute("SELECT tmdb_id FROM film WHERE id = ?", (item["film_id"],)).fetchone()
     conn.close()
-    return engine, lb, jw
+    assert row["tmdb_id"] == 102
 
 
-def test_resolve_pick_rejects_wrong_year_and_missing():
-    jw = FakeJustWatch({"alpha": (HIT, ())})
-    lb = FakeLetterboxd({FILM.slug: FILM}, [], [], [])
-    assert resolve_pick(jw, lb, "Alpha", 2000) is not None
-    assert resolve_pick(jw, lb, "Alpha", 1990) is None
-    assert resolve_pick(jw, lb, "Unknown", 2000) is None
+def test_tmdb_down_completes_from_llm_and_justwatch_with_note(tmp_path: Path):
+    tmdb = setup_tmdb()
+    llm = FakeLLM([
+        {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
+        {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "llm", "reason": "fits"}]},
+    ])
+    engine, _, jw = make_engine(tmp_path, llm, tmdb=tmdb)
+    seed_film(tmp_path)
+    tmdb.fail = True
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    assert [i["title"] for i in result["items"]] == ["Alpha"]
+    assert result["items"][0]["source"] == "llm"
+    assert "TMDB" in result["batch"]["note"]
+    assert jw.search_calls
 
 
-def test_resolve_pick_rejects_letterboxd_title_mismatch():
-    jw = FakeJustWatch({"alpha": (HIT, ())})
-    other = FilmInfo("tmdb-101", "Puss in Boots", 2000, None, None, None, 101)
-    lb = FakeLetterboxd({other.slug: other}, [], [], [])
-    assert resolve_pick(jw, lb, "Alpha", 2000) is None
+def test_seen_candidate_tmdb_id_in_diary_is_never_persisted(tmp_path: Path):
+    tmdb = setup_tmdb(include_watched=True)
+    llm = FakeLLM([
+        {"proposals": []},
+        {"picks": [
+            {"title": "Watched", "year": 1999, "score": 99, "source": "tmdb", "reason": "looks good"},
+            {"title": "Alpha", "year": 2000, "score": 60, "source": "tmdb", "reason": "pool match"},
+        ]},
+    ])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb)
+    seed_film(tmp_path)
+    seed_film(tmp_path, 103, "Diary Title", 1999, 4.0)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    assert [i["title"] for i in result["items"]] == ["Alpha"]
+    assert "Watched" not in llm.calls[1][1]
+    conn = db.connect(tmp_path / "r.db")
+    rows = conn.execute(
+        "SELECT i.title, f.tmdb_id FROM recommendation_item i JOIN film f ON f.id = i.film_id"
+    ).fetchall()
+    conn.close()
+    assert [(r["title"], r["tmdb_id"]) for r in rows] == [("Alpha", 101)]
 
 
 def test_refresh_persists_ranked_batch_and_excludes_watched(tmp_path: Path):
@@ -176,28 +270,12 @@ def test_refresh_persists_ranked_batch_and_excludes_watched(tmp_path: Path):
         {"picks": [
             {"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "both sources"},
             {"title": "Watched", "year": 1999, "score": 95, "source": "llm", "reason": "seen"},
-            {"title": "Beta", "year": 2001, "score": 80, "source": "letterboxd", "reason": "lbd pick"},
+            {"title": "Beta", "year": 2001, "score": 80, "source": "tmdb", "reason": "pool pick"},
         ]},
     ])
-    beta = FilmInfo("tmdb-102", "Beta", 2001, None, None, None, 102)
-    lb = FakeLetterboxd(
-        film_info={FILM.slug: FILM, beta.slug: beta},
-        recs_rows=[
-            {"name": "Alpha", "year": 2000, "url": "https://letterboxd.com/film/alpha/", "score": 19.0, "rank": 1, "reasons": []},
-            {"name": "Beta", "year": 2001, "url": "https://letterboxd.com/film/beta/", "score": 18.0, "rank": 2, "reasons": []},
-        ],
-        ratings=[],
-        watched=[{"name": "Watched", "year": 1999, "url": "https://letterboxd.com/film/watched/"}],
-    )
-    jw = FakeJustWatch({
-        "alpha": (HIT, (StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"),)),
-        "beta": (
-            SearchHit("Beta", 2001, "https://images.justwatch.com/b.jpg", 102, "tm-2"),
-            (StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/2"),),
-        ),
-        "watched": (SearchHit("Watched", 1999, None, 103, "tm-3"), ()),
-    })
-    engine, _, _ = make_engine(tmp_path, llm, lb, jw)
+    engine, _, _ = make_engine(tmp_path, llm)
+    seed_film(tmp_path)
+    seed_film(tmp_path, 103, "Watched", 1999, None, seen=True)
     result = engine.refresh()
     assert result["batch"]["status"] == "ok"
     titles = [i["title"] for i in result["items"]]
@@ -207,11 +285,8 @@ def test_refresh_persists_ranked_batch_and_excludes_watched(tmp_path: Path):
     assert alpha["reason"] == "both sources"
     assert alpha["available"] == "Tubi"
     assert alpha["score"] == score_item(llm_confidence=90, pool_rank=1, pool_size=2, both=True)
-    # second LLM call received the blind proposal and the lbd pool but not the watched film as eligible
     assert len(llm.calls) == 2
-    # watched film excluded before blend prompt
     assert "Watched" not in llm.calls[1][1]
-    assert lb.recs_calls == [(6, 300)]
 
 
 def test_unavailable_picks_are_dropped(tmp_path: Path):
@@ -219,24 +294,15 @@ def test_unavailable_picks_are_dropped(tmp_path: Path):
         {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
         {"picks": [
             {"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "fits"},
-            {"title": "Beta", "year": 2001, "score": 80, "source": "letterboxd", "reason": "lbd pick"},
+            {"title": "Beta", "year": 2001, "score": 80, "source": "tmdb", "reason": "pool pick"},
         ]},
     ])
-    beta = FilmInfo("tmdb-102", "Beta", 2001, None, None, None, 102)
-    lb = FakeLetterboxd(
-        film_info={FILM.slug: FILM, beta.slug: beta},
-        recs_rows=[
-            {"name": "Alpha", "year": 2000, "url": "https://letterboxd.com/film/alpha/", "score": 19.0, "rank": 1, "reasons": []},
-            {"name": "Beta", "year": 2001, "url": "https://letterboxd.com/film/beta/", "score": 18.0, "rank": 2, "reasons": []},
-        ],
-        ratings=[],
-        watched=[],
-    )
     jw = FakeJustWatch({
-        "alpha": (HIT, (StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"),)),
-        "beta": (SearchHit("Beta", 2001, "https://images.justwatch.com/b.jpg", 102, "tm-2"), ()),
+        "alpha": (HIT, (TUBI,)),
+        "beta": (BETA_HIT, ()),
     })
-    engine, _, _ = make_engine(tmp_path, llm, lb, jw)
+    engine, _, _ = make_engine(tmp_path, llm, justwatch=jw)
+    seed_film(tmp_path)
     result = engine.refresh()
     assert result["batch"]["status"] == "ok"
     assert [i["title"] for i in result["items"]] == ["Alpha"]
@@ -246,16 +312,15 @@ def test_unavailable_picks_are_dropped(tmp_path: Path):
 def test_streaming_candidates_are_offered_and_unavailable_ones_excluded(tmp_path: Path):
     llm = FakeLLM([
         {"proposals": []},
-        {"picks": [{"title": "Alpha", "year": 2000, "score": 91, "source": "letterboxd", "reason": "on Tubi"}]},
+        {"picks": [{"title": "Alpha", "year": 2000, "score": 91, "source": "tmdb", "reason": "on Tubi"}]},
     ])
-    jw = FakeJustWatch({"alpha": (HIT, (StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"),))})
+    jw = FakeJustWatch({"alpha": (HIT, (TUBI,))})
     jw.popular_list = [
-        (HIT, (StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"),)),
+        (HIT, (TUBI,)),
         (SearchHit("Off Service", 2001, None, 999, "tm-9"), ()),
-        (SearchHit("Also Tubi", 2002, None, 102, "tm-2"), (StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/2"),)),
+        (SearchHit("Also Tubi", 2002, None, 102, "tm-2"), (TUBI,)),
     ]
-    lb = FakeLetterboxd(film_info={FILM.slug: FILM}, recs_rows=[], ratings=[], watched=[])
-    engine, _, _ = make_engine(tmp_path, llm, lb, jw)
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=StubTmdb(), justwatch=jw)
     result = engine.refresh()
     assert result["batch"]["status"] == "ok"
     assert [i["title"] for i in result["items"]] == ["Alpha"]
@@ -266,32 +331,51 @@ def test_streaming_candidates_are_offered_and_unavailable_ones_excluded(tmp_path
     assert "Off Service" not in prompt
 
 
+def test_profile_uses_diary_ratings_deduped_per_film(tmp_path: Path):
+    engine, _, _ = make_engine(tmp_path, FakeLLM([]))
+    seed_film(tmp_path, 1, "Seed", 1990, 3.0)
+    seed_film(tmp_path, 1, "Seed", 1990, 5.0)
+    seed_film(tmp_path, 101, "Alpha", 2000, 4.0)
+    seed_film(tmp_path, 102, "Beta", 2001, None, liked=True)
+    lines = engine._build_profile().splitlines()
+    assert "Rating distribution: 5★ x1, 4★ x1" in lines
+    top_index = lines.index("Highest-rated films:")
+    assert lines[top_index + 1] == "- Seed (1990): 5 stars"
+    assert "- Alpha (2000): 4 stars" in lines
+    assert "Other liked films: Beta" in lines
+
+
 def test_failed_refresh_keeps_previous_ok_batch(tmp_path: Path):
+    tmdb = setup_tmdb()
     llm1 = FakeLLM([
         {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
         {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "fits"}]},
     ])
-    engine, _, _ = make_engine(tmp_path, llm1)
+    engine, _, _ = make_engine(tmp_path, llm1, tmdb=tmdb)
+    seed_film(tmp_path)
     first = engine.refresh()
     ok_id = first["batch"]["id"]
 
     llm2 = FakeLLM([DeepSeekError("boom")])
-    engine2, _, _ = make_engine(tmp_path, llm2)
+    engine2, _, _ = make_engine(tmp_path, llm2, tmdb=tmdb)
     with pytest.raises(DeepSeekError):
         engine2.refresh()
     latest = engine2.latest()
     assert latest["batch"]["id"] == ok_id
     assert latest["batch"]["status"] == "ok"
+    assert latest["batch"]["note"] is None
     assert latest["last_error"] is not None
     assert "boom" in latest["last_error"]
 
 
 def test_feedback_not_seen_moves_to_maybe_later_and_excludes_next_refresh(tmp_path: Path):
+    tmdb = setup_tmdb()
     llm = FakeLLM([
         {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
         {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "fits"}]},
     ])
-    engine, _, _ = make_engine(tmp_path, llm)
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb)
+    seed_film(tmp_path)
     batch = engine.refresh()
     item_id = batch["items"][0]["id"]
     engine.feedback(item_id, "not_seen")
@@ -303,10 +387,9 @@ def test_feedback_not_seen_moves_to_maybe_later_and_excludes_next_refresh(tmp_pa
         {"proposals": []},
         {"picks": []},
     ])
-    engine2, _, _ = make_engine(tmp_path, llm2)
+    engine2, _, _ = make_engine(tmp_path, llm2, tmdb=tmdb)
     with pytest.raises(ValueError, match="resolved"):
         engine2.refresh()
-    # The excluded film must not have been offered to the LLM in either prompt.
     assert "Alpha" not in llm2.calls[0][1]
     assert "Alpha" not in llm2.calls[1][1]
 
@@ -316,15 +399,16 @@ def test_feedback_seen_saves_to_diary_without_posting(tmp_path: Path):
         {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
         {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "fits"}]},
     ])
-    engine, lb, _ = make_engine(tmp_path, llm)
+    engine, _, _ = make_engine(tmp_path, llm)
+    seed_film(tmp_path)
     batch = engine.refresh()
     item_id = batch["items"][0]["id"]
-    from tvhub.models import LogRequest
-    from datetime import date
-    out = engine.feedback(item_id, "seen", LogRequest(watched_date=date(2026, 12, 17), rating=4.5, liked=True))
+    out = engine.feedback(
+        item_id, "seen", LogRequest(watched_date=date(2026, 12, 17), rating=4.5, liked=True)
+    )
     assert out["lb_sync_state"] == "pending"
     assert out["diary_entry_id"]
-    assert lb.logged == []
+    assert "error" not in out
     latest = engine.latest()
     assert latest["items"][0]["feedback"] == "seen"
 
@@ -334,22 +418,20 @@ def test_feedback_seen_without_letterboxd_slug_stays_pending(tmp_path: Path):
         {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
         {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "fits"}]},
     ])
-    engine, lb, _ = make_engine(tmp_path, llm)
+    engine, _, _ = make_engine(tmp_path, llm)
+    seed_film(tmp_path)
     batch = engine.refresh()
-    item_id = batch["items"][0]["id"]
-    film_id = batch["items"][0]["film_id"]
+    item = batch["items"][0]
     conn = db.connect(tmp_path / "r.db")
-    with conn:
-        conn.execute("UPDATE film SET letterboxd_slug = NULL WHERE id = ?", (film_id,))
+    slug = conn.execute("SELECT letterboxd_slug FROM film WHERE id = ?", (item["film_id"],)).fetchone()
     conn.close()
+    assert slug["letterboxd_slug"] is None
 
-    from datetime import date
-    from tvhub.models import LogRequest
-
-    out = engine.feedback(item_id, "seen", LogRequest(watched_date=date(2026, 12, 17), rating=4.5, liked=True))
+    out = engine.feedback(
+        item["id"], "seen", LogRequest(watched_date=date(2026, 12, 17), rating=4.5, liked=True)
+    )
     assert out["lb_sync_state"] == "pending"
     assert out["diary_entry_id"]
-    assert lb.logged == []
     latest = engine.latest()
     assert latest["items"][0]["feedback"] == "seen"
 
@@ -378,6 +460,5 @@ def test_running_batch_blocks_second_refresh(tmp_path: Path):
     with pytest.raises(Conflict):
         engine.start_refresh()
     assert engine.latest()["status"] == "running"
-    # leave no running row behind for out-of-order cleanup: run it to completion
     with pytest.raises(Exception):
         engine.run_refresh(batch_id)

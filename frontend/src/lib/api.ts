@@ -107,7 +107,7 @@ export type DiaryEntry = {
   poster_url: string | null;
 };
 
-export type RecommendationSource = 'llm' | 'letterboxd' | 'both';
+export type RecommendationSource = 'llm' | 'tmdb' | 'letterboxd' | 'both';
 export type RecommendationItem = {
   id: number;
   batch_id: number;
@@ -132,6 +132,7 @@ export type RecommendationBatch = {
   status: string;
   model: string | null;
   error: string | null;
+  note: string | null;
 };
 export type Recommendations = {
   status: 'running' | 'ok' | 'failed' | null;

@@ -1,11 +1,11 @@
 import json
 from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
 
 from fake_roku import FakeRoku
 from stub_justwatch import StubJustWatch
+from stub_tmdb import StubTmdb
 from tvhub.api import create_app
 from tvhub.config import RecommendConfig
 from tvhub.core import Hub
@@ -13,37 +13,12 @@ from tvhub.deepseek import DeepSeekClient
 from tvhub.letterboxd import Letterboxd
 from tvhub.models import SearchHit, StreamOffer
 from tvhub.roku import Roku
+from tvhub.tmdb import TmdbMovie
 
 
 def runner_factory(logged: list[list[str]]):
     def runner(args: list[str]) -> str:
         logged.append(args)
-        if args[0] == "recs":
-            return json.dumps([
-                {
-                    "name": "Alpha", "year": 2000,
-                    "url": "https://letterboxd.com/film/alpha/",
-                    "score": 19.0, "rank": 1, "reasons": [],
-                },
-                {
-                    "name": "Beta", "year": 2001,
-                    "url": "https://letterboxd.com/film/beta/",
-                    "score": 18.0, "rank": 2, "reasons": [],
-                },
-            ])
-        if args[0] == "query":
-            return "[]"
-        if args[0] == "film":
-            slug = args[1]
-            data = {
-                "alpha": ("Alpha", 2000, 101),
-                "beta": ("Beta", 2001, 102),
-            }[slug]
-            return json.dumps({
-                "uid": f"film:{data[2]}", "slug": slug, "name": data[0], "year": data[1],
-                "poster_urls": {"image230": "https://a.ltrbxd.com/x.jpg"},
-                "raw_json": {"runTime": 100}, "directors": ["Dir"],
-            })
         if args[0] == "web":
             path = args[2]
             if path.startswith("/tmdb/"):
@@ -52,8 +27,8 @@ def runner_factory(logged: list[list[str]]):
             tmdb = {"alpha": 101, "beta": 102}.get(path.strip("/").split("/")[-1], 0)
             return f'<body data-tmdb-id="{tmdb}">'
         if args[0] == "log":
-            return json.dumps({"name": "logged"})
-        return ""
+            return json.dumps({"id": "logged"})
+        raise AssertionError(f"unexpected lbd call: {args}")
 
     return runner
 
@@ -90,9 +65,18 @@ RESPONSES = [
     {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits taste"}]},
     {"picks": [
         {"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "fits taste"},
-        {"title": "Beta", "year": 2001, "score": 80, "source": "letterboxd", "reason": "lbd pick"},
+        {"title": "Beta", "year": 2001, "score": 80, "source": "tmdb", "reason": "pool pick"},
     ]},
 ]
+
+
+def make_tmdb() -> StubTmdb:
+    tmdb = StubTmdb()
+    tmdb.top = [
+        TmdbMovie(101, "Alpha", 2000, 8.5, 5000),
+        TmdbMovie(102, "Beta", 2001, 8.0, 5000),
+    ]
+    return tmdb
 
 
 def make_client(tmp_path: Path, llm, logged: list[list[str]]) -> TestClient:
@@ -104,6 +88,7 @@ def make_client(tmp_path: Path, llm, logged: list[list[str]]) -> TestClient:
         lambda: Roku("x", transport=fake.transport),
         ["tubi"],
         sleep=lambda s: None,
+        tmdb=make_tmdb(),
         deepseek=llm,
         recommend_config=RecommendConfig(batch_size=2, llm_share=0.5, cooldown_days=30),
         letterboxd_sync=True,
@@ -133,6 +118,8 @@ def test_refresh_then_get_lists_resolved_items(tmp_path: Path) -> None:
     assert alpha["source"] == "both"
     assert alpha["available"] == "Tubi"
     assert alpha["feedback"] is None
+    assert body["items"][1]["source"] == "tmdb"
+    assert logged == []
 
 
 def test_feedback_not_seen_moves_item_to_maybe_later(tmp_path: Path) -> None:

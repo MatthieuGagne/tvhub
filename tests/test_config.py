@@ -41,7 +41,7 @@ def test_recommend_section_is_read(tmp_path: Path) -> None:
     cfg = load_config(p)
     assert cfg.recommend.model == "deepseek-reasoner"
     assert cfg.recommend.batch_size == 10
-    assert cfg.recommend.lbd_pages == 3
+    assert not hasattr(cfg.recommend, "lbd_pages")
     assert cfg.recommend.llm_share == 0.5
     assert cfg.recommend.surprise_share == 0.4
     assert cfg.recommend.cooldown_days == 14
