@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -11,8 +12,8 @@ from tvhub import db, library
 from tvhub.api import create_app
 from tvhub.core import Hub
 from tvhub.justwatch import JustWatchError, JustWatchMatch
-from tvhub.letterboxd import Letterboxd
-from tvhub.models import SearchHit, StreamOffer, TouTvTitle
+from tvhub.letterboxd import Letterboxd, LbdMissing
+from tvhub.models import LogRequest, SearchHit, StreamOffer, TouTvTitle
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
 from tvhub.tmdb import TmdbDetails
@@ -632,6 +633,27 @@ def test_sync_disabled_returns_409_and_posts_nothing(tmp_path: Path) -> None:
     status = client.get("/api/letterboxd/status").json()
     assert (status["enabled"], status["counts"]["pending"]) == (False, 1)
     assert not any(args[0] == "log" for args in calls)
+
+
+def test_sync_with_missing_lbd_returns_503(tmp_path: Path) -> None:
+    def missing(args: list[str]) -> str:
+        raise LbdMissing(" ".join(args), "lbd not installed")
+
+    fake = FakeRoku()
+    hub = Hub(
+        tmp_path / "t.db", Letterboxd(missing), StubJustWatch(),
+        lambda: Roku("x", transport=fake.transport), ["tubi"],
+        sleep=lambda s: None, letterboxd_sync=True,
+    )
+    hub.startup()
+    seed_slug(hub)
+    client = TestClient(create_app(hub))
+    with hub._db() as conn:
+        fid = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
+        library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 16)), origin="app")
+    r = client.post("/api/letterboxd/sync")
+    assert r.status_code == 503
+    assert r.json()["error"] == "letterboxd_unavailable"
 
 
 def test_edit_and_delete_diary_entry(tmp_path: Path) -> None:

@@ -29,7 +29,6 @@ class LbdNotFound(LbdError):
     pass
 
 
-
 def film_url(slug: str) -> str:
     return f"https://letterboxd.com/film/{slug}/"
 

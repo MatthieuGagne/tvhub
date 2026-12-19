@@ -14,7 +14,7 @@ from .core import Conflict, Hub, NotFound
 from .deepseek import DeepSeekError, DeepSeekMissing
 from .errors import DbUnreachable, SyncDisabled
 from .justwatch import JustWatchError
-from .letterboxd import LbdError
+from .letterboxd import LbdError, LbdMissing
 from .models import LogRequest
 from .roku import RokuControlDisabled, RokuError, RokuUnreachable
 from .tmdb import TmdbError, TmdbNotFound, TmdbUnavailable
@@ -71,6 +71,7 @@ _ERRORS: list[tuple[type[Exception], int, str]] = [
     (RokuError, 502, "tv_unreachable"),
     (DeepSeekMissing, 503, "deepseek_unavailable"),
     (DeepSeekError, 502, "deepseek_error"),
+    (LbdMissing, 503, "letterboxd_unavailable"),
     (LbdError, 502, "letterboxd_error"),
     (JustWatchError, 502, "justwatch_error"),
     (TmdbNotFound, 404, "not_found"),
