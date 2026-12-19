@@ -1,0 +1,40 @@
+name: letterboxd-sync
+on:
+  schedule:
+    - cron: "0 13 * * 1"   # Monday 13:00 UTC
+  workflow_dispatch:
+concurrency:
+  group: lb-sync
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen --no-dev
+      - run: uv tool install "git+https://github.com/jamespheffernan/letterboxd-cli.git@bde41a5e39c1c5bc0feffcc45ad8e629d67408d9"
+      - name: Restore Letterboxd session
+        env:
+          LBD_SESSION: ${{ secrets.LBD_SESSION }}
+        run: |
+          mkdir -p ~/.letterboxd-cli
+          printf '%s' "$LBD_SESSION" > ~/.letterboxd-cli/session.json
+          chmod 600 ~/.letterboxd-cli/session.json
+          lbd auth status
+      - name: Write config
+        run: |
+          cat > ci.config.toml <<EOF
+          db_path = "/tmp/tvhub.db"
+          [turso]
+          url = "${{ vars.TURSO_URL }}"
+          [letterboxd]
+          sync = true
+          EOF
+      - name: Sync
+        env:
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: uv run tvhub --config ci.config.toml letterboxd sync
