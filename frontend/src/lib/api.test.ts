@@ -29,6 +29,19 @@ describe('api layer', () => {
     await expect(api.health()).rejects.toMatchObject({ code: 'server_unreachable', status: 0 });
   });
 
+  it.each([502, 503, 504])('maps non-JSON %i gateway failure to server_unreachable', async (status) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('Bad Gateway', { status, statusText: 'Bad Gateway' })));
+    await expect(api.health()).rejects.toMatchObject({ code: 'server_unreachable', status: 0 });
+  });
+
+  it('keeps the backend error code from a JSON 503', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response('{"error":"db_unreachable","detail":"x"}', { status: 503 })),
+    );
+    await expect(api.health()).rejects.toMatchObject({ code: 'db_unreachable', status: 503 });
+  });
+
   it('calls the unauthorized handler on 401', async () => {
     const onUnauthorized = vi.fn();
     setUnauthorizedHandler(onUnauthorized);

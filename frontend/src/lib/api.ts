@@ -173,6 +173,10 @@ export class ApiError extends Error {
 async function parse<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => null);
   if (!res.ok) {
+    const hasError = typeof data?.error === 'string' && data.error !== '';
+    if ((res.status === 502 || res.status === 503 || res.status === 504) && !hasError) {
+      throw new ApiError(0, 'server_unreachable', `HTTP ${res.status} ${res.statusText}`.trim());
+    }
     const detail = typeof data?.detail === 'string' ? data.detail : JSON.stringify(data?.detail ?? res.statusText);
     throw new ApiError(res.status, data?.error ?? `http_${res.status}`, detail);
   }
