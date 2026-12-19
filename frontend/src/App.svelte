@@ -24,6 +24,9 @@
   import Remote from './lib/Remote.svelte';
   import Settings from './lib/Settings.svelte';
   import TouTv from './lib/TouTv.svelte';
+  import FilmCard from './lib/FilmCard.svelte';
+  import FilmPanel from './lib/FilmPanel.svelte';
+  import type { PanelKind } from './lib/filmCard';
 
   type HeaderTv = TvState | TvStatus;
 
@@ -54,6 +57,7 @@
   let logging = $state<Session | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
+  let hitPanel = $state<{ tmdbId: number; filmId: number; kind: PanelKind } | null>(null);
   type View = 'playlists' | 'diary' | 'lookup' | 'toutv' | 'recommended' | 'remote' | 'settings';
   let view = $state<View>('lookup');
 
@@ -172,6 +176,16 @@
     }
   }
 
+  async function showHitPanel(hit: SearchHit, kind: PanelKind) {
+    error = null;
+    try {
+      const d = await api.film(`tmdb:${hit.tmdb_id}`, { title: hit.title, year: hit.year, justwatch_id: hit.justwatch_id });
+      hitPanel = { tmdbId: hit.tmdb_id, filmId: d.film.id, kind };
+    } catch (e) {
+      error = describe(e);
+    }
+  }
+
   async function play(filmId: number, plan: Plan) {
     error = null;
     busy = true;
@@ -277,29 +291,31 @@
   </form>
 
   {#if results !== null}
-    <div class="card">
-      {#if results.length === 0}
-        <p class="muted">No films found</p>
-      {:else}
+    {#if results.length === 0}
+      <div class="card"><p class="muted">No films found</p></div>
+    {:else}
+      <div class="list">
         {#each results as hit (hit.tmdb_id)}
-          <button type="button" class="result" class:available={hit.available.length > 0} disabled={busy} onclick={() => openHit(hit)}>
-            {#if hit.poster_url}<img src={hit.poster_url} alt="" />{:else}<div class="poster-placeholder" aria-hidden="true"></div>{/if}
-            <span>
-              <strong>{hit.title}</strong>
-              {#if hit.year}<span class="muted"> ({hit.year})</span>{/if}
-              {#if hit.seen}
-                <span class="seen" title="Already seen">
-                  ✓ Seen{#if hit.rating !== null} · ★ {hit.rating}{/if}{#if hit.liked} <span class="liked" title="Liked">♥</span>{/if}
-                </span>
-              {/if}
-            </span>
-            <span class="access" class:ok={hit.available.length > 0}>
-              {hit.available.length ? hit.available.join(' · ') : 'Not on your services'}
-            </span>
-          </button>
+          <FilmCard
+            title={hit.title}
+            year={hit.year}
+            posterUrl={hit.poster_url}
+            meta={[hit.seen && '✓ Seen', hit.rating !== null && `★ ${hit.rating}`, hit.liked && '♥']}
+            availability={hit.available}
+            disabled={busy}
+            onclick={() => openHit(hit)}
+            menu={[
+              { label: 'Add to playlist', action: () => showHitPanel(hit, 'playlist') },
+              { label: 'Log / rate', action: () => showHitPanel(hit, 'log') },
+            ]}
+          >
+            {#if hitPanel?.tmdbId === hit.tmdb_id}
+              <FilmPanel kind={hitPanel.kind} filmId={hitPanel.filmId} title={hit.title} ondone={() => (hitPanel = null)} />
+            {/if}
+          </FilmCard>
         {/each}
-      {/if}
-    </div>
+      </div>
+    {/if}
   {/if}
 
   {#if detail}
