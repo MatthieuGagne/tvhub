@@ -94,6 +94,29 @@ def test_session_lifecycle(conn) -> None:
     assert library.get_session(conn, 999) is None
 
 
+def test_session_rows_carry_year_channel_and_runtime(conn) -> None:
+    with conn:
+        fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
+        conn.execute("UPDATE film SET runtime = 91 WHERE id = ?", (fid,))
+        sid = library.create_session(conn, fid, "tubi", "open", NOW)
+    row = library.get_session(conn, sid)
+    assert (row["year"], row["channel_id"], row["runtime"]) == (1982, "41468", 91)
+
+
+def test_resumable_session_is_latest_closed_when_unfinished(conn) -> None:
+    with conn:
+        fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
+        s1 = library.create_session(conn, fid, "tubi", "open", NOW)
+        library.close_session(conn, s1, "unfinished", NOW)
+    assert library.resumable_session(conn)["id"] == s1
+    with conn:
+        s2 = library.create_session(conn, fid, "tubi", "open", LATER)
+    assert library.resumable_session(conn)["id"] == s1  # an open session is not resumable
+    with conn:
+        library.close_session(conn, s2, "finished", LATER)
+    assert library.resumable_session(conn) is None  # the latest closed one was finished
+
+
 def test_diary_pending_roundtrip(conn) -> None:
     req = LogRequest(date(2026, 12, 16), rating=4.5, review="Wow", liked=True, tags=("horror", "remake"))
     with conn:

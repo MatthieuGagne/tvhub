@@ -15,7 +15,8 @@ STUB_FETCHED_AT = "1970-01-01T00:00:00+00:00"
 _TOUTV_COLUMNS = "kind, slug, key, title, info, tier"
 
 _SESSION_SELECT = (
-    "SELECT s.*, f.title, f.poster_url, f.letterboxd_slug FROM play_session s JOIN film f ON f.id = s.film_id"
+    "SELECT s.*, f.title, f.year, f.runtime, f.poster_url, f.letterboxd_slug, sv.roku_channel_id AS channel_id"
+    " FROM play_session s JOIN film f ON f.id = s.film_id LEFT JOIN service sv ON sv.id = s.service_id"
 )
 
 
@@ -350,6 +351,14 @@ def latest_open_session(conn: sqlite3.Connection) -> sqlite3.Row | None:
     ).fetchone()
 
 
+def resumable_session(conn: sqlite3.Connection) -> sqlite3.Row | None:
+    """The most recently started closed session, when it was left unfinished."""
+    row = conn.execute(
+        f"{_SESSION_SELECT} WHERE s.status != 'playing' ORDER BY s.started_at DESC, s.id DESC LIMIT 1"
+    ).fetchone()
+    return row if row is not None and row["status"] == "unfinished" else None
+
+
 def set_launch_check(conn: sqlite3.Connection, session_id: int, result: str) -> None:
     conn.execute("UPDATE play_session SET launch_check = ? WHERE id = ?", (result, session_id))
 
@@ -370,6 +379,10 @@ def close_session(
         "UPDATE play_session SET status = ?, ended_at = ?, diary_entry_id = ? WHERE id = ?",
         (status, now, diary_entry_id, session_id),
     )
+
+
+def close_open_sessions(conn: sqlite3.Connection, status: str, now: str) -> None:
+    conn.execute("UPDATE play_session SET status = ?, ended_at = ? WHERE status = 'playing'", (status, now))
 
 
 def add_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str) -> int:

@@ -66,6 +66,16 @@ def test_active_app_home_is_none(roku: Roku) -> None:
     assert roku.active_app() is None
 
 
+def test_active_app_home_payload_with_id_is_none() -> None:
+    payload = (
+        '<active-app>\n'
+        '\t<app id="562859" type="home" version="26.40.12" ui-location="home">Roku Dynamic Menu</app>\n'
+        '</active-app>'
+    )
+    roku = Roku("10.0.0.5", transport=httpx.MockTransport(lambda request: httpx.Response(200, text=payload)))
+    assert roku.active_app() is None
+
+
 def test_active_app_after_launch(roku: Roku) -> None:
     roku.launch("13")
     assert roku.active_app() == App("13", "Prime Video")

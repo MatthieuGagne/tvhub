@@ -44,7 +44,6 @@ export type NowPlaying = {
   state: string;
   position_s: number | null;
   duration_s: number | null;
-  film: { session_id: number; title: string; poster_url: string | null } | null;
 };
 
 export type WatchOption = { service_name: string; subscribed: boolean };
@@ -80,15 +79,17 @@ export type Session = {
   launch_check: 'pending' | 'ok' | 'failed';
   title: string;
   poster_url: string | null;
+  year: number | null;
+  runtime: number | null;
+  channel_id: string | null;
 };
+
+export type CurrentSessions = { open: Session | null; resume: Session | null };
 
 export type TvState = 'connected' | 'unreachable' | 'control_disabled' | 'remote';
 export type PostLaunch = { key: string; settle_s: number; attempts: number; retry_s: number };
 export type EcpAction = { channel_id: string; params: Record<string, string> | null; post_launch: PostLaunch | null };
-export type RemoteContext = {
-  subscribed_channels: string[];
-  open_session: { session_id: number; title: string; poster_url: string | null; channel_id: string } | null;
-};
+export type RemoteContext = { subscribed_channels: string[] };
 export type LogBody = {
   watched_date: string;
   rating: number | null;
@@ -257,7 +258,11 @@ export const api = {
       kind: plan.kind,
     }),
   session: (id: number) => call<Session>('GET', `/api/sessions/${id}`),
-  prompt: () => call<Session | null>('GET', '/api/prompt'),
+  currentSessions: () => call<CurrentSessions>('GET', '/api/sessions/current'),
+  attach: (filmId: number, channelId: string) =>
+    call<Session>('POST', '/api/sessions/attach', { film_id: filmId, channel_id: channelId }),
+  progress: (id: number, body: { position_s: number | null; duration_s: number | null }) =>
+    call<Session>('POST', `/api/sessions/${id}/progress`, body),
   log: (id: number, body: LogBody) => call<LogResult>('POST', `/api/sessions/${id}/log`, body),
   logFilm: (filmId: number, body: LogBody) => call<LogResult>('POST', `/api/films/${filmId}/log`, body),
   close: (id: number, status: 'unfinished' | 'not_watched') =>

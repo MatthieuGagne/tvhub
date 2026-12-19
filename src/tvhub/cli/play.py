@@ -54,7 +54,7 @@ def _play(config: Config, args: argparse.Namespace) -> None:
 
 
 def _prompt(config: Config, args: argparse.Namespace) -> None:
-    session = make_hub(config).prompt()
+    session = make_hub(config).current_sessions()["open"]
     if session is None:
         print("no open session")
         return

@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import { describe, type RemoteApp } from './api';
   import { tv } from './tv';
-  import NowPlaying from './NowPlaying.svelte';
 
   let { tvDown = false }: { tvDown?: boolean } = $props();
 
@@ -113,8 +112,6 @@
 </script>
 
 <svelte:window {onkeydown} />
-
-<NowPlaying full {tvDown} />
 
 {#if error}<div class="card error">{error}</div>{/if}
 

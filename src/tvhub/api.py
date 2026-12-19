@@ -61,6 +61,16 @@ class CloseBody(BaseModel):
     status: Literal["unfinished", "not_watched"]
 
 
+class AttachBody(BaseModel):
+    film_id: int
+    channel_id: str
+
+
+class ProgressBody(BaseModel):
+    position_s: int | None = None
+    duration_s: int | None = None
+
+
 class FeedbackBody(BaseModel):
     status: Literal["seen", "not_seen", "dismissed"]
     watched_date: date | None = None
@@ -142,6 +152,10 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         background.add_task(hub.verify_launch, session_id, plan)
         return {"session_id": session_id, "plan": plan}
 
+    @app.get("/api/sessions/current")
+    def current_sessions() -> dict:
+        return hub.current_sessions()
+
     @app.get("/api/sessions/{session_id}")
     def session(session_id: int) -> dict:
         return hub.session(session_id)
@@ -149,10 +163,6 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     @app.post("/api/sessions/{session_id}/launch-check")
     def launch_check(session_id: int, body: LaunchCheckBody) -> dict:
         return hub.record_launch_check(session_id, body.ok, body.position_s, body.duration_s, body.link_source)
-
-    @app.get("/api/prompt")
-    def prompt() -> dict | None:
-        return hub.prompt()
 
     @app.post("/api/sessions/{session_id}/log")
     def log_session(session_id: int, body: LogBody, background: BackgroundTasks) -> dict:
@@ -169,6 +179,14 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     @app.post("/api/sessions/{session_id}/close")
     def close(session_id: int, body: CloseBody) -> dict:
         return hub.close(session_id, body.status)
+
+    @app.post("/api/sessions/attach")
+    def attach(body: AttachBody) -> dict:
+        return hub.attach(body.film_id, body.channel_id)
+
+    @app.post("/api/sessions/{session_id}/progress")
+    def progress(session_id: int, body: ProgressBody) -> dict:
+        return hub.record_progress(session_id, body.position_s, body.duration_s)
 
     @app.get("/api/playlists")
     def playlists() -> list[dict]:

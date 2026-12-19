@@ -405,3 +405,10 @@ def test_build_plans_includes_shudder_and_midnightpulp_in_priority_order() -> No
     ]
     assert [p.service_id for p in build_plans(list(reversed(services)), list(reversed(links)),
                                               {"shudder", "midnightpulp"})] == ["shudder", "midnightpulp"]
+
+
+def test_youtube_is_open_only_and_matches_no_justwatch_offer() -> None:
+    assert rule_for("youtube").channel_id == "837"
+    premium = StreamOffer("youtubered", "YouTube Premium", "https://www.youtube.com/watch?v=abcdefghijk")
+    assert offered_services([premium]) == set()
+    assert links_from_offers([premium]) == {}

@@ -402,17 +402,66 @@ def test_verify_launch_failure_when_tv_unreachable(env) -> None:
     assert hub.session(session_id)["launch_check"] == "failed"
 
 
-def test_prompt_and_close(env) -> None:
+def test_close_session(env) -> None:
     hub, *_ = env
-    assert hub.prompt() is None
+    assert hub.current_sessions()["open"] is None
     session_id, _ = hub.play(film_id(hub), "tubi", "open")
-    assert hub.prompt()["id"] == session_id
+    assert hub.current_sessions()["open"]["id"] == session_id
     assert hub.close(session_id, "unfinished")["status"] == "unfinished"
-    assert hub.prompt() is None
+    assert hub.current_sessions()["open"] is None
     with pytest.raises(Conflict):
         hub.close(session_id, "not_watched")
     with pytest.raises(NotFound):
         hub.close(999, "not_watched")
+
+
+def test_current_sessions_open_and_resume(env) -> None:
+    hub, *_ = env
+    assert hub.current_sessions() == {"open": None, "resume": None}
+    session_id, _ = hub.play(film_id(hub), "tubi", "open")
+    current = hub.current_sessions()
+    assert current["resume"] is None
+    assert (current["open"]["id"], current["open"]["year"], current["open"]["channel_id"]) == (session_id, 1968, "41468")
+    with hub._db() as conn:
+        runtime = library.get_film(conn, film_id(hub))["runtime"]
+    assert "runtime" in current["open"]
+    assert current["open"]["runtime"] == runtime
+    hub.close(session_id, "unfinished")
+    assert hub.current_sessions() == {"open": None, "resume": hub.session(session_id)}
+
+
+def test_attach_creates_open_session_and_closes_previous(env) -> None:
+    hub, fake, *_ = env
+    fid = film_id(hub)
+    earlier, _ = hub.play(fid, "tubi", "open")
+    fake.calls.clear()
+    session = hub.attach(fid, "13")  # Prime Video's channel
+    assert (session["service_id"], session["plan"], session["launch_check"], session["status"]) == (
+        "prime", "open", "ok", "playing",
+    )
+    assert hub.session(earlier)["status"] == "unfinished"
+    assert hub.current_sessions()["open"]["id"] == session["id"]
+    assert fake.calls == []  # attaching never talks to the TV
+
+
+def test_attach_rejects_unknown_film_and_unsubscribed_channel(env) -> None:
+    hub, *_ = env
+    with pytest.raises(NotFound):
+        hub.attach(999, "13")
+    with pytest.raises(Conflict):
+        hub.attach(film_id(hub), "291097")  # Disney+ is known but not subscribed here
+
+
+def test_record_progress(env) -> None:
+    hub, *_ = env
+    session_id, _ = hub.play(film_id(hub), "tubi", "open")
+    s = hub.record_progress(session_id, 600, 5400)
+    assert (s["last_position_s"], s["duration_s"]) == (600, 5400)
+    with pytest.raises(NotFound):
+        hub.record_progress(999, 1, 2)
+    hub.close(session_id, "unfinished")
+    with pytest.raises(Conflict):
+        hub.record_progress(session_id, 1, 2)
 
 
 def test_log_saves_to_diary_and_finishes_session(env) -> None:

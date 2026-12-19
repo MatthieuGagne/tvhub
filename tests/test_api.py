@@ -87,13 +87,14 @@ def test_play_runs_verification_then_log(setup) -> None:
     assert r.status_code == 200
     session_id = r.json()["session_id"]
     assert client.get(f"/api/sessions/{session_id}").json()["launch_check"] == "ok"
-    assert client.get("/api/prompt").json()["id"] == session_id
+    assert client.get("/api/sessions/current").json()["open"]["id"] == session_id
     r = client.post(
         f"/api/sessions/{session_id}/log",
         json={"watched_date": "2026-12-16", "rating": 4.5, "review": "Great", "liked": True, "rewatch": False, "tags": ["horror"]},
     )
     assert r.json()["lb_sync_state"] == "pending"
-    assert client.get("/api/prompt").json() is None
+    assert client.get("/api/sessions/current").json()["open"] is None
+    assert client.get("/api/prompt").status_code == 404
 
 
 def test_close(setup) -> None:
@@ -103,6 +104,30 @@ def test_close(setup) -> None:
     assert r.json()["status"] == "unfinished"
     r = client.post(f"/api/sessions/{session_id}/close", json={"status": "unfinished"})
     assert (r.status_code, r.json()["error"]) == (409, "conflict")
+
+
+def test_current_sessions_endpoint(setup) -> None:
+    client, _ = setup
+    assert client.get("/api/sessions/current").json() == {"open": None, "resume": None}
+    session_id = client.post(
+        f"/api/films/{film_id(client)}/play", json={"service_id": "tubi", "kind": "open"}
+    ).json()["session_id"]
+    body = client.get("/api/sessions/current").json()
+    assert (body["open"]["id"], body["open"]["channel_id"]) == (session_id, "41468")
+
+
+def test_attach_and_progress_endpoints(setup) -> None:
+    client, _ = setup
+    fid = film_id(client)
+    r = client.post("/api/sessions/attach", json={"film_id": fid, "channel_id": "41468"})
+    assert (r.status_code, r.json()["service_id"]) == (200, "tubi")
+    session_id = r.json()["id"]
+    r = client.post(f"/api/sessions/{session_id}/progress", json={"position_s": 61, "duration_s": 6799})
+    assert (r.json()["last_position_s"], r.json()["duration_s"]) == (61, 6799)
+    r = client.post("/api/sessions/attach", json={"film_id": fid, "channel_id": "13"})
+    assert (r.status_code, r.json()["error"]) == (409, "conflict")
+    r = client.post("/api/sessions/attach", json={"film_id": 999, "channel_id": "41468"})
+    assert (r.status_code, r.json()["error"]) == (404, "not_found")
 
 
 def test_play_returns_before_prime_post_launch_finishes(tmp_path: Path) -> None:
@@ -668,22 +693,17 @@ def test_remote_app_icon_and_launch(setup) -> None:
     assert fake.active == ("13", "Prime Video")
 
 
-def test_now_playing(setup) -> None:
+def test_now_playing_reports_tv_state_only(setup) -> None:
     client, fake = setup
     assert client.get("/api/now-playing").json() == {
-        "app": None, "state": "close", "position_s": None, "duration_s": None, "film": None,
+        "app": None, "state": "close", "position_s": None, "duration_s": None,
     }
-    session_id = client.post(
-        f"/api/films/{film_id(client)}/play", json={"service_id": "tubi", "kind": "open"}
-    ).json()["session_id"]
+    client.post(f"/api/films/{film_id(client)}/play", json={"service_id": "tubi", "kind": "open"})
     fake.state, fake.position_ms, fake.duration_ms = "play", 61_000, 6_799_000
-    body = client.get("/api/now-playing").json()
-    assert body["app"] == {"id": "41468", "name": "Tubi - Free Movies & TV"}
-    assert (body["state"], body["position_s"], body["duration_s"]) == ("play", 61, 6799)
-    assert body["film"]["session_id"] == session_id
-    assert body["film"]["title"] == "Night of the Living Dead"
-    fake.active = ("13", "Prime Video")  # another app: the session no longer describes the screen
-    assert client.get("/api/now-playing").json()["film"] is None
+    assert client.get("/api/now-playing").json() == {
+        "app": {"id": "41468", "name": "Tubi - Free Movies & TV"},
+        "state": "play", "position_s": 61, "duration_s": 6799,
+    }
 
 
 def test_db_unreachable_is_503(setup, monkeypatch) -> None:
