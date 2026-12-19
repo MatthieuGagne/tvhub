@@ -275,7 +275,7 @@
   {:else if view === 'settings'}
     <Settings onSaved={() => { error = null; refresh(); }} />
   {:else if view === 'playlists'}
-    <Playlists onplay={openFilm} />
+    <Playlists onopen={openFilm} />
   {:else if view === 'recommended'}
     <Recommended onopen={openFilm} />
   {:else if view === 'diary'}

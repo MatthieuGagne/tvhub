@@ -1,12 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, describe, type PlaylistDetail, type PlaylistSummary } from './api';
+  import FilmCard from './FilmCard.svelte';
+  import FilmPanel from './FilmPanel.svelte';
+  import type { PanelKind } from './filmCard';
 
-  let { onplay }: { onplay: (id: number) => void } = $props();
+  let { onopen }: { onopen: (id: number) => void } = $props();
 
   let playlists = $state<PlaylistSummary[] | null>(null);
   let detail = $state<PlaylistDetail | null>(null);
   let error = $state<string | null>(null);
+  let panel = $state<{ filmId: number; kind: PanelKind } | null>(null);
 
   async function load() {
     try {
@@ -25,6 +29,17 @@
       error = describe(e);
     }
   }
+
+  async function remove(filmId: number) {
+    if (!detail) return;
+    error = null;
+    try {
+      await api.removeFromPlaylist(detail.playlist.id, filmId);
+      detail = await api.playlist(detail.playlist.id);
+    } catch (e) {
+      error = describe(e);
+    }
+  }
 </script>
 
 {#if error}<div class="card error">{error}</div>{/if}
@@ -38,17 +53,21 @@
       <p class="muted">No films in this playlist.</p>
     {:else}
       {#each detail.entries as entry (entry.id)}
-        <button class="entry" onclick={() => onplay(entry.id)}>
-          {#if entry.poster_url}
-            <img src={entry.poster_url} alt="" />
-          {:else}
-            <div class="thumb" aria-hidden="true"></div>
+        <FilmCard
+          title={entry.title}
+          year={entry.year}
+          posterUrl={entry.poster_url}
+          onclick={() => onopen(entry.id)}
+          menu={[
+            { label: 'Add to playlist', action: () => (panel = { filmId: entry.id, kind: 'playlist' }) },
+            { label: 'Log / rate', action: () => (panel = { filmId: entry.id, kind: 'log' }) },
+            { label: 'Remove from playlist', action: () => remove(entry.id) },
+          ]}
+        >
+          {#if panel?.filmId === entry.id}
+            <FilmPanel kind={panel.kind} filmId={entry.id} title={entry.title} ondone={() => (panel = null)} />
           {/if}
-          <span>
-            <strong>{entry.title}</strong>
-            <span class="muted">{entry.year ?? ''}</span>
-          </span>
-        </button>
+        </FilmCard>
       {/each}
     {/if}
   </div>
@@ -70,7 +89,7 @@
 
 <style>
   h2 { font-size: 1.1rem; margin: 0; }
-  .playlist, .entry {
+  .playlist {
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -78,8 +97,5 @@
     text-align: left;
   }
   .playlist img { width: 40px; border-radius: 4px; }
-  .entry { width: 100%; display: grid; grid-template-columns: 48px 1fr; justify-content: start; }
-  .entry img, .entry .thumb { width: 48px; border-radius: 4px; }
-  .entry .thumb { aspect-ratio: 2 / 3; background: var(--border); }
-  .playlist span, .entry span { display: grid; gap: 0.15rem; }
+  .playlist span { display: grid; gap: 0.15rem; }
 </style>
