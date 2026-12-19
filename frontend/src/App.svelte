@@ -62,7 +62,11 @@
     if (isNative()) void captureVolumeKeys(tvState === 'connected');
   });
 
+  let volumeBusy = false;
+
   async function pressVolume(key: string) {
+    if (volumeBusy) return;
+    volumeBusy = true;
     try {
       await tv.press(key);
     } catch (e) {
@@ -74,6 +78,8 @@
         tvState = 'unreachable';
         tvDown = true;
       }
+    } finally {
+      volumeBusy = false;
     }
   }
 
