@@ -7,8 +7,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Now: bugs and quick fixes** ||||
-| #65 App version from the release tag | Small, and #76 needs it | S | — |
-| #76 In-app update check | Every UX release below then reaches the phone in one tap | M | #65 |
+| #76 In-app update check | Every UX release below then reaches the phone in one tap | M | — |
 | **Next: recommendations** ||||
 | #93 Seen sessions skill | Rates already-seen films 15 at a time: removes the obvious picks and gives the engine low ratings it never gets | S/M | — |
 | #94 Recommendation engine v2 | Core feature: less obvious picks, a new/old mix, feedback that teaches | L | — |
