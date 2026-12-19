@@ -49,7 +49,7 @@
         <span class="film-card-poster placeholder" aria-hidden="true">{initials(title)}</span>
       {/if}
       <span class="film-card-text">
-        <span><strong>{title}</strong>{#if year}<span class="muted"> ({year})</span>{/if}</span>
+        <span><strong>{title}</strong>{#if year}{' '}<span class="muted">({year})</span>{/if}</span>
         {#if line}<span class="muted film-card-meta">{line}</span>{/if}
         {#if tag}<span class="film-card-tag">{tag}</span>{/if}
       </span>
