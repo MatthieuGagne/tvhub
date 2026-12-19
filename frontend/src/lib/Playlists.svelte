@@ -4,13 +4,27 @@
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
   import type { PanelKind } from './filmCard';
+  import { backCloses } from './backCloses.svelte';
 
-  let { onopen }: { onopen: (id: number) => void } = $props();
+  // `playlist` is the open playlist, owned by the app's back stack: Back closes it.
+  let {
+    playlist,
+    onopen,
+    onplaylist,
+    onclose,
+  }: {
+    playlist: number | null;
+    onopen: (id: number) => void;
+    onplaylist: (id: number) => void;
+    onclose: () => void;
+  } = $props();
 
   let playlists = $state<PlaylistSummary[] | null>(null);
   let detail = $state<PlaylistDetail | null>(null);
   let error = $state<string | null>(null);
   let panel = $state<{ filmId: number; kind: PanelKind } | null>(null);
+
+  backCloses(() => panel !== null, () => (panel = null));
 
   async function load() {
     try {
@@ -21,14 +35,19 @@
   }
   onMount(load);
 
-  async function open(id: number) {
+  $effect(() => {
+    const id = playlist;
+    detail = null;
+    panel = null;
+    if (id === null) return;
     error = null;
-    try {
-      detail = await api.playlist(id);
-    } catch (e) {
-      error = describe(e);
-    }
-  }
+    api.playlist(id).then(
+      (d) => {
+        if (playlist === id) detail = d;
+      },
+      (e) => (error = describe(e)),
+    );
+  });
 
   async function remove(filmId: number) {
     if (!detail) return;
@@ -45,8 +64,11 @@
 
 {#if error}<div class="card error">{error}</div>{/if}
 
-{#if detail}
-  <button onclick={() => (detail = null)}>← Playlists</button>
+{#if playlist !== null && detail === null}
+  <button onclick={onclose}>← Playlists</button>
+  {#if !error}<p class="muted">Loading…</p>{/if}
+{:else if detail}
+  <button onclick={onclose}>← Playlists</button>
   <div class="card">
     <h2>{detail.playlist.name}</h2>
     {#if detail.playlist.description}<p class="muted">{detail.playlist.description}</p>{/if}
@@ -77,13 +99,13 @@
 {:else if playlists.length === 0}
   <div class="card"><p class="muted">No playlists yet.</p></div>
 {:else}
-  {#each playlists as playlist (playlist.id)}
-    <button class="playlist" onclick={() => open(playlist.id)}>
+  {#each playlists as item (item.id)}
+    <button class="playlist" onclick={() => onplaylist(item.id)}>
       <span>
-        <strong>{playlist.name}</strong>
-        <span class="muted">{playlist.film_count} {playlist.film_count === 1 ? 'film' : 'films'}</span>
+        <strong>{item.name}</strong>
+        <span class="muted">{item.film_count} {item.film_count === 1 ? 'film' : 'films'}</span>
       </span>
-      {#if playlist.poster_url}<img src={playlist.poster_url} alt="" />{/if}
+      {#if item.poster_url}<img src={item.poster_url} alt="" />{/if}
     </button>
   {/each}
 {/if}

@@ -6,6 +6,7 @@
   import { AD_LABEL, clock, clockTime, STATE_LABEL } from './nowPlaying';
   import { nowPlaying } from './nowPlayingStore.svelte';
   import { tv } from './tv';
+  import { backCloses } from './backCloses.svelte';
 
   let { onopen }: { onopen: (filmId: number) => void } = $props();
 
@@ -22,6 +23,8 @@
   let searching = $state(false);
   let query = $state('');
   let hits = $state<SearchHit[] | null>(null);
+  backCloses(() => logging !== null, () => (logging = null));
+  backCloses(() => searching, () => ((searching = false), (hits = null)));
 
   const v = $derived(nowPlaying.view);
   const status = $derived(

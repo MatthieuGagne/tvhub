@@ -31,6 +31,8 @@
   import FilmPanel from './lib/FilmPanel.svelte';
   import FilmInfo from './lib/FilmInfo.svelte';
   import type { PanelKind } from './lib/filmCard';
+  import { createNav, type Nav } from './lib/nav';
+  import { backCloses, useAppNav } from './lib/backCloses.svelte';
 
   type HeaderTv = TvState | TvStatus;
 
@@ -91,34 +93,69 @@
   let busy = $state(false);
   let hitPanel = $state<{ tmdbId: number; filmId: number; kind: PanelKind } | null>(null);
   type View = 'playlists' | 'diary' | 'lookup' | 'toutv' | 'recommended' | 'nowplaying' | 'remote' | 'settings';
-  let view = $state<View>('lookup');
+  // The first screen: Back from any tab returns here, and Back from here leaves the app.
+  const START: View = 'lookup';
+  let view = $state<View>(START);
+  let playlist = $state<number | null>(null);
 
-  type NavState = { view: View; ref: string; results: SearchHit[] | null; detail: FilmDetail | null };
+  type NavState = {
+    view: View;
+    ref: string;
+    results: SearchHit[] | null;
+    detail: FilmDetail | null;
+    playlist: number | null;
+  };
 
   function snapshot(): NavState {
-    return $state.snapshot({ view, ref, results, detail }) as NavState;
+    return $state.snapshot({ view, ref, results, detail, playlist }) as NavState;
   }
 
-  // Record the current screen as a new browser history entry so Back returns to the previous one.
-  function push() {
-    history.pushState(snapshot(), '');
-  }
-
-  function go(next: View) {
-    if (view === next) return;
-    view = next;
-    push();
-  }
-
-  function restore(event: PopStateEvent) {
-    const s = event.state as NavState | null;
-    if (!s) return;
+  function applyNav(s: NavState) {
     view = s.view;
     ref = s.ref;
     results = s.results;
     detail = s.detail;
+    playlist = s.playlist ?? null;
     hitPanel = null;
     error = null;
+  }
+
+  const nav = createNav<NavState>({ root: snapshot(), onRestore: applyNav, storage: localStorage });
+  useAppNav(nav as Nav<unknown>);
+  applyNav(nav.top());
+  // Called by MainActivity on Android Back; false lets Android close the app.
+  window.tvhubBack = () => {
+    if (nav.depth() === 0) return false;
+    void nav.back();
+    return true;
+  };
+
+  backCloses(() => hitPanel !== null, () => (hitPanel = null));
+  backCloses(() => logging !== null, () => (logging = null));
+
+  // Tabs sit one step above the first screen, so Back from any tab goes there; tapping the current tab
+  // again returns to its top.
+  async function go(next: View) {
+    if (view === next && nav.depth() === (next === START ? 0 : 1)) return;
+    nav.saveScroll();
+    await nav.backToRoot();
+    if (next === START) return;
+    view = next;
+    playlist = null;
+    await nav.push(snapshot());
+  }
+
+  function openSettings() {
+    if (view === 'settings') return;
+    nav.saveScroll();
+    view = 'settings';
+    void nav.push(snapshot());
+  }
+
+  function openPlaylist(id: number) {
+    nav.saveScroll();
+    playlist = id;
+    void nav.push(snapshot());
   }
 
   async function refreshTvStatus() {
@@ -140,13 +177,8 @@
     }
   }
   onMount(() => {
-    setUnauthorizedHandler(() => {
-      view = 'settings';
-    });
-    if (loadSettings().baseUrl === '' && isNative()) {
-      view = 'settings';
-    }
-    history.replaceState(snapshot(), '');
+    setUnauthorizedHandler(openSettings);
+    if (loadSettings().baseUrl === '' && isNative()) openSettings();
     const volume = isNative() ? listenVolumeKeys((key) => void pressVolume(key)) : null;
     refresh();
 
@@ -154,6 +186,7 @@
   });
 
   async function openFilm(target: number | string) {
+    nav.saveScroll();
     ref = String(target);
     view = 'lookup';
     error = null;
@@ -161,7 +194,7 @@
     results = null;
     try {
       detail = typeof target === 'number' ? await api.filmById(target) : await api.film(target);
-      push();
+      void nav.push(snapshot());
     } catch (e) {
       error = describe(e);
     } finally {
@@ -179,7 +212,7 @@
       detail = null;
       hitPanel = null;
       results = (await api.search(q)).results;
-      push();
+      void nav.replace(snapshot());
     } catch (e) {
       error = describe(e);
     } finally {
@@ -188,6 +221,7 @@
   }
 
   async function openHit(hit: SearchHit) {
+    nav.saveScroll();
     error = null;
     busy = true;
     results = null;
@@ -198,7 +232,7 @@
         year: hit.year,
         justwatch_id: hit.justwatch_id,
       });
-      push();
+      void nav.push(snapshot());
     } catch (e) {
       error = describe(e);
     } finally {
@@ -252,8 +286,6 @@
   }
 </script>
 
-<svelte:window onpopstate={restore} />
-
 <div class="status-bar" aria-hidden="true"></div>
 
 <main>
@@ -261,7 +293,7 @@
     <h1>tvhub</h1>
     <div class="row">
       {#if tvState && tvState !== 'remote'}<span><span class="dot {tvState}"></span>{TV_LABEL[tvState]}</span>{/if}
-      <button type="button" class="gear" aria-label="Settings" onclick={() => go('settings')}>⚙</button>
+      <button type="button" class="gear" aria-label="Settings" onclick={openSettings}>⚙</button>
     </div>
   </header>
 
@@ -296,7 +328,7 @@
   {:else if view === 'settings'}
     <Settings onSaved={() => { error = null; refresh(); }} />
   {:else if view === 'playlists'}
-    <Playlists onopen={openFilm} />
+    <Playlists {playlist} onopen={openFilm} onplaylist={openPlaylist} onclose={() => nav.back()} />
   {:else if view === 'recommended'}
     <Recommended onopen={openFilm} />
   {:else if view === 'diary'}
