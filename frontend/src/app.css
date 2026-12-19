@@ -70,21 +70,7 @@ button:disabled { opacity: 0.5; }
   .film-card-poster { grid-row: 1 / span 2; }
   .film-card-badge { grid-column: 2; text-align: left; }
 }
-.result { display: grid; grid-template-columns: 48px minmax(0, 1fr) minmax(0, auto); gap: 0.75rem; align-items: center; text-align: left; }
-.result > span { min-width: 0; }
-.result.available { border-color: var(--ok); }
-.result .access { font-size: 0.8rem; color: var(--muted); text-align: right; overflow-wrap: anywhere; }
-.result .access.ok { color: var(--ok); }
-.result img, .result .poster-placeholder { width: 48px; border-radius: 4px; }
-.result .poster-placeholder { aspect-ratio: 2 / 3; background: var(--border); }
-.result .seen { display: block; font-size: 0.8rem; color: var(--muted); }
-.result .seen .liked { color: #e25563; }
 select.grow { flex: 1 1 10rem; min-width: 10rem; }
-@media (max-width: 640px) {
-  .result { grid-template-columns: 48px minmax(0, 1fr); }
-  .result > img, .result > .poster-placeholder { grid-row: 1 / span 2; }
-  .result .access { grid-column: 2; text-align: left; }
-}
 .muted { color: var(--muted); }
 .where { list-style: none; margin: 0.4rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .where li { font-size: 0.85rem; padding: 0.2rem 0.6rem; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); }
