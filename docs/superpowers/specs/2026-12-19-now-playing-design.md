@@ -116,7 +116,7 @@ components) feeds both the tab and the mini strip, with a single poll loop:
   - `remaining_s = duration_s - position_s` when both are known
   - `ends_at = now + remaining_s`, null while paused
   - `can_attach = !matched && open === null && app.id ∈ subscribed_channels`
-- The client knows `subscribed_channels` from `GET /api/remote-context`.
+- The client knows `subscribed_channels` from `GET /api/remote/context`.
 
 ### New endpoints
 
