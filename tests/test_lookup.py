@@ -61,7 +61,29 @@ def test_letterboxd_ref_only_for_known_films(hub) -> None:
         h.resolve_ref("https://letterboxd.com/film/unknown-film/")
 
 
-def test_find_or_create_never_duplicates(tmp_path: Path, hub) -> None:
+def test_stale_film_refreshes_details_once(hub) -> None:
+    h, tmdb = hub
+    with h._db() as conn:
+        fid = library.find_or_create_film(conn, title="Old", year=1900, tmdb_id=348)
+    film = h.film(fid)["film"]
+    assert (film["title"], film["year"], film["runtime"], film["director"]) == ("Alien", 1979, 117, "Ridley Scott")
+    h.film(fid)
+    assert tmdb.calls == ["details"]
+
+
+def test_find_or_create_keeps_ref_owned_by_other_row(hub, caplog) -> None:
+    h, _ = hub
+    with caplog.at_level("WARNING", logger="tvhub.library"):
+        with h._db() as conn:
+            a = library.find_or_create_film(conn, title="A", year=2000, justwatch_id="tm1")
+            b = library.find_or_create_film(conn, title="B", year=2001, tmdb_id=5)
+            c = library.find_or_create_film(conn, title="B", year=2001, tmdb_id=5, justwatch_id="tm1")
+            assert c == b
+            assert library.get_film(conn, b)["justwatch_id"] is None
+    assert f"keeping existing justwatch_id; 'tm1' is already on film {a}" in caplog.text
+
+
+def test_find_or_create_never_duplicates(hub) -> None:
     h, _ = hub
     with h._db() as conn:
         a = library.find_or_create_film(conn, title="X", year=2000, justwatch_id="tm1")

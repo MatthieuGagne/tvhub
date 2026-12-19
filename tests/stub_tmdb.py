@@ -1,4 +1,4 @@
-from tvhub.tmdb import TmdbDetails, TmdbError, TmdbMovie
+from tvhub.tmdb import TmdbDetails, TmdbError, TmdbMovie, TmdbNotFound
 
 
 class StubTmdb:
@@ -28,7 +28,7 @@ class StubTmdb:
     def details(self, tmdb_id: int) -> TmdbDetails:
         self._check("details")
         if tmdb_id not in self.movies:
-            raise TmdbError(f"no movie {tmdb_id}")
+            raise TmdbNotFound(f"no movie {tmdb_id}")
         return self.movies[tmdb_id]
 
     def recommendations(self, tmdb_id: int) -> list[TmdbMovie]:

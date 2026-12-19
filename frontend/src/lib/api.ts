@@ -231,6 +231,8 @@ const MESSAGES: Record<string, string> = {
   letterboxd_unavailable: 'lbd is not installed or not on PATH on the server.',
   letterboxd_error: 'Letterboxd request failed.',
   justwatch_error: 'Could not reach JustWatch.',
+  tmdb_unavailable: 'TMDB_API_KEY is not set on the server.',
+  tmdb_error: 'The TMDB request failed.',
   toutv_error: 'Could not reach TOU.TV.',
   bad_request: 'Enter a film title or a Letterboxd link.',
   conflict: 'That action is not allowed in the current state.',

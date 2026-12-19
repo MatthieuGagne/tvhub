@@ -17,7 +17,7 @@ from .justwatch import JustWatchError
 from .letterboxd import LbdError, LbdMissing, LbdNotFound
 from .models import LogRequest
 from .roku import RokuControlDisabled, RokuError, RokuUnreachable
-from .tmdb import TmdbError
+from .tmdb import TmdbError, TmdbNotFound, TmdbUnavailable
 from .toutv import TouTvError
 
 
@@ -65,6 +65,8 @@ _ERRORS: list[tuple[type[Exception], int, str]] = [
     (LbdNotFound, 404, "not_found"),
     (LbdError, 502, "letterboxd_error"),
     (JustWatchError, 502, "justwatch_error"),
+    (TmdbNotFound, 404, "not_found"),
+    (TmdbUnavailable, 503, "tmdb_unavailable"),
     (TmdbError, 502, "tmdb_error"),
     (TouTvError, 502, "toutv_error"),
     (NotFound, 404, "not_found"),

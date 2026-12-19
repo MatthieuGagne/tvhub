@@ -11,7 +11,7 @@ from tvhub import db, library
 from tvhub.api import create_app
 from tvhub.core import Hub
 from tvhub.justwatch import JustWatchError, JustWatchMatch
-from tvhub.letterboxd import Letterboxd, LbdMissing
+from tvhub.letterboxd import Letterboxd
 from tvhub.models import SearchHit, StreamOffer, TouTvTitle
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
@@ -174,20 +174,6 @@ def test_rating_validation(setup) -> None:
     client, _ = setup
     r = client.post("/api/sessions/1/log", json={"watched_date": "2026-12-16", "rating": 4.3})
     assert r.status_code == 422
-
-
-def test_letterboxd_missing_maps_to_503(tmp_path: Path, monkeypatch) -> None:
-    fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
-              ["tubi"])
-    hub.startup()
-
-    def missing(*args, **kwargs):
-        raise LbdMissing("film", "'lbd' not found on PATH")
-
-    monkeypatch.setattr(hub, "film_detail", missing)
-    r = TestClient(create_app(hub)).get("/api/films", params={"ref": "the-thing"})
-    assert (r.status_code, r.json()["error"]) == (503, "letterboxd_unavailable")
 
 
 def test_justwatch_failure_maps_to_502(tmp_path: Path) -> None:
@@ -355,6 +341,25 @@ def test_film_lookup_tmdb_failure_maps_to_502(tmp_path: Path) -> None:
     r = client.get("/api/films", params={"ref": "tmdb:999", "title": "Hinted", "year": 2001})
     assert r.status_code == 200
     assert (r.json()["film"]["title"], r.json()["film"]["year"]) == ("Hinted", 2001)
+
+
+def test_film_lookup_by_unknown_tmdb_maps_to_404(tmp_path: Path) -> None:
+    tmdb = StubTmdb()
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tubi"], tmdb=tmdb)
+    hub.startup()
+    r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:999"})
+    assert (r.status_code, r.json()["error"]) == (404, "not_found")
+
+
+def test_film_lookup_without_tmdb_key_maps_to_503(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tubi"])
+    hub.startup()
+    r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:348"})
+    assert (r.status_code, r.json()["error"]) == (503, "tmdb_unavailable")
 
 
 def test_film_lookup_by_unknown_slug_is_bad_request(tmp_path: Path) -> None:

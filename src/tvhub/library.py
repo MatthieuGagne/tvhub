@@ -72,6 +72,15 @@ def _fill_refs(conn: sqlite3.Connection, film_id: int, refs: dict[str, object]) 
     for column, value in refs.items():
         if value is None:
             continue
+        owner = conn.execute(
+            f"SELECT id FROM film WHERE {column} = ? AND id != ?", (value, film_id)
+        ).fetchone()
+        if owner is not None:
+            log.warning(
+                "film %d: keeping existing %s; %r is already on film %d",
+                film_id, column, value, owner["id"],
+            )
+            continue
         conn.execute(
             f"""UPDATE film SET {column} = ? WHERE id = ? AND {column} IS NULL
                 AND NOT EXISTS (SELECT 1 FROM film WHERE {column} = ?)""",
@@ -92,11 +101,21 @@ def find_or_create_film(
         if row is not None:
             _fill_refs(conn, row["id"], refs)
             return row["id"]
-    cur = conn.execute(
-        """INSERT INTO film (title, year, poster_url, tmdb_id, letterboxd_slug, justwatch_id, fetched_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (title, year, poster_url, tmdb_id, letterboxd_slug, justwatch_id, STUB_FETCHED_AT),
-    )
+    try:
+        cur = conn.execute(
+            """INSERT INTO film (title, year, poster_url, tmdb_id, letterboxd_slug, justwatch_id, fetched_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (title, year, poster_url, tmdb_id, letterboxd_slug, justwatch_id, STUB_FETCHED_AT),
+        )
+    except sqlite3.IntegrityError:
+        for column in _REF_COLUMNS:
+            if refs[column] is None:
+                continue
+            row = conn.execute(f"SELECT id FROM film WHERE {column} = ?", (refs[column],)).fetchone()
+            if row is not None:
+                _fill_refs(conn, row["id"], refs)
+                return row["id"]
+        raise
     return cur.lastrowid
 
 

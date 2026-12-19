@@ -37,6 +37,10 @@ class TmdbError(Exception):
     pass
 
 
+class TmdbNotFound(TmdbError):
+    pass
+
+
 class TmdbUnavailable(TmdbError):
     """No TMDB API key is configured."""
 
@@ -92,6 +96,8 @@ class Tmdb:
             raise TmdbError(f"GET {path}: {e}") from e
         if response.status_code == 401:
             raise TmdbError("TMDB rejected the API key")
+        if response.status_code == 404:
+            raise TmdbNotFound(f"GET {path} -> HTTP 404")
         if response.status_code >= 400:
             raise TmdbError(f"GET {path} -> HTTP {response.status_code}")
         try:

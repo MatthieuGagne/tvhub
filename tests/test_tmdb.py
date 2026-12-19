@@ -3,7 +3,7 @@ import logging
 import httpx
 import pytest
 
-from tvhub.tmdb import Tmdb, TmdbError, TmdbUnavailable
+from tvhub.tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbUnavailable
 
 
 def client(routes: dict[str, dict], seen: list[httpx.Request] | None = None, key: str = "v3key") -> Tmdb:
@@ -56,7 +56,13 @@ def test_no_key_is_unavailable() -> None:
 
 
 def test_http_errors_become_tmdb_error() -> None:
+    transport = httpx.MockTransport(lambda request: httpx.Response(500, json={}))
     with pytest.raises(TmdbError):
+        Tmdb("v3key", transport=transport).details(1)
+
+
+def test_http_404_becomes_tmdb_not_found() -> None:
+    with pytest.raises(TmdbNotFound):
         client({}).details(1)
 
 
