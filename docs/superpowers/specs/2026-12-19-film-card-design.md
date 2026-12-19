@@ -47,6 +47,7 @@ Inputs:
 - `meta`: list of strings for the metadata line
 - `availability`: list of service names, or null for "unknown — no badge"
 - `variant`: compact | detailed
+- `tag` (optional chip text, e.g. TOU.TV Premium)
 - `onclick`: tap action for the whole card
 - `menu`: list of `{label, action}`; empty or absent means no ⋯ button
 - body and actions content (detailed only)
@@ -62,7 +63,7 @@ trigger the card's tap.
 | Playlists | compact | open film screen | — | none | Add to playlist, Log / rate, Remove from playlist | — |
 | Diary | compact | open film screen | watch date, `★ n`, `rewatch` | none | Add to playlist, Log / rate | review and tags below |
 | Recommended | detailed | open film screen | `n% match`, source label | yes | Add to playlist, Maybe later, Not interested | reason paragraph; visible "Seen: rate it" button |
-| TOU.TV | compact | launch on TV (unchanged) | genre, runtime (`·` replaces `\|`), `Premium` | none | none | — |
+| TOU.TV | compact | launch on TV (unchanged) | genre, runtime (`·` replaces `\|`) | none | none | Premium tag chip |
 
 Behaviour changes:
 - Playlists tap no longer plays; Play lives on the film screen.
