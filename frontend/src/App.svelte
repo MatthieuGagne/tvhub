@@ -85,6 +85,7 @@
     ref = s.ref;
     results = s.results;
     detail = s.detail;
+    hitPanel = null;
     error = null;
   }
 
@@ -149,6 +150,7 @@
     busy = true;
     try {
       detail = null;
+      hitPanel = null;
       results = (await api.search(q)).results;
       push();
     } catch (e) {
@@ -162,6 +164,7 @@
     error = null;
     busy = true;
     results = null;
+    hitPanel = null;
     try {
       detail = await api.film(`tmdb:${hit.tmdb_id}`, {
         title: hit.title,
