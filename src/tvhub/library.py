@@ -370,6 +370,80 @@ def mark_synced(conn: sqlite3.Connection, entry_id: int, now: str, lb_entry_id: 
     )
 
 
+def sync_queue(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        """SELECT d.*, f.letterboxd_slug, f.tmdb_id, f.title FROM diary_entry d JOIN film f ON f.id = d.film_id
+           WHERE d.lb_sync_state IN ('pending', 'failed') ORDER BY d.id"""
+    ).fetchall()
+
+
+def claim_diary_entry(conn: sqlite3.Connection, entry_id: int, now: str) -> bool:
+    cur = conn.execute(
+        """UPDATE diary_entry SET lb_sync_state = 'syncing', lb_claimed_at = ?
+           WHERE id = ? AND lb_sync_state IN ('pending', 'failed')""",
+        (now, entry_id),
+    )
+    return cur.rowcount == 1
+
+
+def release_claim(conn: sqlite3.Connection, entry_id: int) -> None:
+    conn.execute(
+        "UPDATE diary_entry SET lb_sync_state = 'pending', lb_claimed_at = NULL WHERE id = ? AND lb_sync_state = 'syncing'",
+        (entry_id,),
+    )
+
+
+def release_stale_claims(conn: sqlite3.Connection, before: str) -> int:
+    cur = conn.execute(
+        """UPDATE diary_entry SET lb_sync_state = 'pending', lb_claimed_at = NULL
+           WHERE lb_sync_state = 'syncing' AND lb_claimed_at < ?""",
+        (before,),
+    )
+    return cur.rowcount
+
+
+def mark_sync_failed(conn: sqlite3.Connection, entry_id: int, error: str) -> None:
+    conn.execute(
+        """UPDATE diary_entry SET lb_sync_state = CASE lb_sync_state WHEN 'syncing' THEN 'failed' ELSE lb_sync_state END,
+             lb_error = ?, lb_claimed_at = NULL WHERE id = ?""",
+        (error, entry_id),
+    )
+
+
+def sync_counts(conn: sqlite3.Connection) -> dict[str, int]:
+    rows = conn.execute("SELECT lb_sync_state, COUNT(*) AS n FROM diary_entry GROUP BY lb_sync_state").fetchall()
+    counts = {s: 0 for s in ("pending", "syncing", "synced", "failed", "dirty", "deleted")}
+    counts.update({r["lb_sync_state"]: r["n"] for r in rows})
+    return counts
+
+
+def set_film_slug(conn: sqlite3.Connection, film_id: int, slug: str) -> bool:
+    cur = conn.execute(
+        """UPDATE film SET letterboxd_slug = ? WHERE id = ?
+           AND NOT EXISTS (SELECT 1 FROM film WHERE letterboxd_slug = ? AND id != ?)""",
+        (slug, film_id, slug, film_id),
+    )
+    return cur.rowcount == 1
+
+
+def update_diary_entry(conn: sqlite3.Connection, entry_id: int, req: LogRequest) -> bool:
+    cur = conn.execute(
+        """UPDATE diary_entry SET watched_date = ?, rating = ?, liked = ?, rewatch = ?, review_text = ?, tags = ?,
+             lb_sync_state = CASE WHEN lb_sync_state IN ('synced', 'syncing') THEN 'dirty' ELSE lb_sync_state END
+           WHERE id = ? AND lb_sync_state != 'deleted'""",
+        (req.watched_date.isoformat(), req.rating, int(req.liked), int(req.rewatch), req.review,
+         ",".join(req.tags) or None, entry_id),
+    )
+    return cur.rowcount == 1
+
+
+def delete_diary_entry(conn: sqlite3.Connection, entry_id: int) -> bool:
+    cur = conn.execute(
+        "UPDATE diary_entry SET lb_sync_state = 'deleted' WHERE id = ? AND lb_sync_state != 'deleted'", (entry_id,)
+    )
+    return cur.rowcount == 1
+
+
 def list_toutv_titles(conn: sqlite3.Connection, kind: TouTvKind) -> list[sqlite3.Row]:
     return conn.execute(
         f"SELECT {_TOUTV_COLUMNS} FROM toutv_title WHERE kind = ? ORDER BY rowid", (kind,)
