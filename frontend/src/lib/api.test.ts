@@ -16,15 +16,6 @@ describe('api layer', () => {
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer tok');
   });
 
-  it('never lets an HTTP cache answer an API call', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response('{"tv":"remote"}', { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
-    await api.health();
-    const init = fetchMock.mock.calls[0][1];
-    expect(init.cache).toBe('no-store');
-    expect(new Headers(init.headers).get('cache-control')).toBe('no-cache');
-  });
-
   it('same-origin with no header when settings are empty', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);

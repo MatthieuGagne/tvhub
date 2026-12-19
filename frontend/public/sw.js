@@ -1,4 +1,5 @@
-const CACHE = 'tvhub-shell-v1';
+// v2: v1 cached API responses proxied through /_capacitor_http_interceptor_; activate deletes it.
+const CACHE = 'tvhub-shell-v2';
 const SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -30,7 +31,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/_capacitor_http_interceptor_')) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(

@@ -196,8 +196,7 @@ export function apiUrl(path: string): string {
 
 async function request<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: BodyInit, contentType?: string): Promise<T> {
   const { token } = loadSettings();
-  // The Android app kept serving API responses cached before the backend sent no-store; never reuse one.
-  const headers: Record<string, string> = { 'cache-control': 'no-cache' };
+  const headers: Record<string, string> = {};
   if (contentType) headers['content-type'] = contentType;
   if (token) headers['authorization'] = `Bearer ${token}`;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -206,7 +205,7 @@ async function request<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?
   });
   let res: Response;
   try {
-    res = await Promise.race([fetch(apiUrl(path), { method, headers, body, cache: 'no-store' }), timeout]);
+    res = await Promise.race([fetch(apiUrl(path), { method, headers, body }), timeout]);
   } catch (e) {
     if (e instanceof ApiError) throw e;
     throw new ApiError(0, 'server_unreachable', String(e));
