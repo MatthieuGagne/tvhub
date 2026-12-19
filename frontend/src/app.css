@@ -48,6 +48,27 @@ button:disabled { opacity: 0.5; }
 .film .muted { line-height: 1.35; }
 .film img, .film .poster-placeholder { width: 96px; border-radius: 6px; }
 .film .poster-placeholder { aspect-ratio: 2 / 3; background: var(--border); }
+.film-card { gap: 0.5rem; padding: 0.5rem; }
+.film-card-head { display: flex; gap: 0.25rem; align-items: center; min-width: 0; }
+.film-card-main { flex: 1; min-width: 0; display: grid; grid-template-columns: 48px minmax(0, 1fr) minmax(0, auto); gap: 0.75rem; align-items: center; text-align: left; border: 0; background: none; padding: 0.25rem; }
+.film-card.detailed .film-card-main { grid-template-columns: 96px minmax(0, 1fr) minmax(0, auto); align-items: start; }
+.film-card-poster { width: 100%; aspect-ratio: 2 / 3; border-radius: 4px; object-fit: cover; }
+.film-card.detailed .film-card-poster { border-radius: 6px; }
+.film-card-poster.placeholder { display: grid; place-items: center; background: var(--border); color: var(--muted); font-weight: 700; }
+.film-card-text { display: grid; gap: 0.15rem; min-width: 0; }
+.film-card-meta { font-size: 0.85rem; }
+.film-card-badge { font-size: 0.8rem; color: var(--muted); text-align: right; overflow-wrap: anywhere; }
+.film-card-badge.ok { color: var(--ok); }
+.film-card-tag { justify-self: start; border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 0.1rem 0.5rem; font-size: 0.75rem; }
+.film-card-more { flex-shrink: 0; min-width: 44px; border: 0; background: none; font-size: 1.25rem; }
+.film-card-menu { display: grid; gap: 0.25rem; }
+.film-card-menu button { text-align: left; }
+@media (max-width: 640px) {
+  .film-card-main { grid-template-columns: 48px minmax(0, 1fr); }
+  .film-card.detailed .film-card-main { grid-template-columns: 96px minmax(0, 1fr); }
+  .film-card-poster { grid-row: 1 / span 2; }
+  .film-card-badge { grid-column: 2; text-align: left; }
+}
 .result { display: grid; grid-template-columns: 48px minmax(0, 1fr) minmax(0, auto); gap: 0.75rem; align-items: center; text-align: left; }
 .result > span { min-width: 0; }
 .result.available { border-color: var(--ok); }

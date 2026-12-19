@@ -1,0 +1,76 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import { availabilityBadge, initials, metaLine, type MenuItem } from './filmCard';
+
+  let {
+    title,
+    year = null,
+    posterUrl = null,
+    meta = [],
+    availability = null,
+    tag = null,
+    variant = 'compact',
+    onclick,
+    disabled = false,
+    menu = [],
+    children,
+    actions,
+  }: {
+    title: string;
+    year?: number | null;
+    posterUrl?: string | null;
+    meta?: (string | number | null | undefined | false)[];
+    availability?: string[] | null;
+    tag?: string | null;
+    variant?: 'compact' | 'detailed';
+    onclick: () => void;
+    disabled?: boolean;
+    menu?: MenuItem[];
+    children?: Snippet;
+    actions?: Snippet;
+  } = $props();
+
+  let menuOpen = $state(false);
+  const line = $derived(metaLine(meta));
+  const badge = $derived(availabilityBadge(availability));
+
+  function choose(item: MenuItem) {
+    menuOpen = false;
+    item.action();
+  }
+</script>
+
+<div class="card film-card {variant}">
+  <div class="film-card-head">
+    <button type="button" class="film-card-main" {disabled} {onclick}>
+      {#if posterUrl}
+        <img class="film-card-poster" src={posterUrl} alt="" />
+      {:else}
+        <span class="film-card-poster placeholder" aria-hidden="true">{initials(title)}</span>
+      {/if}
+      <span class="film-card-text">
+        <span><strong>{title}</strong>{#if year}<span class="muted"> ({year})</span>{/if}</span>
+        {#if line}<span class="muted film-card-meta">{line}</span>{/if}
+        {#if tag}<span class="film-card-tag">{tag}</span>{/if}
+      </span>
+      {#if badge}<span class="film-card-badge" class:ok={badge.ok}>{badge.text}</span>{/if}
+    </button>
+    {#if menu.length}
+      <button
+        type="button"
+        class="film-card-more"
+        aria-label="More actions"
+        aria-expanded={menuOpen}
+        onclick={() => (menuOpen = !menuOpen)}>⋯</button>
+    {/if}
+  </div>
+  {#if menuOpen}
+    <div class="film-card-menu" role="menu">
+      {#each menu as item (item.label)}
+        <button type="button" role="menuitem" onclick={() => choose(item)}>{item.label}</button>
+      {/each}
+    </div>
+  {/if}
+  {@render children?.()}
+  {#if actions}<div class="row">{@render actions()}</div>{/if}
+</div>
