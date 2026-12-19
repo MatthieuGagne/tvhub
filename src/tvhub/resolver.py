@@ -167,6 +167,15 @@ RULES: tuple[ServiceRule, ...] = (
         url_re=r"(?!)",  # open-channel only
         post_launch_key=None,
     ),
+    ServiceRule(
+        id="youtube",
+        name="YouTube",
+        channel_id="837",
+        app_name_re=r"^YouTube$",
+        offer_service_re=r"(?!)",  # 2026-12-19: JustWatch CA has no free YouTube package (only youtubered = Premium, youtubesports)
+        url_re=r"(?!)",  # 2026-12-19: no JustWatch offers, so no video ids to deep link; open-channel / attach only
+        post_launch_key=None,
+    ),
 )
 _BY_ID = {r.id: r for r in RULES}
 
