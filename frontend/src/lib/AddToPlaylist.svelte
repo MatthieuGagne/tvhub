@@ -29,7 +29,7 @@
     try {
       const { added } = await api.addToPlaylist(playlist.id, filmId);
       message = added ? `Added to ${playlist.name}` : `Already in ${playlist.name}`;
-      ondone?.();
+      if (added) ondone?.();
     } catch (e) {
       error = describe(e);
     } finally {
