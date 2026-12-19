@@ -15,6 +15,7 @@
   import { isNative } from './lib/platform';
   import { RokuControlDisabled, RokuUnreachable } from './lib/roku';
   import { tv, type TvStatus } from './lib/tv';
+  import { captureVolumeKeys, listenVolumeKeys } from './lib/volumeKeys';
   import AddToPlaylist from './lib/AddToPlaylist.svelte';
   import Diary from './lib/Diary.svelte';
   import LogForm from './lib/LogForm.svelte';
@@ -56,6 +57,25 @@
   $effect(() => {
     nowPlaying.tvDown = tvDown;
   });
+
+  $effect(() => {
+    if (isNative()) void captureVolumeKeys(tvState === 'connected');
+  });
+
+  async function pressVolume(key: string) {
+    try {
+      await tv.press(key);
+    } catch (e) {
+      // Flipping the status turns capture off, so the next press changes the phone volume.
+      if (e instanceof RokuControlDisabled) {
+        tvState = 'control_disabled';
+        tvDown = true;
+      } else {
+        tvState = 'unreachable';
+        tvDown = true;
+      }
+    }
+  }
 
   let ref = $state('');
   let detail = $state<FilmDetail | null>(null);
@@ -122,7 +142,10 @@
       view = 'settings';
     }
     history.replaceState(snapshot(), '');
+    const volume = isNative() ? listenVolumeKeys((key) => void pressVolume(key)) : null;
     refresh();
+
+    return () => void volume?.then((h) => h.remove());
   });
 
   async function openFilm(target: number | string) {
