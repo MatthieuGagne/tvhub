@@ -240,6 +240,7 @@ export const api = {
   session: (id: number) => call<Session>('GET', `/api/sessions/${id}`),
   prompt: () => call<Session | null>('GET', '/api/prompt'),
   log: (id: number, body: LogBody) => call<LogResult>('POST', `/api/sessions/${id}/log`, body),
+  logFilm: (filmId: number, body: LogBody) => call<LogResult>('POST', `/api/films/${filmId}/log`, body),
   close: (id: number, status: 'unfinished' | 'not_watched') =>
     call<Session>('POST', `/api/sessions/${id}/close`, { status }),
   launchCheck: (

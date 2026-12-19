@@ -160,6 +160,12 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         background.add_task(hub.sync_letterboxd_quietly)
         return result
 
+    @app.post("/api/films/{film_id}/log")
+    def log_film(film_id: int, body: LogBody, background: BackgroundTasks) -> dict:
+        result = hub.log_film(film_id, body.to_request())
+        background.add_task(hub.sync_letterboxd_quietly)
+        return result
+
     @app.post("/api/sessions/{session_id}/close")
     def close(session_id: int, body: CloseBody) -> dict:
         return hub.close(session_id, body.status)

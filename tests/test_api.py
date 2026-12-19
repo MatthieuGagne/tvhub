@@ -491,6 +491,30 @@ def test_remove_film_from_playlist_errors(setup, tmp_path: Path) -> None:
         assert (r.status_code, r.json()["error"]) == (404, "not_found")
 
 
+
+def test_log_film_creates_diary_entry_and_marks_seen(setup, tmp_path: Path) -> None:
+    client, _ = setup
+    fid = film_id(client)
+    r = client.post(f"/api/films/{fid}/log", json={"watched_date": "2026-12-19", "rating": 4.0, "liked": True})
+    assert r.status_code == 200
+    assert r.json()["lb_sync_state"] == "pending"
+    entry = next(d for d in client.get("/api/diary").json() if d["film_id"] == fid)
+    assert (entry["watched_date"], entry["rating"], entry["origin"]) == ("2026-12-19", 4.0, "app")
+    conn = db.connect(tmp_path / "t.db")
+    try:
+        assert conn.execute("SELECT 1 FROM seen_film WHERE film_id = ?", (fid,)).fetchone() is not None
+    finally:
+        conn.close()
+
+
+def test_log_film_errors(setup) -> None:
+    client, _ = setup
+    r = client.post("/api/films/999/log", json={"watched_date": "2026-12-19"})
+    assert (r.status_code, r.json()["error"]) == (404, "not_found")
+    r = client.post(f"/api/films/{film_id(client)}/log", json={"watched_date": "2026-12-19", "rating": 4.3})
+    assert r.status_code == 422
+
+
 def test_unknown_playlist_is_404(setup) -> None:
     client, _ = setup
     r = client.get("/api/playlists/999")

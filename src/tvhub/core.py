@@ -467,6 +467,14 @@ class Hub:
             library.close_session(conn, session_id, "finished", self.now(), entry_id)
         return {"diary_entry_id": entry_id, "lb_sync_state": "pending"}
 
+    def log_film(self, film_id: int, req: LogRequest) -> dict:
+        with self._db() as conn:
+            if library.get_film(conn, film_id) is None:
+                raise NotFound(f"film {film_id}")
+            entry_id = library.add_diary_entry(conn, film_id, req, origin="app")
+            library.add_seen_film(conn, film_id, "diary", self.now())
+        return {"diary_entry_id": entry_id, "lb_sync_state": "pending"}
+
     def sync_letterboxd(self) -> dict:
         if self.lb_sync is None:
             raise SyncDisabled("Letterboxd sync is off on this device")
