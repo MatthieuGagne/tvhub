@@ -1,4 +1,5 @@
 import { loadSettings } from './settings';
+import { RokuControlDisabled, RokuUnreachable } from './roku';
 
 export type PlanKind = 'deep_link' | 'open';
 
@@ -280,7 +281,7 @@ export const api = {
     ),
 };
 
-const MESSAGES: Record<string, string> = {
+export const MESSAGES: Record<string, string> = {
   server_unreachable: 'Server unreachable.',
   unauthorized: 'Wrong or missing app token. Check Settings.',
   remote_mode: 'The server cannot reach the TV; use the app on home Wi-Fi.',
@@ -303,5 +304,7 @@ const MESSAGES: Record<string, string> = {
 
 export function describe(e: unknown): string {
   if (e instanceof ApiError) return `${MESSAGES[e.code] ?? e.code} (${e.message})`;
+  if (e instanceof RokuControlDisabled) return `${MESSAGES.tv_control_disabled} (${e.message})`;
+  if (e instanceof RokuUnreachable) return `${MESSAGES.tv_unreachable} (${e.message})`;
   return String(e);
 }

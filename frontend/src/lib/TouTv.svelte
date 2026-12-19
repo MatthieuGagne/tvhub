@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, describe, type TouTvKind, type TouTvTitle } from './api';
+  import { tv } from './tv';
+
+  let { tvDown = false }: { tvDown?: boolean } = $props();
 
   let kind = $state<TouTvKind>('film');
   let byKind = $state<Record<TouTvKind, TouTvTitle[] | null>>({ film: null, serie: null });
@@ -57,11 +60,12 @@
   }
 
   async function launch(title: TouTvTitle) {
+    if (tvDown) return;
     error = null;
     message = null;
     busy = true;
     try {
-      await api.toutvLaunch(title.kind, title.slug);
+      await tv.toutvLaunch(title.kind, title.slug);
       message = 'Opened on TOU.TV';
     } catch (e) {
       error = describe(e);
@@ -92,7 +96,7 @@
   <div class="card"><p class="muted">No films found</p></div>
 {:else}
   {#each filtered as title (title.slug)}
-    <button class="film-row" disabled={busy} onclick={() => launch(title)}>
+    <button class="film-row" disabled={busy || tvDown} onclick={() => launch(title)}>
       <span>
         <strong>{title.title}</strong>
         <span class="muted">{title.info}</span>

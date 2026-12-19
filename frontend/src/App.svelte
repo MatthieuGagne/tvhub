@@ -3,6 +3,7 @@
   import {
     api,
     describe,
+    MESSAGES,
     setUnauthorizedHandler,
     type FilmDetail,
     type Plan,
@@ -12,6 +13,8 @@
   } from './lib/api';
   import { loadSettings } from './lib/settings';
   import { isNative } from './lib/platform';
+  import { RokuControlDisabled, RokuUnreachable } from './lib/roku';
+  import { tv, type TvStatus } from './lib/tv';
   import AddToPlaylist from './lib/AddToPlaylist.svelte';
   import Diary from './lib/Diary.svelte';
   import LogForm from './lib/LogForm.svelte';
@@ -22,14 +25,27 @@
   import Settings from './lib/Settings.svelte';
   import TouTv from './lib/TouTv.svelte';
 
-  const TV_LABEL: Record<TvState, string> = {
+  type HeaderTv = TvState | TvStatus;
+
+  const TV_LABEL: Record<HeaderTv, string> = {
     connected: 'TV connected',
     unreachable: 'TV unreachable',
     control_disabled: 'TV control disabled',
     remote: '',
+    not_set: 'No TV selected',
   };
 
-  let tv = $state<TvState | null>(null);
+  let tvState = $state<HeaderTv | null>(null);
+  let tvDown = $state(false);
+  const downMessage = $derived(
+    !tvDown
+      ? null
+      : tvState === 'control_disabled'
+        ? MESSAGES.tv_control_disabled
+        : tvState === 'not_set'
+          ? 'No TV selected. Choose one in Settings.'
+          : MESSAGES.tv_unreachable,
+  );
   let prompt = $state<Session | null>(null);
   let ref = $state('');
   let detail = $state<FilmDetail | null>(null);
@@ -75,9 +91,20 @@
     return h ? `${h}h${String(m).padStart(2, '0')}` : `${m} min`;
   }
 
+  async function refreshTvStatus() {
+    if (isNative()) {
+      const status = await tv.status();
+      tvState = status;
+      tvDown = status !== 'connected';
+    } else {
+      tvState = (await api.health()).tv;
+      tvDown = false;
+    }
+  }
+
   async function refresh() {
     try {
-      tv = (await api.health()).tv;
+      await refreshTvStatus();
       prompt = await api.prompt();
     } catch (e) {
       error = describe(e);
@@ -149,13 +176,15 @@
     error = null;
     busy = true;
     try {
-      const { session_id } = await api.play(filmId, plan);
-      current = await api.session(session_id);
-      while (current.launch_check === 'pending') {
-        await new Promise((r) => setTimeout(r, 2000));
-        current = await api.session(session_id);
-      }
+      await tv.play(filmId, plan, (s) => (current = s));
     } catch (e) {
+      if (e instanceof RokuUnreachable) {
+        tvState = 'unreachable';
+        tvDown = true;
+      } else if (e instanceof RokuControlDisabled) {
+        tvState = 'control_disabled';
+        tvDown = true;
+      }
       error = describe(e);
     } finally {
       busy = false;
@@ -185,12 +214,12 @@
   <header>
     <h1>tvhub</h1>
     <div class="row">
-      {#if tv && tv !== 'remote'}<span><span class="dot {tv}"></span>{TV_LABEL[tv]}</span>{/if}
+      {#if tvState && tvState !== 'remote'}<span><span class="dot {tvState}"></span>{TV_LABEL[tvState]}</span>{/if}
       <button type="button" class="gear" aria-label="Settings" onclick={() => go('settings')}>⚙</button>
     </div>
   </header>
 
-  {#if error}<div class="card error">{error}</div>{/if}
+  {#if error}<div class="card error">{error}</div>{:else if downMessage}<div class="card error">{downMessage}</div>{/if}
 
   {#if logging}
     {@const activeLog = logging}
@@ -223,10 +252,10 @@
     <button class:primary={view === 'remote'} onclick={() => go('remote')}>Remote</button>
   </nav>
 
-  {#if view !== 'remote' && view !== 'settings'}<NowPlaying />{/if}
+  {#if view !== 'remote' && view !== 'settings'}<NowPlaying {tvDown} />{/if}
 
   {#if view === 'remote'}
-    <Remote />
+    <Remote {tvDown} />
   {:else if view === 'settings'}
     <Settings onSaved={() => { error = null; refresh(); }} />
   {:else if view === 'playlists'}
@@ -236,7 +265,7 @@
   {:else if view === 'diary'}
     <Diary onopen={openFilm} />
   {:else if view === 'toutv'}
-    <TouTv />
+    <TouTv {tvDown} />
   {:else}
   <form class="card" onsubmit={lookup}>
     <div class="row">

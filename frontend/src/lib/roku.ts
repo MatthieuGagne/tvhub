@@ -73,3 +73,14 @@ export class RokuClient {
     return this.http.getDataUrl(`${this.base}/query/icon/${encodeURIComponent(appId)}`, TIMEOUT_MS);
   }
 }
+
+const REMOTE_KEYS = new Set([
+  'Up', 'Down', 'Left', 'Right', 'Select', 'Back', 'Home', 'Info',
+  'Rev', 'Play', 'Fwd', 'InstantReplay',
+  'VolumeUp', 'VolumeDown', 'VolumeMute', 'Power',
+  'Backspace', 'Enter',
+]);
+
+export function isRemoteKey(key: string): boolean {
+  return REMOTE_KEYS.has(key) || (key.startsWith('Lit_') && key.length === 5);
+}
