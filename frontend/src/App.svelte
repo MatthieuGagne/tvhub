@@ -1,6 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, describe, type FilmDetail, type Plan, type SearchHit, type Session, type TvState } from './lib/api';
+  import {
+    api,
+    describe,
+    setUnauthorizedHandler,
+    type FilmDetail,
+    type Plan,
+    type SearchHit,
+    type Session,
+    type TvState,
+  } from './lib/api';
+  import { loadSettings } from './lib/settings';
   import AddToPlaylist from './lib/AddToPlaylist.svelte';
   import Diary from './lib/Diary.svelte';
   import LogForm from './lib/LogForm.svelte';
@@ -8,12 +18,14 @@
   import Playlists from './lib/Playlists.svelte';
   import Recommended from './lib/Recommended.svelte';
   import Remote from './lib/Remote.svelte';
+  import Settings from './lib/Settings.svelte';
   import TouTv from './lib/TouTv.svelte';
 
   const TV_LABEL: Record<TvState, string> = {
     connected: 'TV connected',
     unreachable: 'TV unreachable',
     control_disabled: 'TV control disabled',
+    remote: '',
   };
 
   let tv = $state<TvState | null>(null);
@@ -25,7 +37,7 @@
   let logging = $state<Session | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
-  type View = 'playlists' | 'diary' | 'lookup' | 'toutv' | 'recommended' | 'remote';
+  type View = 'playlists' | 'diary' | 'lookup' | 'toutv' | 'recommended' | 'remote' | 'settings';
   let view = $state<View>('lookup');
 
   type NavState = { view: View; ref: string; results: SearchHit[] | null; detail: FilmDetail | null };
@@ -71,6 +83,12 @@
     }
   }
   onMount(() => {
+    setUnauthorizedHandler(() => {
+      view = 'settings';
+    });
+    if (loadSettings().baseUrl === '' && location.protocol === 'https:' && location.hostname === 'localhost') {
+      view = 'settings';
+    }
     history.replaceState(snapshot(), '');
     refresh();
   });
@@ -165,7 +183,10 @@
 <main>
   <header>
     <h1>tvhub</h1>
-    {#if tv}<span><span class="dot {tv}"></span>{TV_LABEL[tv]}</span>{/if}
+    <div class="row">
+      {#if tv && tv !== 'remote'}<span><span class="dot {tv}"></span>{TV_LABEL[tv]}</span>{/if}
+      <button type="button" class="gear" aria-label="Settings" onclick={() => go('settings')}>⚙</button>
+    </div>
   </header>
 
   {#if error}<div class="card error">{error}</div>{/if}
@@ -201,10 +222,12 @@
     <button class:primary={view === 'remote'} onclick={() => go('remote')}>Remote</button>
   </nav>
 
-  {#if view !== 'remote'}<NowPlaying />{/if}
+  {#if view !== 'remote' && view !== 'settings'}<NowPlaying />{/if}
 
   {#if view === 'remote'}
     <Remote />
+  {:else if view === 'settings'}
+    <Settings onSaved={() => { error = null; refresh(); }} />
   {:else if view === 'playlists'}
     <Playlists onplay={openFilm} />
   {:else if view === 'recommended'}
@@ -297,5 +320,9 @@
       </div>
     </div>
   {/if}
-  {/if}
+{/if}
+
+<style>
+  .gear { border: 0; background: none; padding: 0.4rem 0.6rem; font-size: 1.2rem; }
+</style>
 </main>

@@ -1,0 +1,19 @@
+export type Settings = { baseUrl: string; token: string; tvIp: string | null; tvName: string | null };
+
+const KEY = 'tvhub.settings';
+const DEFAULTS: Settings = { baseUrl: '', token: '', tvIp: null, tvName: null };
+
+export function loadSettings(): Settings {
+  try {
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+export function saveSettings(patch: Partial<Settings>): Settings {
+  const next = { ...loadSettings(), ...patch };
+  next.baseUrl = next.baseUrl.trim().replace(/\/+$/, '');
+  localStorage.setItem(KEY, JSON.stringify(next));
+  return next;
+}

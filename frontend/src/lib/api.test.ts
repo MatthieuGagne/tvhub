@@ -1,0 +1,48 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api, ApiError, setUnauthorizedHandler } from './api';
+import { saveSettings } from './settings';
+
+beforeEach(() => localStorage.clear());
+afterEach(() => vi.unstubAllGlobals());
+
+describe('api layer', () => {
+  it('prefixes base URL and sends bearer token', async () => {
+    saveSettings({ baseUrl: 'https://x.run.app/', token: 'tok' });
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"tv":"remote"}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await api.health();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://x.run.app/api/health');
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer tok');
+  });
+
+  it('same-origin with no header when settings are empty', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await api.health();
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/health');
+    expect(new Headers(fetchMock.mock.calls[0][1].headers).has('authorization')).toBe(false);
+  });
+
+  it('maps network failure to server_unreachable', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(api.health()).rejects.toMatchObject({ code: 'server_unreachable', status: 0 });
+  });
+
+  it('calls the unauthorized handler on 401', async () => {
+    const onUnauthorized = vi.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"error":"unauthorized"}', { status: 401 })));
+    await expect(api.health()).rejects.toBeInstanceOf(ApiError);
+    expect(onUnauthorized).toHaveBeenCalledOnce();
+  });
+
+  it('times out after 15 s', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const p = api.health();
+    vi.advanceTimersByTime(15_000);
+    await expect(p).rejects.toMatchObject({ code: 'server_unreachable' });
+    vi.useRealTimers();
+  });
+});

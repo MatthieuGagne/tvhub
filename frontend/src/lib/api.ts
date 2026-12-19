@@ -1,3 +1,5 @@
+import { loadSettings } from './settings';
+
 export type PlanKind = 'deep_link' | 'open';
 
 export type Plan = {
@@ -60,9 +62,13 @@ export type Session = {
   poster_url: string | null;
 };
 
-export type TvState = 'connected' | 'unreachable' | 'control_disabled';
+export type TvState = 'connected' | 'unreachable' | 'control_disabled' | 'remote';
 export type PostLaunch = { key: string; settle_s: number; attempts: number; retry_s: number };
 export type EcpAction = { channel_id: string; params: Record<string, string> | null; post_launch: PostLaunch | null };
+export type RemoteContext = {
+  subscribed_channels: string[];
+  open_session: { session_id: number; title: string; poster_url: string | null; channel_id: string } | null;
+};
 export type LogBody = {
   watched_date: string;
   rating: number | null;
@@ -173,14 +179,40 @@ async function parse<T>(res: Response): Promise<T> {
   return data as T;
 }
 
-async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+const TIMEOUT_MS = 15_000;
+let onUnauthorized: () => void = () => {};
+export function setUnauthorizedHandler(fn: () => void) {
+  onUnauthorized = fn;
+}
+
+export function apiUrl(path: string): string {
+  return loadSettings().baseUrl + path;
+}
+
+async function request<T>(method: 'GET' | 'POST', path: string, body?: BodyInit, contentType?: string): Promise<T> {
+  const { token } = loadSettings();
+  const headers: Record<string, string> = {};
+  if (contentType) headers['content-type'] = contentType;
+  if (token) headers['authorization'] = `Bearer ${token}`;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ApiError(0, 'server_unreachable', 'timed out')), TIMEOUT_MS);
   });
+  let res: Response;
+  try {
+    res = await Promise.race([fetch(apiUrl(path), { method, headers, body }), timeout]);
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new ApiError(0, 'server_unreachable', String(e));
+  } finally {
+    clearTimeout(timer);
+  }
+  if (res.status === 401) onUnauthorized();
   return parse<T>(res);
 }
+
+const call = <T>(method: 'GET' | 'POST', path: string, body?: unknown) =>
+  request<T>(method, path, body === undefined ? undefined : JSON.stringify(body), body === undefined ? undefined : 'application/json');
 
 export const api = {
   health: () => call<{ tv: TvState }>('GET', '/api/health'),
@@ -196,7 +228,7 @@ export const api = {
   filmById: (id: number) => call<FilmDetail>('GET', `/api/films/${id}`),
   search: (q: string) => call<SearchResult>('GET', `/api/search?q=${encodeURIComponent(q)}`),
   play: (filmId: number, plan: Plan) =>
-    call<{ session_id: number; plan: Plan }>('POST', `/api/films/${filmId}/play`, {
+    call<{ session_id: number; plan: Plan; action?: EcpAction }>('POST', `/api/films/${filmId}/play`, {
       service_id: plan.service_id,
       kind: plan.kind,
     }),
@@ -205,6 +237,10 @@ export const api = {
   log: (id: number, body: LogBody) => call<LogResult>('POST', `/api/sessions/${id}/log`, body),
   close: (id: number, status: 'unfinished' | 'not_watched') =>
     call<Session>('POST', `/api/sessions/${id}/close`, { status }),
+  launchCheck: (
+    id: number,
+    body: { ok: boolean; position_s: number | null; duration_s: number | null; link_source: string | null },
+  ) => call<Session>('POST', `/api/sessions/${id}/launch-check`, body),
   playlists: () => call<PlaylistSummary[]>('GET', '/api/playlists'),
   playlist: (id: number) => call<PlaylistDetail>('GET', `/api/playlists/${id}`),
   addToPlaylist: (playlistId: number, filmId: number) =>
@@ -227,19 +263,23 @@ export const api = {
   },
   press: (key: string) => call<{ key: string }>('POST', `/api/remote/key/${encodeURIComponent(key)}`),
   remoteApps: () => call<RemoteApp[]>('GET', '/api/remote/apps'),
-  appIconUrl: (id: string) => `/api/remote/apps/${encodeURIComponent(id)}/icon`,
+  remoteContext: () => call<RemoteContext>('GET', '/api/remote/context'),
+  appIconUrl: (id: string) => apiUrl(`/api/remote/apps/${encodeURIComponent(id)}/icon`),
   launchApp: (id: string) => call<{ app_id: string }>('POST', `/api/remote/apps/${encodeURIComponent(id)}/launch`),
   nowPlaying: () => call<NowPlaying>('GET', '/api/now-playing'),
   toutvTitles: (kind: TouTvKind) => call<TouTvTitle[]>('GET', `/api/toutv/titles?kind=${kind}`),
   toutvRefresh: () => call<TouTvTitle[]>('POST', '/api/toutv/refresh'),
   toutvLaunch: (kind: TouTvKind, slug: string) =>
-    call<{ slug: string; kind: TouTvKind }>(
+    call<{ slug: string; kind: TouTvKind; action?: EcpAction }>(
       'POST',
       `/api/toutv/titles/${kind}/${encodeURIComponent(slug)}/launch`,
     ),
 };
 
 const MESSAGES: Record<string, string> = {
+  server_unreachable: 'Server unreachable.',
+  unauthorized: 'Wrong or missing app token. Check Settings.',
+  remote_mode: 'The server cannot reach the TV; use the app on home Wi-Fi.',
   tv_unreachable: 'TV not reachable. Is it on and on the same Wi-Fi?',
   tv_control_disabled:
     'The TV refused control. Enable Settings > System > Advanced system settings > Control by mobile apps.',
