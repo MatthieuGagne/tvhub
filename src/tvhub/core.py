@@ -454,7 +454,6 @@ class Hub:
             row = library.latest_open_session(conn)
         return dict(row) if row else None
 
-
     def current_sessions(self) -> dict:
         """The open session to match or close out, and the unfinished one to resume."""
         with self._db() as conn:
@@ -462,6 +461,27 @@ class Hub:
             resume = library.resumable_session(conn)
         return {"open": dict(open_row) if open_row else None, "resume": dict(resume) if resume else None}
 
+    def attach(self, film_id: int, channel_id: str) -> dict:
+        """Record that `film_id` is what the TV shows on `channel_id`, which tvhub did not launch."""
+        with self._db() as conn:
+            if library.get_film(conn, film_id) is None:
+                raise NotFound(f"film {film_id}")
+            service = next(
+                (s for s in library.list_services(conn, subscribed_only=True) if s.channel_id == channel_id), None
+            )
+            if service is None:
+                raise Conflict(f"no subscribed service plays on channel {channel_id}")
+            now = self.now()
+            library.close_open_sessions(conn, "unfinished", now)
+            session_id = library.create_session(conn, film_id, service.id, "open", now)
+            library.set_launch_check(conn, session_id, "ok")  # nothing was launched, so nothing to verify
+        return self.session(session_id)
+
+    def record_progress(self, session_id: int, position_s: int | None, duration_s: int | None) -> dict:
+        with self._db() as conn:
+            self._open_session(conn, session_id)
+            library.update_session_progress(conn, session_id, position_s, duration_s)
+        return self.session(session_id)
 
     def _open_session(self, conn: sqlite3.Connection, session_id: int) -> sqlite3.Row:
         row = library.get_session(conn, session_id)

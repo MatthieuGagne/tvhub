@@ -74,6 +74,13 @@ def test_record_launch_check(remote) -> None:
     assert hub.record_launch_check(failed_id, False, None, None, None)["launch_check"] == "failed"
 
 
+def test_attach_and_progress_work_in_remote_mode(remote) -> None:
+    hub, fake = remote
+    session = hub.attach(film_id(hub), "41468")
+    assert hub.record_progress(session["id"], 30, 5400)["last_position_s"] == 30
+    assert fake.calls == []
+
+
 @pytest.mark.parametrize("call", [
     lambda h: h.press("Home"), lambda h: h.remote_apps(), lambda h: h.app_icon("13"),
     lambda h: h.launch_app("13"), lambda h: h.now_playing(),

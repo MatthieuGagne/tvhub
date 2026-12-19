@@ -115,6 +115,20 @@ def test_current_sessions_endpoint(setup) -> None:
     assert (body["open"]["id"], body["open"]["channel_id"]) == (session_id, "41468")
 
 
+def test_attach_and_progress_endpoints(setup) -> None:
+    client, _ = setup
+    fid = film_id(client)
+    r = client.post("/api/sessions/attach", json={"film_id": fid, "channel_id": "41468"})
+    assert (r.status_code, r.json()["service_id"]) == (200, "tubi")
+    session_id = r.json()["id"]
+    r = client.post(f"/api/sessions/{session_id}/progress", json={"position_s": 61, "duration_s": 6799})
+    assert (r.json()["last_position_s"], r.json()["duration_s"]) == (61, 6799)
+    r = client.post("/api/sessions/attach", json={"film_id": fid, "channel_id": "13"})
+    assert (r.status_code, r.json()["error"]) == (409, "conflict")
+    r = client.post("/api/sessions/attach", json={"film_id": 999, "channel_id": "41468"})
+    assert (r.status_code, r.json()["error"]) == (404, "not_found")
+
+
 def test_play_returns_before_prime_post_launch_finishes(tmp_path: Path) -> None:
     import socket
     import threading

@@ -426,6 +426,40 @@ def test_current_sessions_open_and_resume(env) -> None:
     assert hub.current_sessions() == {"open": None, "resume": hub.session(session_id)}
 
 
+def test_attach_creates_open_session_and_closes_previous(env) -> None:
+    hub, fake, *_ = env
+    fid = film_id(hub)
+    earlier, _ = hub.play(fid, "tubi", "open")
+    fake.calls.clear()
+    session = hub.attach(fid, "13")  # Prime Video's channel
+    assert (session["service_id"], session["plan"], session["launch_check"], session["status"]) == (
+        "prime", "open", "ok", "playing",
+    )
+    assert hub.session(earlier)["status"] == "unfinished"
+    assert hub.current_sessions()["open"]["id"] == session["id"]
+    assert fake.calls == []  # attaching never talks to the TV
+
+
+def test_attach_rejects_unknown_film_and_unsubscribed_channel(env) -> None:
+    hub, *_ = env
+    with pytest.raises(NotFound):
+        hub.attach(999, "13")
+    with pytest.raises(Conflict):
+        hub.attach(film_id(hub), "291097")  # Disney+ is known but not subscribed here
+
+
+def test_record_progress(env) -> None:
+    hub, *_ = env
+    session_id, _ = hub.play(film_id(hub), "tubi", "open")
+    s = hub.record_progress(session_id, 600, 5400)
+    assert (s["last_position_s"], s["duration_s"]) == (600, 5400)
+    with pytest.raises(NotFound):
+        hub.record_progress(999, 1, 2)
+    hub.close(session_id, "unfinished")
+    with pytest.raises(Conflict):
+        hub.record_progress(session_id, 1, 2)
+
+
 def test_log_saves_to_diary_and_finishes_session(env) -> None:
     hub, _, runner, _ = env
     session_id, _ = hub.play(film_id(hub), "tubi", "open")

@@ -381,6 +381,10 @@ def close_session(
     )
 
 
+def close_open_sessions(conn: sqlite3.Connection, status: str, now: str) -> None:
+    conn.execute("UPDATE play_session SET status = ?, ended_at = ? WHERE status = 'playing'", (status, now))
+
+
 def add_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str) -> int:
     cur = conn.execute(
         """INSERT INTO diary_entry (film_id, watched_date, rating, liked, rewatch, review_text, tags, origin)
