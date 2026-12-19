@@ -41,7 +41,7 @@
 {#if status && (waiting > 0 || changes > 0 || status.enabled)}
   <div class="card">
     {#if waiting > 0}
-      <div>{waiting} waiting for Letterboxd · copied every Monday</div>
+      <div>{waiting} waiting for Letterboxd · copied when the PC syncs</div>
     {/if}
     {#if changes > 0}
       <div>{changes} changes not copied to Letterboxd</div>

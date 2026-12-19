@@ -762,3 +762,10 @@ def test_retry_pending_removed_and_startup_syncs_pending(tmp_path: Path) -> None
     hub.startup()
     assert hub.letterboxd_status()["counts"]["synced"] == 1
     assert any(args[0] == "log" for args in calls)
+
+
+def test_api_json_is_not_cached_but_icons_are(setup) -> None:
+    client, _ = setup
+    assert client.get("/api/diary").headers["cache-control"] == "no-store"
+    assert client.get("/api/remote/apps/13/icon").headers["cache-control"] == "max-age=86400"
+    assert client.get("/").headers["cache-control"] == "no-cache"

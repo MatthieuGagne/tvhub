@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, type NowPlaying } from './api';
+  import type { NowPlaying } from './api';
+  import { tv } from './tv';
 
-  let { full = false }: { full?: boolean } = $props();
+  let { full = false, tvDown = false }: { full?: boolean; tvDown?: boolean } = $props();
 
   const POLL_MS = 2000;
   const STATE_LABEL: Record<string, string> = { play: 'Playing', pause: 'Paused', buffer: 'Buffering' };
@@ -17,9 +18,12 @@
   }
 
   async function poll() {
-    if (document.hidden) return;
+    if (tvDown || document.hidden) {
+      if (tvDown) np = null;
+      return;
+    }
     try {
-      np = await api.nowPlaying();
+      np = await tv.nowPlaying();
     } catch {
       np = null; // the header's TV status indicator reports why
     }
@@ -44,7 +48,7 @@
 {#if np?.app && (full || playing)}
   <div class="card nowplaying" class:mini={!full}>
     <div class="row">
-      {#if full}<img class="icon" src={api.appIconUrl(np.app.id)} alt="" />{/if}
+      {#if full}{#await tv.iconUrl(np.app.id) then src}<img class="icon" {src} alt="" />{:catch}{/await}{/if}
       {#if np.film?.poster_url && full}<img class="poster" src={np.film.poster_url} alt="" />{/if}
       <div class="grow">
         <strong>{np.film?.title ?? np.app.name}</strong>

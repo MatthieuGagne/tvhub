@@ -1,5 +1,6 @@
 """FastAPI routes. Thin: every route delegates to Hub."""
 
+import hmac
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
@@ -12,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from .core import Conflict, Hub, NotFound
 from .deepseek import DeepSeekError, DeepSeekMissing
-from .errors import DbUnreachable, SyncDisabled
+from .errors import DbUnreachable, RemoteModeDisabled, SyncDisabled
 from .justwatch import JustWatchError
 from .letterboxd import LbdError, LbdMissing
 from .models import LogRequest
@@ -24,6 +25,13 @@ from .toutv import TouTvError
 class PlayBody(BaseModel):
     service_id: str
     kind: Literal["deep_link", "open"]
+
+
+class LaunchCheckBody(BaseModel):
+    ok: bool
+    position_s: int | None = None
+    duration_s: int | None = None
+    link_source: str | None = None
 
 
 class LogBody(BaseModel):
@@ -79,14 +87,26 @@ _ERRORS: list[tuple[type[Exception], int, str]] = [
     (TmdbError, 502, "tmdb_error"),
     (TouTvError, 502, "toutv_error"),
     (SyncDisabled, 409, "sync_disabled"),
+    (RemoteModeDisabled, 409, "remote_mode"),
     (NotFound, 404, "not_found"),
     (Conflict, 409, "conflict"),
     (ValueError, 400, "bad_request"),
 ]
 
 
-def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
+def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None = None) -> FastAPI:
     app = FastAPI(title="tvhub")
+
+    if api_token:
+        expected = f"Bearer {api_token}".encode()
+
+        @app.middleware("http")
+        async def require_token(request: Request, call_next):
+            if request.url.path.startswith("/api/"):
+                given = request.headers.get("authorization", "").encode()
+                if not hmac.compare_digest(given, expected):
+                    return JSONResponse({"error": "unauthorized", "detail": "missing or wrong token"}, status_code=401)
+            return await call_next(request)
 
     for exc_type, status, code in _ERRORS:
 
@@ -116,6 +136,8 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
     @app.post("/api/films/{film_id}/play")
     def play(film_id: int, body: PlayBody, background: BackgroundTasks) -> dict:
         session_id, plan = hub.play(film_id, body.service_id, body.kind)
+        if hub.remote:
+            return {"session_id": session_id, "plan": plan, "action": hub.ecp_action(plan)}
         background.add_task(hub.post_launch, plan)
         background.add_task(hub.verify_launch, session_id, plan)
         return {"session_id": session_id, "plan": plan}
@@ -123,6 +145,10 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
     @app.get("/api/sessions/{session_id}")
     def session(session_id: int) -> dict:
         return hub.session(session_id)
+
+    @app.post("/api/sessions/{session_id}/launch-check")
+    def launch_check(session_id: int, body: LaunchCheckBody) -> dict:
+        return hub.record_launch_check(session_id, body.ok, body.position_s, body.duration_s, body.link_source)
 
     @app.get("/api/prompt")
     def prompt() -> dict | None:
@@ -210,6 +236,10 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
     def toutv_launch(kind: Literal["film", "serie"], slug: str) -> dict:
         return hub.launch_toutv(kind, slug)
 
+    @app.get("/api/remote/context")
+    def remote_context() -> dict:
+        return hub.remote_context()
+
     @app.post("/api/remote/key/{key:path}")
     def press(key: str) -> dict:
         hub.press(key)
@@ -234,9 +264,13 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
         return hub.now_playing()
 
     @app.middleware("http")
-    async def revalidate_html(request: Request, call_next):
+    async def cache_policy(request: Request, call_next):
         response = await call_next(request)
-        if request.url.path == "/" or request.url.path.endswith(".html"):
+        path = request.url.path
+        if path.startswith("/api/") and "cache-control" not in response.headers:
+            # The Android WebView otherwise serves stale API JSON from its HTTP cache.
+            response.headers["Cache-Control"] = "no-store"
+        elif path == "/" or path.endswith(".html"):
             response.headers["Cache-Control"] = "no-cache"
         return response
 

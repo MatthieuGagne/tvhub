@@ -1,7 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, describe, type RemoteApp } from './api';
+  import { describe, type RemoteApp } from './api';
+  import { tv } from './tv';
   import NowPlaying from './NowPlaying.svelte';
+
+  let { tvDown = false }: { tvDown?: boolean } = $props();
 
   type Button = { key: string; label: string; title: string };
 
@@ -43,9 +46,10 @@
   let queue: Promise<void> = Promise.resolve();
 
   function press(key: string) {
+    if (tvDown) return;
     queue = queue.then(async () => {
       try {
-        await api.press(key);
+        await tv.press(key);
         error = null;
       } catch (e) {
         error = describe(e);
@@ -54,8 +58,9 @@
   }
 
   async function launch(app: RemoteApp) {
+    if (tvDown) return;
     try {
-      await api.launchApp(app.id);
+      await tv.launchApp(app.id);
       error = null;
     } catch (e) {
       error = describe(e);
@@ -98,8 +103,9 @@
   }
 
   onMount(async () => {
+    if (tvDown) return;
     try {
-      apps = await api.remoteApps();
+      apps = await tv.apps();
     } catch (e) {
       error = describe(e);
     }
@@ -108,22 +114,22 @@
 
 <svelte:window {onkeydown} />
 
-<NowPlaying full />
+<NowPlaying full {tvDown} />
 
 {#if error}<div class="card error">{error}</div>{/if}
 
 <div class="card remote">
   <div class="dpad">
-    <button class="up" title="Up" onclick={() => press('Up')}>▲</button>
-    <button class="left" title="Left" onclick={() => press('Left')}>◀</button>
-    <button class="ok primary" title="OK" onclick={() => press('Select')}>OK</button>
-    <button class="right" title="Right" onclick={() => press('Right')}>▶</button>
-    <button class="down" title="Down" onclick={() => press('Down')}>▼</button>
+    <button class="up" title="Up" disabled={tvDown} onclick={() => press('Up')}>▲</button>
+    <button class="left" title="Left" disabled={tvDown} onclick={() => press('Left')}>◀</button>
+    <button class="ok primary" title="OK" disabled={tvDown} onclick={() => press('Select')}>OK</button>
+    <button class="right" title="Right" disabled={tvDown} onclick={() => press('Right')}>▶</button>
+    <button class="down" title="Down" disabled={tvDown} onclick={() => press('Down')}>▼</button>
   </div>
   {#each GROUPS as group, i (i)}
     <div class="keys">
       {#each group as b (b.key)}
-        <button title={b.title} aria-label={b.title} onclick={() => press(b.key)}>
+        <button title={b.title} aria-label={b.title} disabled={tvDown} onclick={() => press(b.key)}>
           {#if b.key === 'Power'}
             <svg class="power" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 3v9" />
@@ -141,6 +147,7 @@
     autocapitalize="off"
     spellcheck="false"
     value={SENTINEL}
+    disabled={tvDown}
     {onbeforeinput}
     onkeydown={onfieldkeydown}
     oninput={keepSentinel}
@@ -153,8 +160,8 @@
   <div class="card">
     <div class="apps">
       {#each apps as app (app.id)}
-        <button class="app" class:subscribed={app.subscribed} title={app.name} onclick={() => launch(app)}>
-          <img src={api.appIconUrl(app.id)} alt={app.name} loading="lazy" />
+        <button class="app" class:subscribed={app.subscribed} title={app.name} disabled={tvDown} onclick={() => launch(app)}>
+          {#await tv.iconUrl(app.id) then src}<img {src} alt={app.name} loading="lazy" />{:catch}{/await}
         </button>
       {/each}
     </div>

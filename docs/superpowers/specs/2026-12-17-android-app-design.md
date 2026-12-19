@@ -1,7 +1,8 @@
 # tvhub — Android app (no terminal)
 
 Date: 2026-12-17
-Status: approved in brainstorming; awaiting written-spec review
+Status: approved in brainstorming; revised 2026-12-18 after Letterboxd
+independence (#54)
 
 ## 1. Purpose
 
@@ -9,8 +10,9 @@ Use tvhub on the Android phone as an installed app, with no terminal (no
 Termux) and nothing running at home except the TV.
 
 - Only the phone needs to be running; there is no always-on home machine.
-- The PC app keeps working against the same data. The Letterboxd importer stays
-  PC-only.
+- The PC app keeps working against the same data.
+- Letterboxd stays on the PC. The cloud backend never runs `lbd`; diary entries
+  logged on the phone wait in Turso as `pending` until the PC syncs them.
 - Free tier hosting.
 
 Out of scope: Play Store publishing, iOS, offline mode, more than one user,
@@ -45,6 +47,11 @@ the 65" Sharp Roku TV (Roku OS 16.0.4, model 7209X) at `192.168.1.66`:
   phone → Roku worked). The phone → Roku path worked in every test.
 - The Turso database is in `aws-ca-central-1` (Montreal).
 
+Since then (2026-12-18, #54): Letterboxd's Cloudflare blocks GitHub-hosted
+runners, so the weekly sync Action was removed (`13c2207`). Datacenter IPs such
+as Cloud Run's are assumed blocked too; nothing in this design calls Letterboxd
+from the cloud.
+
 ## 3. Architecture
 
 ```mermaid
@@ -54,6 +61,8 @@ flowchart LR
   pc[PC app<br/>local backend] --> turso
   phone -->|ECP :8060, home Wi‑Fi| roku[Roku]
   pc -->|ECP :8060| roku
+  cloud --> tmdb[TMDB, JustWatch, DeepSeek]
+  pc -->|lbd, on demand| lb[Letterboxd]
 ```
 
 - **Cloud backend:** the existing FastAPI app, in a container on Google Cloud
@@ -94,9 +103,18 @@ In `direct` mode the play and launch responses keep their current shape.
 
 ### 4.3 Packaging
 
-- A `Dockerfile`: Python 3.13, dependencies via uv, `tvhub serve`.
+- A `Dockerfile`: Python 3.13, dependencies via uv, `tvhub serve`. No `lbd`.
 - The container's file system is ephemeral; the embedded Turso replica is
   rebuilt on each cold start.
+
+### 4.4 Letterboxd and TMDB
+
+- The cloud config has no `[letterboxd]` section, so sync is off there:
+  `GET /api/letterboxd/status` reports `enabled: false` and
+  `POST /api/letterboxd/sync` returns the existing `409 sync_disabled`.
+- Film details come from TMDB, so the backend needs `TMDB_API_KEY`.
+- The diary card says entries are copied when the PC syncs, not "every Monday"
+  (that Action no longer exists).
 
 ## 5. Android app
 
@@ -148,16 +166,17 @@ list, app icon, active app, media player state, device info.
 | Backend unreachable | Error banner reads "Server unreachable" instead of "Failed to fetch" |
 | Missing or wrong token (`401`) | Open the settings screen |
 | Turso unreachable | Existing `503 db_unreachable` |
+| Letterboxd sync on the phone | No "Sync now" button (`enabled: false`); the diary card shows how many entries wait for the PC |
 
 ## 7. Deployment and distribution
 
 - **Backend:**
   - A GitHub Actions workflow builds the image and deploys to Cloud Run on
-    every push to `main`.
+    every push to `master`.
   - Settings: minimum instances 0, CPU allocated only during requests, 1 vCPU,
     512 MiB.
-  - The Turso token, the DeepSeek key and the app token come from Secret
-    Manager.
+  - The Turso token, the DeepSeek key, the TMDB key and the app token come
+    from Secret Manager.
 - **APK:**
   - A GitHub Actions workflow builds the APK with a fixed signing key stored
     as a GitHub secret, and attaches it to a GitHub Release.
@@ -193,3 +212,5 @@ list, app icon, active app, media player state, device info.
   during the session; verify at setup.
 - **The PC app's TV control stays unreliable** until the home Wi‑Fi issue in §2
   is fixed; that fix is outside this design.
+- **Letterboxd lags while the PC is off.** Entries logged on the phone reach
+  Letterboxd only at the PC's next sync (startup or "Sync now").

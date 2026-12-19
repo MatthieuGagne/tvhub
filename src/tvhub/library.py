@@ -448,13 +448,32 @@ def get_toutv_title(conn: sqlite3.Connection, kind: TouTvKind, slug: str) -> sql
     ).fetchone()
 
 
+_TOUTV_CHUNK_ROWS = 100
+
+
 def replace_toutv_titles(conn: sqlite3.Connection, titles: Sequence[TouTvTitle], now: str) -> None:
+    """Rewrite the TOU.TV cache only when the catalog changed, in few batched statements.
+
+    On the Turso embedded replica every statement is a round trip to the primary while the
+    write transaction blocks local readers, so a per-row executemany stalls the whole app.
+    """
+    rows = [(t.kind, t.slug, t.key, t.title, t.info, t.tier) for t in titles]
+    existing = [
+        (r["kind"], r["slug"], r["key"], r["title"], r["info"], r["tier"])
+        for r in conn.execute(f"SELECT {_TOUTV_COLUMNS} FROM toutv_title ORDER BY rowid").fetchall()
+    ]
+    if existing == rows:
+        return
     conn.execute("DELETE FROM toutv_title")
-    conn.executemany(
-        "INSERT INTO toutv_title (kind, slug, key, title, info, tier, fetched_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [(t.kind, t.slug, t.key, t.title, t.info, t.tier, now) for t in titles],
-    )
+    for start in range(0, len(rows), _TOUTV_CHUNK_ROWS):
+        chunk = rows[start : start + _TOUTV_CHUNK_ROWS]
+        placeholders = ", ".join(["(" + ", ".join(["?"] * 7) + ")"] * len(chunk))
+        params = [value for row in chunk for value in (*row, now)]
+        conn.execute(
+            "INSERT INTO toutv_title (kind, slug, key, title, info, tier, fetched_at) VALUES "
+            + placeholders,
+            params,
+        )
 
 
 def create_recommendation_batch(conn: sqlite3.Connection, now: str, model: str | None) -> int:

@@ -1,0 +1,290 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RokuError, RokuUnreachable } from './roku';
+import { loadSettings, saveSettings } from './settings';
+import type { Plan, Session } from './api';
+
+const isNativeMock = vi.hoisted(() => vi.fn<() => boolean>());
+vi.mock('./platform', () => ({ isNative: isNativeMock }));
+
+const httpMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), getDataUrl: vi.fn() }));
+vi.mock('./nativeHttp', () => ({ nativeHttp: httpMock }));
+
+const discoverMock = vi.hoisted(() => vi.fn());
+vi.mock('./discovery', () => ({ discover: discoverMock }));
+
+const mdnsMock = vi.hoisted(() => ({ zeroconfMdns: { browse: () => () => {} } }));
+vi.mock('./mdns', () => mdnsMock);
+
+const launchMock = vi.hoisted(() => ({ runAction: vi.fn(), verify: vi.fn() }));
+vi.mock('./launch', () => launchMock);
+
+import { describe as describeError } from './api';
+import { tv } from './tv';
+
+const plan: Plan = {
+  service_id: 'tubi',
+  service_name: 'Tubi',
+  kind: 'deep_link',
+  channel_id: '41468',
+  content_id: 'abc',
+  media_type: 'movie',
+  post_launch_key: null,
+  link_source: 'auto',
+  verified: false,
+};
+
+const session = (over: Partial<Session> = {}): Session => ({
+  id: 1,
+  film_id: 7,
+  service_id: 'tubi',
+  plan: 'deep_link',
+  status: 'playing',
+  started_at: '2026-12-19T00:00:00',
+  last_position_s: null,
+  duration_s: null,
+  launch_check: 'pending',
+  title: 'Film',
+  poster_url: null,
+  ...over,
+});
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+}
+
+function setTv(ip = '192.168.1.66', name = 'Salon') {
+  saveSettings({ tvIp: ip, tvName: name });
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.clearAllMocks();
+  isNativeMock.mockReturnValue(true);
+  httpMock.get.mockRejectedValue(new Error('network'));
+  httpMock.post.mockRejectedValue(new Error('network'));
+  httpMock.getDataUrl.mockResolvedValue('data:image/png;base64,AAA');
+  discoverMock.mockResolvedValue([]);
+  launchMock.runAction.mockResolvedValue(undefined);
+  launchMock.verify.mockResolvedValue({ ok: true, position_s: 1, duration_s: 2 });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('tv façade (native)', () => {
+  it('status is not_set when no TV is chosen', async () => {
+    expect(await tv.status()).toBe('not_set');
+    expect(httpMock.get).not.toHaveBeenCalled();
+  });
+
+  it('status is connected when device-info answers', async () => {
+    setTv();
+    httpMock.get.mockResolvedValue({ status: 200, text: '<device-info><user-device-name>Salon</user-device-name></device-info>' });
+    expect(await tv.status()).toBe('connected');
+    expect(httpMock.get.mock.calls[0][0]).toBe('http://192.168.1.66:8060/query/device-info');
+  });
+
+  it('status reports control_disabled on 403', async () => {
+    setTv();
+    httpMock.get.mockResolvedValue({ status: 403, text: '' });
+    expect(await tv.status()).toBe('control_disabled');
+  });
+
+  it('press rejects keys outside the allow-list without touching the TV', async () => {
+    setTv();
+    await expect(tv.press('Bogus')).rejects.toBeInstanceOf(RokuError);
+    expect(httpMock.post).not.toHaveBeenCalled();
+    httpMock.post.mockResolvedValue({ status: 200, text: '' });
+    await tv.press('Down');
+    expect(httpMock.post.mock.calls[0][0]).toBe('http://192.168.1.66:8060/keypress/Down');
+  });
+
+  it('press re-discovers once when the cached IP stops answering', async () => {
+    setTv('192.168.1.99', 'Salon');
+    httpMock.post
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValue({ status: 200, text: '' });
+    discoverMock.mockResolvedValue([{ ip: '192.168.1.66', name: 'Salon' }]);
+    await tv.press('Home');
+    expect(discoverMock).toHaveBeenCalledOnce();
+    expect(discoverMock.mock.calls[0][0]).toMatchObject({ cachedIp: '192.168.1.99' });
+    expect(httpMock.post.mock.calls.map((c) => c[0])).toEqual([
+      'http://192.168.1.99:8060/keypress/Home',
+      'http://192.168.1.66:8060/keypress/Home',
+    ]);
+    expect(loadSettings()).toMatchObject({ tvIp: '192.168.1.66', tvName: 'Salon' });
+  });
+
+  it('press gives up after one re-discovery that finds no matching TV', async () => {
+    setTv('192.168.1.99', 'Salon');
+    await expect(tv.press('Home')).rejects.toBeInstanceOf(RokuUnreachable);
+    expect(discoverMock).toHaveBeenCalledOnce();
+    expect(httpMock.post).toHaveBeenCalledOnce();
+  });
+
+  it('apps puts subscribed channels first in configured order', async () => {
+    setTv();
+    httpMock.get.mockResolvedValue({
+      status: 200,
+      text: '<apps><app id="41468">Tubi</app><app id="13">Prime Video</app><app id="12">Netflix</app></apps>',
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ subscribed_channels: ['13'], open_session: null })));
+    expect(await tv.apps()).toEqual([
+      { id: '13', name: 'Prime Video', subscribed: true },
+      { id: '41468', name: 'Tubi', subscribed: false },
+      { id: '12', name: 'Netflix', subscribed: false },
+    ]);
+  });
+
+  it('iconUrl memoises the data URL', async () => {
+    setTv();
+    expect(await tv.iconUrl('13')).toBe('data:image/png;base64,AAA');
+    expect(await tv.iconUrl('13')).toBe('data:image/png;base64,AAA');
+    expect(httpMock.getDataUrl).toHaveBeenCalledOnce();
+  });
+
+  it('nowPlaying matches the open session on channel id', async () => {
+    setTv();
+    const get = vi.fn(async (url: string) => {
+      if (url.endsWith('/query/active-app')) return { status: 200, text: '<active-app><app id="41468">Tubi</app></active-app>' };
+      if (url.endsWith('/query/media-player')) return { status: 200, text: '<player state="play"><position>5000 ms</position><duration>90000 ms</duration></player>' };
+      throw new Error('unexpected ' + url);
+    });
+    httpMock.get.mockImplementation(get);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        json({
+          subscribed_channels: [],
+          open_session: { session_id: 5, title: 'Heat', poster_url: 'p.jpg', channel_id: '41468' },
+        }),
+      ),
+    );
+    expect(await tv.nowPlaying()).toEqual({
+      app: { id: '41468', name: 'Tubi' },
+      state: 'play',
+      position_s: 5,
+      duration_s: 90,
+      film: { session_id: 5, title: 'Heat', poster_url: 'p.jpg' },
+    });
+  });
+
+  it('play runs the ECP action, verifies it, and reports the result', async () => {
+    setTv();
+    const action = { channel_id: '41468', params: { contentId: 'abc' }, post_launch: null };
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url.endsWith('/api/films/7/play')) return json({ session_id: 1, plan, action });
+      if (url.endsWith('/api/sessions/1')) return json(session());
+      if (url.endsWith('/api/sessions/1/launch-check')) return json(session({ launch_check: 'ok' }));
+      throw new Error('unexpected ' + url);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const onSession = vi.fn();
+    await tv.play(7, plan, onSession);
+    expect(launchMock.runAction).toHaveBeenCalledOnce();
+    expect(launchMock.runAction.mock.calls[0][1]).toEqual(action);
+    expect(launchMock.verify).toHaveBeenCalledOnce();
+    const checkCall = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/launch-check'))!;
+    expect(JSON.parse((checkCall[1] as RequestInit).body as string)).toEqual({
+      ok: true,
+      position_s: 1,
+      duration_s: 2,
+      link_source: 'auto',
+    });
+    expect(onSession).toHaveBeenLastCalledWith(expect.objectContaining({ id: 1 }));
+  });
+
+  it('play still marks the session failed and propagates when the TV is unreachable', async () => {
+    setTv();
+    const action = { channel_id: '41468', params: null, post_launch: null };
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url.endsWith('/api/films/7/play')) return json({ session_id: 1, plan, action });
+      if (url.endsWith('/api/sessions/1')) return json(session());
+      if (url.endsWith('/api/sessions/1/launch-check')) return json(session({ launch_check: 'failed' }));
+      throw new Error('unexpected ' + url);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    launchMock.runAction.mockRejectedValue(new RokuUnreachable('timeout'));
+    await expect(tv.play(7, plan, () => {})).rejects.toBeInstanceOf(RokuUnreachable);
+    expect(launchMock.verify).not.toHaveBeenCalled();
+    const checkCall = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/launch-check'))!;
+    expect(JSON.parse((checkCall[1] as RequestInit).body as string)).toMatchObject({ ok: false });
+  });
+
+  it('play returns without launching when the direct-mode backend already launched', async () => {
+    setTv();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/api/films/7/play')) return json({ session_id: 1, plan });
+        if (url.endsWith('/api/sessions/1')) return json(session({ launch_check: 'ok' }));
+        throw new Error('unexpected ' + url);
+      }),
+    );
+    await tv.play(7, plan, () => {});
+    expect(launchMock.runAction).not.toHaveBeenCalled();
+  });
+
+  it('toutvLaunch runs the returned ECP action', async () => {
+    setTv();
+    const action = { channel_id: 'toutv', params: { contentId: 'slug', mediaType: 'movie' }, post_launch: null };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ slug: 'slug', kind: 'film', action })));
+    await tv.toutvLaunch('film', 'slug');
+    expect(launchMock.runAction).toHaveBeenCalledOnce();
+    expect(launchMock.runAction.mock.calls[0][1]).toEqual(action);
+  });
+
+  it('choose stores the TV in settings', () => {
+    tv.choose({ ip: '192.168.1.66', name: 'Sharp Roku TV' });
+    expect(loadSettings()).toMatchObject({ tvIp: '192.168.1.66', tvName: 'Sharp Roku TV' });
+  });
+});
+
+describe('tv façade (browser)', () => {
+  beforeEach(() => {
+    isNativeMock.mockReturnValue(false);
+  });
+
+  it('delegates calls to the backend endpoints', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => json({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    await tv.press('Home');
+    await tv.launchApp('13');
+    expect(fetchMock.mock.calls.map((c) => [c[1]?.method, c[0]])).toEqual([
+      ['POST', '/api/remote/key/Home'],
+      ['POST', '/api/remote/apps/13/launch'],
+    ]);
+    expect(await tv.iconUrl('13')).toBe('/api/remote/apps/13/icon');
+    expect(await tv.find()).toEqual([]);
+  });
+
+  it('status maps backend health', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ tv: 'connected' })));
+    expect(await tv.status()).toBe('connected');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ tv: 'remote' })));
+    expect(await tv.status()).toBe('unreachable');
+  });
+
+  it('play polls the session until launch_check leaves pending', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json({ session_id: 1, plan }))
+      .mockResolvedValueOnce(json(session({ launch_check: 'pending' })))
+      .mockResolvedValueOnce(json(session({ launch_check: 'ok' })));
+    vi.stubGlobal('fetch', fetchMock);
+    const onSession = vi.fn();
+    const p = tv.play(7, plan, onSession);
+    await vi.advanceTimersByTimeAsync(2000);
+    await p;
+    expect(onSession).toHaveBeenCalledTimes(2);
+    expect(onSession).toHaveBeenLastCalledWith(expect.objectContaining({ launch_check: 'ok' }));
+    vi.useRealTimers();
+  });
+});
+
+describe('describe() for Roku errors', () => {
+  it('maps unreachable and control-disabled errors to user messages', () => {
+    expect(describeError(new RokuUnreachable('x'))).toContain('TV not reachable');
+    expect(describeError(new Error('other'))).toBe('Error: other');
+  });
+});

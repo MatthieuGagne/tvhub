@@ -1,0 +1,163 @@
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from fake_roku import FakeRoku
+from stub_justwatch import StubJustWatch
+from stub_toutv import StubTouTv
+from test_api import runner, seed_slug
+from tvhub.api import create_app
+from tvhub.core import Hub
+from tvhub.errors import RemoteModeDisabled
+from tvhub.letterboxd import Letterboxd
+from tvhub.roku import Roku
+
+AUTH = {"Authorization": "Bearer tok"}
+
+
+def film_id(hub: Hub) -> int:
+    """Seeded NOTLD, looked up once so its JustWatch links (and deep links) exist."""
+    seed_slug(hub)
+    return hub.film_detail("tmdb:10331")["film"]["id"]
+
+
+def make_hub(tmp_path: Path, fake: FakeRoku, mode: str, services: list[str] | None = None) -> Hub:
+    return Hub(
+        tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
+        services or ["tubi"], sleep=lambda s: None, toutv=StubTouTv(), roku_mode=mode,
+    )
+
+
+@pytest.fixture
+def remote(tmp_path: Path):
+    fake = FakeRoku()
+    direct = make_hub(tmp_path, fake, "direct")
+    direct.startup()  # resolves channel ids into the shared db, as the PC does
+    seed_slug(direct)
+    fake.calls.clear()
+    hub = make_hub(tmp_path, fake, "remote")
+    hub.startup()
+    return hub, fake
+
+
+def test_startup_does_not_contact_roku(remote) -> None:
+    _, fake = remote
+    assert fake.calls == []
+
+
+def test_play_returns_action_without_launching(remote) -> None:
+    hub, fake = remote
+    fid = film_id(hub)
+    session_id, plan = hub.play(fid, "tubi", "deep_link")
+    action = hub.ecp_action(plan)
+    assert fake.calls == []
+    assert action["channel_id"] == "41468"
+    assert action["params"] == {"contentId": plan.content_id, "mediaType": plan.media_type or "movie"}
+    assert action["post_launch"] is None
+    assert hub.session(session_id)["launch_check"] == "pending"
+
+
+def test_open_plan_has_no_params(remote) -> None:
+    hub, _ = remote
+    _, plan = hub.play(film_id(hub), "tubi", "open")
+    assert hub.ecp_action(plan)["params"] is None
+
+
+def test_record_launch_check(remote) -> None:
+    hub, _ = remote
+    fid = film_id(hub)
+    session_id, plan = hub.play(fid, "tubi", "deep_link")
+    session = hub.record_launch_check(session_id, True, 30, 5400, plan.link_source)
+    assert (session["launch_check"], session["last_position_s"], session["duration_s"]) == ("ok", 30, 5400)
+    failed_id, _ = hub.play(fid, "tubi", "open")
+    assert hub.record_launch_check(failed_id, False, None, None, None)["launch_check"] == "failed"
+
+
+@pytest.mark.parametrize("call", [
+    lambda h: h.press("Home"), lambda h: h.remote_apps(), lambda h: h.app_icon("13"),
+    lambda h: h.launch_app("13"), lambda h: h.now_playing(),
+])
+def test_tv_endpoints_disabled(remote, call) -> None:
+    hub, fake = remote
+    with pytest.raises(RemoteModeDisabled):
+        call(hub)
+    assert fake.calls == []
+
+
+def test_tv_status_is_remote(remote) -> None:
+    hub, fake = remote
+    assert hub.tv_status() == "remote"
+    assert fake.calls == []
+
+
+def test_remote_context(remote) -> None:
+    hub, _ = remote
+    assert hub.remote_context() == {"subscribed_channels": ["41468"], "open_session": None}
+    session_id, _ = hub.play(film_id(hub), "tubi", "deep_link")
+    ctx = hub.remote_context()
+    assert ctx["open_session"]["session_id"] == session_id
+    assert ctx["open_session"]["channel_id"] == "41468"
+
+
+def test_toutv_launch_returns_action(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    hub = make_hub(tmp_path, fake, "remote", ["toutv"])
+    hub.startup()
+    title = hub.toutv_titles("film")[0]
+    result = hub.launch_toutv("film", title["slug"])
+    assert result["action"]["params"] == {"contentId": title["slug"], "mediaType": "movie"}
+    assert result["action"]["post_launch"] is None
+    assert fake.calls == []
+
+
+def test_direct_mode_still_launches(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    hub = make_hub(tmp_path, fake, "direct")
+    hub.startup()
+    hub.play(film_id(hub), "tubi", "deep_link")
+    assert any(path.startswith("/launch/41468") for _, path in fake.calls)
+
+
+@pytest.fixture
+def remote_client(remote):
+    hub, fake = remote
+    return TestClient(create_app(hub, api_token="tok")), fake
+
+
+def test_token_required(remote_client) -> None:
+    client, _ = remote_client
+    assert client.get("/api/health").status_code == 401
+    assert client.get("/api/health", headers={"Authorization": "Bearer nope"}).status_code == 401
+    assert client.get("/api/health", headers=AUTH).json() == {"tv": "remote"}
+
+
+def test_no_token_configured_means_no_check(tmp_path: Path) -> None:
+    hub = make_hub(tmp_path, FakeRoku(), "direct")
+    hub.startup()
+    assert TestClient(create_app(hub)).get("/api/health").status_code == 200
+
+
+def test_play_response_has_action(remote_client) -> None:
+    client, fake = remote_client
+    fid = client.get("/api/films", params={"ref": "tmdb:10331"}, headers=AUTH).json()["film"]["id"]
+    body = client.post(f"/api/films/{fid}/play", json={"service_id": "tubi", "kind": "deep_link"}, headers=AUTH).json()
+    assert body["action"]["channel_id"] == "41468"
+    assert fake.calls == []
+    r = client.post(
+        f"/api/sessions/{body['session_id']}/launch-check",
+        json={"ok": True, "position_s": 1, "duration_s": 2, "link_source": body["plan"]["link_source"]},
+        headers=AUTH,
+    )
+    assert r.json()["launch_check"] == "ok"
+
+
+def test_disabled_endpoint_is_409(remote_client) -> None:
+    client, _ = remote_client
+    r = client.post("/api/remote/key/Home", headers=AUTH)
+    assert (r.status_code, r.json()["error"]) == (409, "remote_mode")
+
+
+def test_remote_context_endpoint(remote_client) -> None:
+    client, _ = remote_client
+    assert client.get("/api/remote/context", headers=AUTH).json()["subscribed_channels"] == ["41468"]

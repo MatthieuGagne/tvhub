@@ -1,0 +1,9 @@
+.venv
+.worktrees
+data
+frontend
+.env
+config.toml
+.pytest_cache
+tests
+docs

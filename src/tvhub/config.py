@@ -2,8 +2,11 @@ import os
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from .deepseek import read_dotenv
+
+RokuMode = Literal["direct", "remote"]
 
 DEFAULT_SERVICES: tuple[str, ...] = ("tubi", "prime", "crave")
 
@@ -36,6 +39,8 @@ class Config:
     recommend: RecommendConfig = field(default_factory=RecommendConfig)
     turso: TursoConfig | None = None
     tmdb_api_key: str | None = field(default=None, repr=False)
+    roku_mode: RokuMode = "direct"
+    api_token: str | None = field(default=None, repr=False)
 
 
 def _secret(name: str, env_file: Path) -> str | None:
@@ -44,7 +49,9 @@ def _secret(name: str, env_file: Path) -> str | None:
 
 def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
     if not path.exists():
-        return Config(tmdb_api_key=_secret("TMDB_API_KEY", env_file))
+        return Config(
+            tmdb_api_key=_secret("TMDB_API_KEY", env_file), api_token=_secret("TVHUB_API_TOKEN", env_file)
+        )
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     if "service_rank" in data:
         raise ValueError(
@@ -86,6 +93,9 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         if not isinstance(sync, bool):
             raise ValueError(f"{path}: [letterboxd] sync must be true or false.")
         letterboxd_sync = sync
+    roku_mode = data.get("roku_mode", defaults.roku_mode)
+    if roku_mode not in ("direct", "remote"):
+        raise ValueError(f'{path}: roku_mode must be "direct" or "remote", not {roku_mode!r}.')
     return Config(
         tv_ip=data.get("tv_ip", defaults.tv_ip),
         host=data.get("host", defaults.host),
@@ -98,4 +108,6 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         recommend=recommend,
         turso=turso,
         tmdb_api_key=_secret("TMDB_API_KEY", env_file),
+        roku_mode=roku_mode,
+        api_token=_secret("TVHUB_API_TOKEN", env_file),
     )

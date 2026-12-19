@@ -135,3 +135,35 @@ def test_letterboxd_section_must_be_table_with_bool_sync(tmp_path: Path) -> None
     p.write_text('[letterboxd]\nsync = "yes"\n', encoding="utf-8")
     with pytest.raises(ValueError, match=r"\[letterboxd\] sync"):
         load_config(p, env_file=tmp_path / "none.env")
+
+
+def test_roku_mode_defaults_to_direct_and_no_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TVHUB_API_TOKEN", raising=False)
+    path = tmp_path / "config.toml"
+    path.write_text('tv_ip = "1.2.3.4"\n', encoding="utf-8")
+    config = load_config(path, env_file=tmp_path / ".env")
+    assert config.roku_mode == "direct"
+    assert config.api_token is None
+
+
+def test_remote_mode_and_token_from_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TVHUB_API_TOKEN", "s3cret")
+    path = tmp_path / "config.toml"
+    path.write_text('roku_mode = "remote"\n', encoding="utf-8")
+    config = load_config(path, env_file=tmp_path / ".env")
+    assert config.roku_mode == "remote"
+    assert config.api_token == "s3cret"
+    assert "s3cret" not in repr(config)
+
+
+def test_token_from_dotenv_without_config_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TVHUB_API_TOKEN", raising=False)
+    (tmp_path / ".env").write_text("TVHUB_API_TOKEN=fromfile\n", encoding="utf-8")
+    assert load_config(tmp_path / "nope.toml", env_file=tmp_path / ".env").api_token == "fromfile"
+
+
+def test_bad_roku_mode_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text('roku_mode = "cloud"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="roku_mode"):
+        load_config(path, env_file=tmp_path / ".env")

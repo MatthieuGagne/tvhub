@@ -20,4 +20,4 @@ def _serve(config: Config, args: argparse.Namespace) -> None:
 
     hub = make_hub(config)
     hub.startup()
-    uvicorn.run(create_app(hub, UI_DIR), host=config.host, port=config.port)
+    uvicorn.run(create_app(hub, UI_DIR, api_token=config.api_token), host=config.host, port=config.port)
