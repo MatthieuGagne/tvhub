@@ -20,16 +20,15 @@ jobs:
       - name: Diagnose Letterboxd response
         run: |
           python3 - <<'PY'
-          import urllib.error, urllib.request
+          import urllib.request
           ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 letterboxd-cli/0.1"
           for path in ("/", "/settings/"):
               try:
                   r = urllib.request.urlopen(urllib.request.Request("https://letterboxd.com" + path, headers={"User-Agent": ua}), timeout=20)
                   body = r.read().decode("utf-8", "replace")
                   print(path, r.status, "loggedIn" in body, "Account Settings" in body, len(body))
-              except urllib.error.HTTPError as e:
-                  h = {k: v for k, v in e.headers.items() if k.lower() in ("server", "cf-ray", "cf-mitigated", "content-type", "retry-after", "x-served-by")}
-                  print(path, "HTTP", e.code, h, e.read()[:120])
+              except Exception as e:
+                  print(path, "ERR", e)
           PY
       - name: Restore Letterboxd session
         env:
