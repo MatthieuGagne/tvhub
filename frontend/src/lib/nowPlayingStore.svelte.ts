@@ -59,8 +59,7 @@ class NowPlayingStore {
     }
     if (document.hidden) return;
     try {
-      const np = await tv.nowPlaying();
-      this.tvNow = { app: np.app, state: np.state, position_s: np.position_s, duration_s: np.duration_s };
+      this.tvNow = await tv.nowPlaying();
     } catch {
       this.tvNow = null; // the header's TV status indicator reports why
     }

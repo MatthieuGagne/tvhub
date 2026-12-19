@@ -1,7 +1,7 @@
 import type { CurrentSessions, NowPlaying, Session } from './api';
 
 /** TV state only; the film comes from the session, never from the TV. */
-export type TvNow = Pick<NowPlaying, 'app' | 'state' | 'position_s' | 'duration_s'>;
+export type TvNow = NowPlaying;
 
 export type NowView = {
   tv: TvNow | null;

@@ -141,18 +141,12 @@ export const tv = {
   async nowPlaying(): Promise<NowPlaying> {
     if (!isNative()) return api.nowPlaying();
     return withTv(async (r) => {
-      const [app, media, ctx] = await Promise.all([r.activeApp(), r.mediaPlayer(), api.remoteContext()]);
-      const session = ctx.open_session;
-      const film =
-        app && session && session.channel_id === app.id
-          ? { session_id: session.session_id, title: session.title, poster_url: session.poster_url }
-          : null;
+      const [app, media] = await Promise.all([r.activeApp(), r.mediaPlayer()]);
       return {
         app: app ? { id: app.id, name: app.name } : null,
         state: media.state,
         position_s: media.position_s,
         duration_s: media.duration_s,
-        film,
       };
     });
   },

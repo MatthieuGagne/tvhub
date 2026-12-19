@@ -129,7 +129,7 @@ describe('tv façade (native)', () => {
       status: 200,
       text: '<apps><app id="41468">Tubi</app><app id="13">Prime Video</app><app id="12">Netflix</app></apps>',
     });
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ subscribed_channels: ['13'], open_session: null })));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ subscribed_channels: ['13'] })));
     expect(await tv.apps()).toEqual([
       { id: '13', name: 'Prime Video', subscribed: true },
       { id: '41468', name: 'Tubi', subscribed: false },
@@ -144,30 +144,22 @@ describe('tv façade (native)', () => {
     expect(httpMock.getDataUrl).toHaveBeenCalledOnce();
   });
 
-  it('nowPlaying matches the open session on channel id', async () => {
+  it('nowPlaying reads only the TV, never the session API', async () => {
     setTv();
-    const get = vi.fn(async (url: string) => {
+    httpMock.get.mockImplementation(async (url: string) => {
       if (url.endsWith('/query/active-app')) return { status: 200, text: '<active-app><app id="41468">Tubi</app></active-app>' };
       if (url.endsWith('/query/media-player')) return { status: 200, text: '<player state="play"><position>5000 ms</position><duration>90000 ms</duration></player>' };
       throw new Error('unexpected ' + url);
     });
-    httpMock.get.mockImplementation(get);
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        json({
-          subscribed_channels: [],
-          open_session: { session_id: 5, title: 'Heat', poster_url: 'p.jpg', channel_id: '41468' },
-        }),
-      ),
-    );
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
     expect(await tv.nowPlaying()).toEqual({
       app: { id: '41468', name: 'Tubi' },
       state: 'play',
       position_s: 5,
       duration_s: 90,
-      film: { session_id: 5, title: 'Heat', poster_url: 'p.jpg' },
     });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('play runs the ECP action, verifies it, and reports the result', async () => {

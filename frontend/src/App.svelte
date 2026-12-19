@@ -18,7 +18,9 @@
   import AddToPlaylist from './lib/AddToPlaylist.svelte';
   import Diary from './lib/Diary.svelte';
   import LogForm from './lib/LogForm.svelte';
-  import NowPlaying from './lib/NowPlaying.svelte';
+  import NowPlayingMini from './lib/NowPlayingMini.svelte';
+  import NowPlayingTab from './lib/NowPlayingTab.svelte';
+  import { nowPlaying } from './lib/nowPlayingStore.svelte';
   import Playlists from './lib/Playlists.svelte';
   import Recommended from './lib/Recommended.svelte';
   import Remote from './lib/Remote.svelte';
@@ -50,7 +52,11 @@
           ? 'No TV selected. Choose one in Settings.'
           : MESSAGES.tv_unreachable,
   );
-  let prompt = $state<Session | null>(null);
+
+  $effect(() => {
+    nowPlaying.tvDown = tvDown;
+  });
+
   let ref = $state('');
   let detail = $state<FilmDetail | null>(null);
   let results = $state<SearchHit[] | null>(null);
@@ -59,7 +65,7 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
   let hitPanel = $state<{ tmdbId: number; filmId: number; kind: PanelKind } | null>(null);
-  type View = 'playlists' | 'diary' | 'lookup' | 'toutv' | 'recommended' | 'remote' | 'settings';
+  type View = 'playlists' | 'diary' | 'lookup' | 'toutv' | 'recommended' | 'nowplaying' | 'remote' | 'settings';
   let view = $state<View>('lookup');
 
   type NavState = { view: View; ref: string; results: SearchHit[] | null; detail: FilmDetail | null };
@@ -90,13 +96,6 @@
     error = null;
   }
 
-  function fmt(seconds: number | null): string {
-    if (seconds === null) return '?';
-    const h = Math.floor(seconds / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    return h ? `${h}h${String(m).padStart(2, '0')}` : `${m} min`;
-  }
-
   async function refreshTvStatus() {
     if (isNative()) {
       const status = await tv.status();
@@ -111,7 +110,6 @@
   async function refresh() {
     try {
       await refreshTvStatus();
-      prompt = await api.prompt();
     } catch (e) {
       error = describe(e);
     }
@@ -213,7 +211,7 @@
     try {
       await api.close(session.id, status);
       if (current?.id === session.id) current = null;
-      await refresh();
+      await nowPlaying.refreshSessions();
     } catch (e) {
       error = describe(e);
     }
@@ -222,7 +220,7 @@
   async function logged() {
     if (current?.id === logging?.id) current = null;
     logging = null;
-    await refresh();
+    await nowPlaying.refreshSessions();
   }
 </script>
 
@@ -249,18 +247,6 @@
       submit={(body) => api.log(activeLog.id, body)}
       ondone={logged}
     />
-  {:else if prompt && prompt.id !== current?.id}
-    <div class="card">
-      <span>
-        You started <strong>{prompt.title}</strong> on {new Date(prompt.started_at).toLocaleString()}
-        {#if prompt.last_position_s !== null}(stopped at ~{fmt(prompt.last_position_s)} of {fmt(prompt.duration_s)}){/if}
-      </span>
-      <div class="row">
-        <button class="primary" onclick={() => (logging = prompt)}>Finished: log it</button>
-        <button onclick={() => prompt && close(prompt, 'unfinished')}>Didn't finish</button>
-        <button onclick={() => prompt && close(prompt, 'not_watched')}>Didn't watch</button>
-      </div>
-    </div>
   {/if}
 
   <nav class="row">
@@ -269,12 +255,15 @@
     <button class:primary={view === 'recommended'} onclick={() => go('recommended')}>Recommended</button>
     <button class:primary={view === 'diary'} onclick={() => go('diary')}>Diary</button>
     <button class:primary={view === 'toutv'} onclick={() => go('toutv')}>TOU.TV</button>
+    <button class:primary={view === 'nowplaying'} onclick={() => go('nowplaying')}>Now Playing</button>
     <button class:primary={view === 'remote'} onclick={() => go('remote')}>Remote</button>
   </nav>
 
-  {#if view !== 'remote' && view !== 'settings'}<NowPlaying {tvDown} />{/if}
+  {#if view !== 'nowplaying' && view !== 'settings'}<NowPlayingMini onopen={() => go('nowplaying')} />{/if}
 
-  {#if view === 'remote'}
+  {#if view === 'nowplaying'}
+    <NowPlayingTab onopen={openFilm} />
+  {:else if view === 'remote'}
     <Remote {tvDown} />
   {:else if view === 'settings'}
     <Settings onSaved={() => { error = null; refresh(); }} />
