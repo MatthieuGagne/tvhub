@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v7
       - run: uv sync --frozen --no-dev
       - run: uv tool install "git+https://github.com/jamespheffernan/letterboxd-cli.git@bde41a5e39c1c5bc0feffcc45ad8e629d67408d9"
       - name: Restore Letterboxd session
