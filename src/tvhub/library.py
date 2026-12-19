@@ -540,7 +540,7 @@ def add_recommendation_item(
 
 def recommendation_items(conn: sqlite3.Connection, batch_id: int) -> list[sqlite3.Row]:
     return conn.execute(
-        "SELECT * FROM recommendation_item WHERE batch_id = ? ORDER BY position, id",
+        "SELECT * FROM recommendation_item WHERE batch_id = ? AND feedback IS NULL ORDER BY position, id",
         (batch_id,),
     ).fetchall()
 
