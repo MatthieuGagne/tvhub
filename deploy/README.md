@@ -38,6 +38,8 @@ gcloud run deploy tvhub --source . --region $REGION --allow-unauthenticated \
 
 `--allow-unauthenticated` is correct here: the app token, not IAM, guards `/api/*`.
 
+Service URL: https://tvhub-452280614389.northamerica-northeast1.run.app
+
 ## Workload Identity Federation for GitHub
 
 ```bash
@@ -63,5 +65,11 @@ Set these GitHub repository **variables**:
 
 ## Cloud Run free tier
 
-To be recorded at setup: monthly requests, vCPU-seconds and GiB-seconds limits,
-with a link to the current Cloud Run pricing page.
+Request-based billing (this service's `--cpu-throttling` config), per billing
+account, renewed monthly (Tier 1 / `us-central1` active pricing):
+
+- Requests: 2 million per month
+- CPU: 180,000 vCPU-seconds per month
+- RAM: 360,000 GiB-seconds per month
+
+Source: https://cloud.google.com/run/pricing
