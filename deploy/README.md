@@ -10,11 +10,13 @@ only the project ID.
 PROJECT=<id>; REGION=northamerica-northeast1
 gcloud config set project $PROJECT
 gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com secretmanager.googleapis.com iamcredentials.googleapis.com
-# Each secret: paste the value at the prompt, then Ctrl-D. Never echo it.
-gcloud secrets create turso-token --data-file=-
-gcloud secrets create deepseek-key --data-file=-
-gcloud secrets create tmdb-key --data-file=-
-openssl rand -hex 32 | tee /dev/stderr | gcloud secrets create app-token --data-file=-   # note it for the phone
+# Each secret: paste the value at the (silent) prompt, then Enter. Never echo it.
+# printf strips the newline: the backend compares tokens byte for byte.
+secret() { read -rsp "$1: " v; echo; printf '%s' "$v" | gcloud secrets create "$1" --data-file=-; unset v; }
+secret turso-token
+secret deepseek-key
+secret tmdb-key
+openssl rand -hex 32 | tr -d '\n' | tee /dev/stderr | gcloud secrets create app-token --data-file=-   # note it for the phone
 PN=$(gcloud projects describe $PROJECT --format='value(projectNumber)')
 for s in turso-token deepseek-key tmdb-key app-token; do
   gcloud secrets add-iam-policy-binding $s --member=serviceAccount:$PN-compute@developer.gserviceaccount.com --role=roles/secretmanager.secretAccessor
@@ -28,7 +30,7 @@ The secrets map to environment variables: `turso-token` → `TURSO_AUTH_TOKEN`,
 ## First deploy from source
 
 ```bash
-git clone https://github.com/MatthieuGagne/tvhub && cd tvhub && git checkout <branch>
+git clone https://github.com/MatthieuGagne/tvhub && cd tvhub && git checkout feat/issue-55-android-app
 gcloud run deploy tvhub --source . --region $REGION --allow-unauthenticated \
   --min-instances 0 --cpu 1 --memory 512Mi --cpu-throttling \
   --set-secrets TURSO_AUTH_TOKEN=turso-token:latest,DEEPSEEK_API_KEY=deepseek-key:latest,TMDB_API_KEY=tmdb-key:latest,TVHUB_API_TOKEN=app-token:latest
