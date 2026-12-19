@@ -45,6 +45,8 @@ const session = (over: Partial<Session> = {}): Session => ({
   launch_check: 'pending',
   title: 'Film',
   poster_url: null,
+  year: null,
+  channel_id: null,
   ...over,
 });
 
