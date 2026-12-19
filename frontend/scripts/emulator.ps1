@@ -21,6 +21,9 @@
   pwsh frontend/scripts/emulator.ps1
 .EXAMPLE
   pwsh frontend/scripts/emulator.ps1 -KeepToken   # leave the token already saved in the app
+.EXAMPLE
+  pwsh frontend/scripts/emulator.ps1 -Apk frontend/android/app/build/outputs/apk/debug/app-debug.apk
+  # a local build instead of the release; switching between debug and release signatures reinstalls the app
 #>
 [CmdletBinding()]
 param(
@@ -29,7 +32,8 @@ param(
   [string]$ServerUrl = 'https://tvhub-452280614389.northamerica-northeast1.run.app',
   [string]$GcpProject = '452280614389',
   [string]$TvIp,
-  [string]$Repo = 'MatthieuGagne/tvhub'
+  [string]$Repo = 'MatthieuGagne/tvhub',
+  [string]$Apk
 )
 $ErrorActionPreference = 'Stop'
 $Package = 'ca.matthieugagne.tvhub'
@@ -93,19 +97,25 @@ function Disconnect-WebView($cdp) {
 
 # --- 1. Latest release ----------------------------------------------------
 
-Step 'Finding the latest Android release'
-$tag = gh release list -R $Repo --limit 50 --json tagName,publishedAt `
-  --jq '[.[] | select(.tagName | startswith("android-v"))] | sort_by(.publishedAt) | last | .tagName'
-if (-not $tag) { throw "No android-v* release found in $Repo." }
-$apkDir = Join-Path ([IO.Path]::GetTempPath()) "tvhub-apk/$tag"
-$apk = Join-Path $apkDir 'tvhub.apk'
-if (Test-Path $apk) {
-  Write-Host "    $tag (cached)"
+if ($Apk) {
+  if (-not (Test-Path $Apk)) { throw "No APK at $Apk." }
+  $apk = (Resolve-Path $Apk).Path
+  $tag = 'local build'
 } else {
-  New-Item -ItemType Directory -Force $apkDir | Out-Null
-  gh release download $tag -R $Repo -p tvhub.apk -D $apkDir --clobber
-  if ($LASTEXITCODE) { throw "Download of $tag failed." }
-  Write-Host "    $tag"
+  Step 'Finding the latest Android release'
+  $tag = gh release list -R $Repo --limit 50 --json tagName,publishedAt `
+    --jq '[.[] | select(.tagName | startswith("android-v"))] | sort_by(.publishedAt) | last | .tagName'
+  if (-not $tag) { throw "No android-v* release found in $Repo." }
+  $apkDir = Join-Path ([IO.Path]::GetTempPath()) "tvhub-apk/$tag"
+  $apk = Join-Path $apkDir 'tvhub.apk'
+  if (Test-Path $apk) {
+    Write-Host "    $tag (cached)"
+  } else {
+    New-Item -ItemType Directory -Force $apkDir | Out-Null
+    gh release download $tag -R $Repo -p tvhub.apk -D $apkDir --clobber
+    if ($LASTEXITCODE) { throw "Download of $tag failed." }
+    Write-Host "    $tag"
+  }
 }
 
 # --- 2. Settings to inject ------------------------------------------------
@@ -153,8 +163,15 @@ if ((Adb shell getprop ro.build.type) -ne 'userdebug') { throw "$Avd is not a us
 # --- 4. Install, launch, inject -------------------------------------------
 
 Step 'Installing'
-Adb install -r $apk | Out-Null
-if ($LASTEXITCODE) { throw 'adb install failed.' }
+$out = Adb install -r $apk 2>&1
+if ($LASTEXITCODE -and "$out" -match 'INSTALL_FAILED_(UPDATE_INCOMPATIBLE|VERSION_DOWNGRADE)') {
+  # Debug and release builds differ in signing key and version code: Android only accepts a fresh install.
+  if ($KeepToken) { throw 'The installed app must be reinstalled, which loses its token: rerun without -KeepToken.' }
+  Write-Host "    the installed app can't be updated by this APK ($($Matches[1])): reinstalling (app data is reset)"
+  Adb uninstall $Package | Out-Null
+  $out = Adb install $apk 2>&1
+}
+if ($LASTEXITCODE) { throw "adb install failed: $out" }
 Adb shell am start -S -n "$Package/.MainActivity" | Out-Null
 
 Step 'Writing settings into the app'

@@ -5,6 +5,7 @@
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
   import type { MenuItem, PanelKind } from './filmCard';
+  import { backCloses } from './backCloses.svelte';
 
   let { onopen }: { onopen: (id: number) => void } = $props();
 
@@ -14,6 +15,8 @@
   let busy = $state(false);
   let logging = $state<RecommendationItem | null>(null);
   let panel = $state<{ itemId: number; kind: PanelKind } | null>(null);
+  backCloses(() => logging !== null, () => (logging = null));
+  backCloses(() => panel !== null, () => (panel = null));
 
   function menuFor(item: RecommendationItem, inMaybeLater: boolean): MenuItem[] {
     const items: MenuItem[] = [{ label: 'Add to playlist', action: () => (panel = { itemId: item.id, kind: 'playlist' }) }];

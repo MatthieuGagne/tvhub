@@ -4,6 +4,7 @@
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
   import type { PanelKind } from './filmCard';
+  import { backCloses } from './backCloses.svelte';
 
   let { onopen }: { onopen: (filmId: number) => void } = $props();
 
@@ -12,6 +13,7 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
   let panel = $state<{ entryId: number; kind: PanelKind } | null>(null);
+  backCloses(() => panel !== null, () => (panel = null));
 
   const waiting = $derived((status?.counts.pending ?? 0) + (status?.counts.failed ?? 0));
   const changes = $derived((status?.counts.dirty ?? 0) + (status?.counts.deleted ?? 0));

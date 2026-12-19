@@ -7,7 +7,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Now: bugs and quick fixes** ||||
-| #79 Back and swipe-back follow app history | Worst usability bug; the other navigation work builds on it | M | — |
 | #70 Bump `action-gh-release` to v3 | 5-minute change that silences the Node 20 warning on every release | S | — |
 | #65 App version from the release tag | Small, and #76 needs it | S | — |
 | #76 In-app update check | Every UX release below then reaches the phone in one tap | M | #65 |
@@ -16,7 +15,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #94 Recommendation engine v2 | Core feature: less obvious picks, a new/old mix, feedback that teaches | L | — |
 | **Next: navigation** ||||
 | #81 Fixed bottom navigation bar | The biggest improvement to looks and ease of use | M | — |
-| #80 Film keeps a link back to where it came from | Fixes the "where was I?" problem | M | #79 |
+| #80 Film keeps a link back to where it came from | Fixes the "where was I?" problem; Back already returns to the origin since #79 | M | — |
 | #83 Settings screen; Close or Cancel on sheets and forms | Removes the dead ends | S/M | — |
 | #82 Now Playing bar and one TV status | The contradicting status is a bug; the bar goes with the bottom nav | M | #81 |
 | #29 Continue watching and the log prompt | Gives the new Home tab its content | M | #81 |

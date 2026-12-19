@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { availabilityBadge, initials, metaLine, type MenuItem } from './filmCard';
+  import { backCloses } from './backCloses.svelte';
 
   let {
     title,
@@ -31,6 +32,7 @@
   } = $props();
 
   let menuOpen = $state(false);
+  backCloses(() => menuOpen, () => (menuOpen = false));
   const line = $derived(metaLine(meta));
   const badge = $derived(availabilityBadge(availability));
 
