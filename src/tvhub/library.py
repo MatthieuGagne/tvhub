@@ -88,6 +88,15 @@ def update_film_details(conn: sqlite3.Connection, film_id: int, details: "TmdbDe
     )
 
 
+def latest_diary_entry(conn: sqlite3.Connection, film_id: int) -> sqlite3.Row | None:
+    return conn.execute(
+        """SELECT watched_date, rating, liked, review_text FROM diary_entry
+           WHERE film_id = ? AND lb_sync_state != 'deleted'
+           ORDER BY watched_date DESC, id DESC LIMIT 1""",
+        (film_id,),
+    ).fetchone()
+
+
 def films_with_tmdb(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT id, title, tmdb_id, poster_url FROM film WHERE tmdb_id IS NOT NULL ORDER BY id"

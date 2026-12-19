@@ -23,7 +23,20 @@ export type Film = {
   poster_url: string | null;
   runtime: number | null;
   director: string | null;
+  tmdb_id: number | null;
 };
+export type FilmDetails = {
+  overview: string | null;
+  cast: string[];
+  trailer_key: string | null;
+  genres: string[];
+  countries: string[];
+  imdb_score: number | null;
+  imdb_votes: number | null;
+  tmdb_score: number | null;
+  jw_score: number | null;
+};
+export type MyEntry = { watched_date: string; rating: number | null; liked: boolean; review_text: string | null };
 
 export type RemoteApp = { id: string; name: string; subscribed: boolean };
 export type NowPlaying = {
@@ -35,7 +48,13 @@ export type NowPlaying = {
 };
 
 export type WatchOption = { service_name: string; subscribed: boolean };
-export type FilmDetail = { film: Film; plans: Plan[]; where_to_watch: WatchOption[] };
+export type FilmDetail = {
+  film: Film;
+  plans: Plan[];
+  where_to_watch: WatchOption[];
+  details: FilmDetails;
+  my_entry: MyEntry | null;
+};
 export type SearchHit = {
   title: string;
   year: number | null;

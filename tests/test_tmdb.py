@@ -3,7 +3,7 @@ import logging
 import httpx
 import pytest
 
-from tvhub.tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbUnavailable
+from tvhub.tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbUnavailable, trailer_key
 
 
 def client(routes: dict[str, dict], seen: list[httpx.Request] | None = None, key: str = "v3key") -> Tmdb:
@@ -49,6 +49,39 @@ def test_details_with_credits() -> None:
     assert d.poster_url is None
     assert d.directors == ((578, "Ridley Scott"),)
     assert d.cast[:1] == ((3, "Harrison Ford"),)
+
+
+def video(key: str, language: str, official: bool, kind: str = "Trailer", site: str = "YouTube") -> dict:
+    return {"key": key, "iso_639_1": language, "official": official, "type": kind, "site": site}
+
+
+def test_trailer_prefers_official_english_then_official_french_then_any() -> None:
+    fr, en, other = video("fr", "fr", True), video("en", "en", True), video("any", "fr", False)
+    assert trailer_key([other, fr, en]) == "en"
+    assert trailer_key([other, fr]) == "fr"
+    assert trailer_key([other]) == "any"
+
+
+def test_trailer_ignores_non_youtube_and_non_trailers() -> None:
+    assert trailer_key([video("t", "en", True, kind="Teaser"), video("v", "en", True, site="Vimeo")]) is None
+    assert trailer_key([]) is None
+
+
+def test_details_reads_overview_and_trailer_in_one_request() -> None:
+    seen: list[httpx.Request] = []
+    tmdb = client({"/3/movie/78": {
+        "id": 78, "title": "Blade Runner", "overview": "A blade runner must pursue replicants.",
+        "videos": {"results": [video("abc", "en", True)]},
+    }}, seen)
+    d = tmdb.details(78)
+    assert (d.overview, d.trailer_key) == ("A blade runner must pursue replicants.", "abc")
+    assert seen[0].url.params["append_to_response"] == "credits,videos"
+    assert seen[0].url.params["include_video_language"] == "en,fr"
+
+
+def test_details_without_overview_or_videos() -> None:
+    d = client({"/3/movie/78": {"id": 78, "title": "Blade Runner", "overview": ""}}).details(78)
+    assert (d.overview, d.trailer_key) == (None, None)
 
 
 def test_details_builds_poster_url_from_poster_path() -> None:

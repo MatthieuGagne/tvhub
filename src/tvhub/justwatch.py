@@ -20,6 +20,22 @@ class JustWatchMatch:
     id: str
 
 
+@dataclass(frozen=True)
+class JustWatchDetails:
+    genres: tuple[str, ...] = ()
+    countries: tuple[str, ...] = ()
+    imdb_score: float | None = None
+    imdb_votes: int | None = None
+    tmdb_score: float | None = None
+    jw_score: float | None = None
+
+
+@dataclass(frozen=True)
+class JustWatchTitle:
+    offers: list[StreamOffer]
+    details: JustWatchDetails
+
+
 def build_poster_url(path: str | None) -> str | None:
     if not path:
         return None
@@ -49,11 +65,16 @@ query($c: Country!, $l: Language!, $first: Int!, $offset: Int!) {
   }
 }"""
 
-_OFFERS = """
-query($id: ID!, $c: Country!) {
+_TITLE = """
+query($id: ID!, $c: Country!, $l: Language!) {
   node(id: $id) { ... on Movie {
     offers(country: $c, platform: WEB) {
       monetizationType standardWebURL package { clearName technicalName }
+    }
+    content(country: $c, language: $l) {
+      genres { translation(language: $l) }
+      productionCountries
+      scoring { imdbScore imdbVotes tmdbScore jwRating }
     }
   } }
 }"""
@@ -173,7 +194,21 @@ class JustWatch:
             ))
         return hits
 
-    def offers(self, jw_id: str) -> list[StreamOffer]:
-        data = self._query(_OFFERS, {"id": jw_id, "c": self.country})
+    def title(self, jw_id: str) -> JustWatchTitle:
+        """Playable offers plus genres, production countries (ISO codes) and scores (jw_score is 0..1)."""
+        data = self._query(_TITLE, {"id": jw_id, "c": self.country, "l": self.language})
         node = data.get("node") or {}
-        return _playable_offers(node.get("offers"))
+        content = node.get("content") or {}
+        scoring = content.get("scoring") or {}
+        votes = scoring.get("imdbVotes")
+        return JustWatchTitle(
+            offers=_playable_offers(node.get("offers")),
+            details=JustWatchDetails(
+                genres=tuple(g["translation"] for g in content.get("genres") or [] if g.get("translation")),
+                countries=tuple(content.get("productionCountries") or ()),
+                imdb_score=scoring.get("imdbScore"),
+                imdb_votes=int(votes) if votes is not None else None,
+                tmdb_score=scoring.get("tmdbScore"),
+                jw_score=scoring.get("jwRating"),
+            ),
+        )

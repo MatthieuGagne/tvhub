@@ -10,6 +10,8 @@ import httpx
 BASE_URL = "https://api.themoviedb.org/3"
 TIMEOUT_S = 15.0
 CAST_LIMIT = 5
+# Trailer choice: official English, official French, then anything else.
+TRAILER_LANGUAGES = ("en", "fr")
 POSTER_BASE_URL = "https://image.tmdb.org/t/p/w342"
 
 _API_KEY_RE = re.compile(r"api_key=[^&\s\"']*")
@@ -66,6 +68,8 @@ class TmdbDetails:
     directors: tuple[tuple[int, str], ...] = ()
     cast: tuple[tuple[int, str], ...] = ()
     poster_url: str | None = None
+    overview: str | None = None
+    trailer_key: str | None = None
 
 
 def poster_url(poster_path: str | None) -> str | None:
@@ -74,6 +78,18 @@ def poster_url(poster_path: str | None) -> str | None:
 
 def _year(release_date: str | None) -> int | None:
     return int(release_date[:4]) if release_date and release_date[:4].isdigit() else None
+
+
+def trailer_key(videos: list[dict[str, Any]]) -> str | None:
+    """YouTube key of the preferred trailer, None when the film has none."""
+
+    def rank(video: dict[str, Any]) -> tuple[int, int]:
+        language = video.get("iso_639_1")
+        language_rank = TRAILER_LANGUAGES.index(language) if language in TRAILER_LANGUAGES else len(TRAILER_LANGUAGES)
+        return (0, language_rank) if video.get("official") else (1, 0)
+
+    trailers = [v for v in videos if v.get("site") == "YouTube" and v.get("type") == "Trailer" and v.get("key")]
+    return min(trailers, key=rank)["key"] if trailers else None
 
 
 def _movie(raw: dict[str, Any]) -> TmdbMovie:
@@ -121,7 +137,11 @@ class Tmdb:
         return self._movies("/search/movie", **params)
 
     def details(self, tmdb_id: int) -> TmdbDetails:
-        raw = self._get(f"/movie/{tmdb_id}", append_to_response="credits")
+        raw = self._get(
+            f"/movie/{tmdb_id}",
+            append_to_response="credits,videos",
+            include_video_language=",".join(TRAILER_LANGUAGES),
+        )
         credits = raw.get("credits") or {}
         directors = tuple((int(p["id"]), str(p["name"])) for p in credits.get("crew", []) if p.get("job") == "Director")
         cast = tuple((int(p["id"]), str(p["name"])) for p in credits.get("cast", [])[:CAST_LIMIT])
@@ -136,6 +156,8 @@ class Tmdb:
             directors=directors,
             cast=cast,
             poster_url=poster_url(raw.get("poster_path")),
+            overview=raw.get("overview") or None,
+            trailer_key=trailer_key((raw.get("videos") or {}).get("results", [])),
         )
 
     def recommendations(self, tmdb_id: int) -> list[TmdbMovie]:
