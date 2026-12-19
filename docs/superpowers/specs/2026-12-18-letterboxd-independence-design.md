@@ -112,9 +112,9 @@ upgrade together. Steps:
 - `GET /api/films?ref=` accepts these refs:
   - `tmdb:<id>` → `find_or_create_film`, then fetch TMDB details if the row
     is new or older than 7 days (the existing cache rule);
-  - a Letterboxd URL or slug → opens the film only if a row already has that
-    slug; otherwise `400` "Search by title instead";
-  - anything else → `400` (unchanged).
+  - anything else → `400`. Letterboxd links are not accepted: the search box
+    searches by title only (decided 2026-12-18 during M3 testing; opening only
+    already-known films was not useful).
 - The frontend opens films from Playlists, Recommended and the Diary by
   `film.id`. Search results keep sending `tmdb:<id>`.
 
