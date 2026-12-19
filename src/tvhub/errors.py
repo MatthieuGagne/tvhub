@@ -11,3 +11,7 @@ class DbUnreachable(Exception):
 
 class SyncDisabled(Exception):
     pass
+
+
+class RemoteModeDisabled(Exception):
+    """A TV-control endpoint was called while the backend runs with roku_mode = "remote"."""

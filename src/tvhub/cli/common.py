@@ -49,6 +49,7 @@ def make_hub(config: Config) -> Hub:
         recommend_config=config.recommend,
         turso=config.turso,
         letterboxd_sync=config.letterboxd_sync,
+        roku_mode=config.roku_mode,
     )
 
 

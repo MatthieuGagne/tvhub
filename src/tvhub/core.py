@@ -14,9 +14,9 @@ from pathlib import Path
 from typing import Literal
 
 from . import db, library
-from .config import RecommendConfig, TursoConfig
+from .config import RecommendConfig, RokuMode, TursoConfig
 from .deepseek import DeepSeekClient
-from .errors import Conflict, NotFound, SyncDisabled
+from .errors import Conflict, NotFound, RemoteModeDisabled, SyncDisabled
 from .justwatch import POSTER_BASE_URL, JustWatch
 from .lbsync import LetterboxdSync
 from .letterboxd import Letterboxd, LbdError
@@ -118,8 +118,10 @@ class Hub:
         recommend_config: RecommendConfig | None = None,
         turso: TursoConfig | None = None,
         letterboxd_sync: bool = False,
+        roku_mode: RokuMode = "direct",
     ) -> None:
         self.db_path = db_path
+        self.roku_mode = roku_mode
         self.turso = turso
         self.letterboxd = letterboxd
         self.justwatch = justwatch
@@ -137,6 +139,15 @@ class Hub:
             db_path, justwatch, self.tmdb, llm, rec_config, self.subscribed, now=now, turso=turso
         )
 
+    @property
+    def remote(self) -> bool:
+        """The phone, not this backend, controls the TV (roku_mode = "remote")."""
+        return self.roku_mode == "remote"
+
+    def _require_direct(self) -> None:
+        if self.remote:
+            raise RemoteModeDisabled("the app controls the TV directly in remote mode")
+
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
         conn = db.connect(self.db_path, self.turso)
@@ -151,10 +162,11 @@ class Hub:
     def startup(self) -> None:
         with self._db() as conn:
             library.sync_services(conn, RULES, self.subscribed)
-        try:
-            self.resolve_channels()
-        except RokuError as e:
-            log.warning("could not resolve Roku channel ids: %s", e)
+        if not self.remote:
+            try:
+                self.resolve_channels()
+            except RokuError as e:
+                log.warning("could not resolve Roku channel ids: %s", e)
         self.sync_letterboxd_quietly()
 
     def resolve_channels(self) -> None:
@@ -335,14 +347,28 @@ class Hub:
                 plan = plan_for(service, library.list_links(conn, film_id), kind)
             except ValueError as e:
                 raise Conflict(str(e)) from e
-        roku = self.roku()
-        params = None
-        if plan.kind == "deep_link":
-            params = {"contentId": plan.content_id or "", "mediaType": plan.media_type or "movie"}
-        roku.launch(plan.channel_id, params)
+        if not self.remote:
+            self.roku().launch(plan.channel_id, self._launch_params(plan))
         with self._db() as conn:
             session_id = library.create_session(conn, film_id, service_id, plan.kind, self.now())
         return session_id, plan
+
+    @staticmethod
+    def _launch_params(plan: Plan) -> dict[str, str] | None:
+        if plan.kind != "deep_link":
+            return None
+        return {"contentId": plan.content_id or "", "mediaType": plan.media_type or "movie"}
+
+    def ecp_action(self, plan: Plan) -> dict:
+        """What the phone sends to the Roku for `plan` in remote mode."""
+        post = None
+        if plan.post_launch_key:
+            rule = rule_for(plan.service_id)
+            post = {
+                "key": plan.post_launch_key, "settle_s": rule.post_launch_settle_s,
+                "attempts": rule.post_launch_attempts, "retry_s": rule.post_launch_retry_s,
+            }
+        return {"channel_id": plan.channel_id, "params": self._launch_params(plan), "post_launch": post}
 
     def post_launch(self, plan: Plan) -> None:
         """Wait for the launched channel and press its post-launch key; safe to run in the background."""
@@ -377,14 +403,26 @@ class Hub:
         except RokuError as e:
             log.warning("launch verification for session %d failed: %s", session_id, e)
             ok = False
-        with self._db() as conn:
-            library.set_launch_check(conn, session_id, "ok" if ok else "failed")
-            if ok and media is not None:
-                library.update_session_progress(conn, session_id, media.position_s, media.duration_s)
-                if plan.kind == "deep_link" and plan.link_source is not None:
-                    session = library.get_session(conn, session_id)
-                    library.mark_verified(conn, session["film_id"], plan.service_id, plan.link_source, self.now())
+        self.record_launch_check(
+            session_id, ok, media.position_s if media else None, media.duration_s if media else None,
+            plan.link_source,
+        )
         return ok
+
+    def record_launch_check(
+        self, session_id: int, ok: bool, position_s: int | None, duration_s: int | None, link_source: str | None
+    ) -> dict:
+        """Store a launch verification, whether this backend or the phone ran it."""
+        with self._db() as conn:
+            session = library.get_session(conn, session_id)
+            if session is None:
+                raise NotFound(f"session {session_id}")
+            library.set_launch_check(conn, session_id, "ok" if ok else "failed")
+            if ok:
+                library.update_session_progress(conn, session_id, position_s, duration_s)
+                if session["plan"] == "deep_link" and link_source is not None:
+                    library.mark_verified(conn, session["film_id"], session["service_id"], link_source, self.now())
+        return self.session(session_id)
 
     # --- sessions ------------------------------------------------------------
 
@@ -533,41 +571,60 @@ class Hub:
         if channel_id is None:
             raise Conflict("TOU.TV has no Roku channel id")
         media_type = "movie" if title["kind"] == "film" else "series"
-        self.roku().launch(channel_id, {"contentId": title["slug"], "mediaType": media_type})
-        return {"slug": title["slug"], "kind": title["kind"]}
+        params = {"contentId": title["slug"], "mediaType": media_type}
+        result = {"slug": title["slug"], "kind": title["kind"]}
+        if self.remote:
+            return {**result, "action": {"channel_id": channel_id, "params": params, "post_launch": None}}
+        self.roku().launch(channel_id, params)
+        return result
 
     # --- remote --------------------------------------------------------------
 
     def press(self, key: str) -> None:
+        self._require_direct()
         if not is_remote_key(key):
             raise ValueError(f"not a remote key: {key}")
         self.roku().keypress(key)
 
     def remote_apps(self) -> list[dict]:
         """Installed apps, subscribed services first in configured order, then the TV's order."""
-        with self._db() as conn:
-            subscribed = [s.channel_id for s in library.list_services(conn, subscribed_only=True) if s.channel_id]
-        rank = {channel: i for i, channel in enumerate(subscribed)}
+        self._require_direct()
+        rank = {channel: i for i, channel in enumerate(self.remote_context()["subscribed_channels"])}
         apps = sorted(self.roku().apps(), key=lambda a: rank.get(a.id, len(rank)))
         return [{"id": a.id, "name": a.name, "subscribed": a.id in rank} for a in apps]
 
     def app_icon(self, app_id: str) -> tuple[bytes, str]:
+        self._require_direct()
         return self.roku().icon(app_id)
 
     def launch_app(self, app_id: str) -> None:
+        self._require_direct()
         self.roku().launch(app_id)
 
+    def remote_context(self) -> dict:
+        """Database facts the remote and Now Playing need: app order and the open session's channel."""
+        with self._db() as conn:
+            subscribed = [s.channel_id for s in library.list_services(conn, subscribed_only=True) if s.channel_id]
+            session = library.latest_open_session(conn)
+            service = library.get_service(conn, session["service_id"]) if session else None
+        open_session = None
+        if session and service and service.channel_id:
+            open_session = {
+                "session_id": session["id"], "title": session["title"],
+                "poster_url": session["poster_url"], "channel_id": service.channel_id,
+            }
+        return {"subscribed_channels": subscribed, "open_session": open_session}
+
     def now_playing(self) -> dict:
+        self._require_direct()
         roku = self.roku()
         app = roku.active_app()
         media = roku.media_player()
         film = None
         if app is not None:
-            with self._db() as conn:
-                session = library.latest_open_session(conn)
-                service = library.get_service(conn, session["service_id"]) if session else None
-            if session and service and service.channel_id == app.id:
-                film = {"session_id": session["id"], "title": session["title"], "poster_url": session["poster_url"]}
+            session = self.remote_context()["open_session"]
+            if session and session["channel_id"] == app.id:
+                film = {k: session[k] for k in ("session_id", "title", "poster_url")}
         return {
             "app": None if app is None else {"id": app.id, "name": app.name},
             "state": media.state,
@@ -579,6 +636,8 @@ class Hub:
     # --- status --------------------------------------------------------------
 
     def tv_status(self) -> str:
+        if self.remote:
+            return "remote"
         try:
             self.roku().device_info()
         except RokuControlDisabled:
