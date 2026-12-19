@@ -150,6 +150,12 @@ INSERT INTO film (letterboxd_slug, title, year, fetched_at)
 INSERT INTO film (letterboxd_slug, title, year, fetched_at)
   SELECT s.slug, s.title, s.year, '1970-01-01T00:00:00+00:00' FROM seen_film s
   WHERE NOT EXISTS (SELECT 1 FROM film f WHERE f.letterboxd_slug = s.slug);
+INSERT INTO film (letterboxd_slug, title, year, fetched_at)
+  SELECT i.letterboxd_slug, i.title, i.year, '1970-01-01T00:00:00+00:00' FROM recommendation_item i
+  WHERE i.film_id IS NULL
+    AND i.id = (SELECT MIN(i2.id) FROM recommendation_item i2
+                WHERE i2.film_id IS NULL AND i2.letterboxd_slug = i.letterboxd_slug)
+    AND NOT EXISTS (SELECT 1 FROM film f WHERE f.letterboxd_slug = i.letterboxd_slug);
 
 CREATE TABLE film_new (
     id INTEGER PRIMARY KEY,
@@ -186,9 +192,10 @@ CREATE TABLE diary_entry_new (
     lb_error TEXT
 );
 INSERT INTO diary_entry_new (id, film_id, watched_date, rating, liked, rewatch, review_text, tags, origin,
-                             lb_sync_state, lb_synced_at)
+                             lb_sync_state, lb_entry_id, lb_synced_at)
   SELECT id, film_id, watched_date, rating, liked, rewatch, review_text, tags, origin,
-         CASE post_state WHEN 'posted' THEN 'synced' WHEN 'failed' THEN 'failed' ELSE 'pending' END, synced_at
+         CASE post_state WHEN 'posted' THEN 'synced' WHEN 'failed' THEN 'failed' ELSE 'pending' END,
+         letterboxd_url, synced_at
   FROM diary_entry;
 DROP TABLE diary_entry;
 ALTER TABLE diary_entry_new RENAME TO diary_entry;

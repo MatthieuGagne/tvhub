@@ -23,8 +23,9 @@ def legacy(path: Path) -> sqlite3.Connection:
         INSERT INTO play_session (id, film_id, service_id, plan, status, started_at, launch_check, diary_entry_id)
           VALUES (5, 2, 'tubi', 'open', 'finished', '{STUB}', 'ok', 11);
         INSERT INTO recommendation_batch (id, created_at, status) VALUES (1, '{STUB}', 'ok');
-        INSERT INTO recommendation_item (batch_id, position, film_id, letterboxd_slug, title, source, score, lbd_score)
-          VALUES (1, 0, 1, 'alien', 'Alien', 'letterboxd', 80, 12.5);
+        INSERT INTO recommendation_item (batch_id, position, film_id, letterboxd_slug, title, year, source, score, lbd_score)
+          VALUES (1, 0, 1, 'alien', 'Alien', 1979, 'letterboxd', 80, 12.5),
+                 (1, 1, NULL, 'orphan-item', 'Orphan Item', 2010, 'letterboxd', 70, NULL);
         INSERT INTO recommendation_exclusion (slug, title, year, kind, created_at)
           VALUES ('heat', 'Heat', 1995, 'shown', '{STUB}'), ('orphan', 'Orphan', 2009, 'seen', '{STUB}');
         INSERT INTO seen_film (slug, title, year, source, added_at) VALUES ('alien', 'Alien', 1979, 'letterboxd', '{STUB}');
@@ -41,10 +42,17 @@ def test_migrates_legacy_database(tmp_path: Path) -> None:
     conn.execute("INSERT INTO film (title, fetched_at) VALUES ('No slug', ?)", (STUB,))  # slug now optional
     diary = {r["id"]: r for r in conn.execute("SELECT * FROM diary_entry")}
     assert (diary[10]["lb_sync_state"], diary[10]["lb_synced_at"]) == ("synced", "2026-01-02")
+    assert diary[10]["lb_entry_id"] == "https://x/1"
     assert diary[11]["lb_sync_state"] == "pending"
     assert conn.execute("SELECT diary_entry_id FROM play_session WHERE id = 5").fetchone()[0] == 11
-    item = conn.execute("SELECT * FROM recommendation_item").fetchone()
-    assert (item["film_id"], item["pool_score"], item["source"]) == (1, 12.5, "letterboxd")
+    items = {r["title"]: r for r in conn.execute("SELECT * FROM recommendation_item")}
+    assert (items["Alien"]["film_id"], items["Alien"]["pool_score"], items["Alien"]["source"]) == (
+        1, 12.5, "letterboxd",
+    )
+    orphan_item_film = conn.execute(
+        "SELECT id FROM film WHERE letterboxd_slug = 'orphan-item'"
+    ).fetchone()[0]
+    assert items["Orphan Item"]["film_id"] == orphan_item_film
     exclusions = {r["film_id"]: r["kind"] for r in conn.execute("SELECT * FROM recommendation_exclusion")}
     orphan = conn.execute("SELECT id FROM film WHERE letterboxd_slug = 'orphan'").fetchone()[0]
     assert exclusions == {2: "shown", orphan: "seen"}

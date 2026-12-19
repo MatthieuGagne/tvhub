@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from fake_roku import FakeRoku
 from stub_justwatch import StubJustWatch
 from stub_toutv import FILMS as TOUTV_FILMS, SERIES as TOUTV_SERIES, StubTouTv
+from tvhub import db, library
 from tvhub.api import create_app
 from tvhub.core import Hub
 from tvhub.justwatch import JustWatchError, JustWatchMatch
@@ -206,8 +207,6 @@ def test_search_returns_results(tmp_path: Path) -> None:
 
 
 def test_search_marks_seen_films_with_rating_and_like(tmp_path: Path) -> None:
-    from tvhub import db, library
-
     hits = [
         SearchHit("Charade", 1963, None, 4808, "tm28600"),  # diary film without tmdb_id: title/year match
         SearchHit("Tootsie", 1982, None, 10661, "tm10661"),  # matched by tmdb_id despite different title
@@ -352,8 +351,6 @@ def test_serves_ui(setup) -> None:
 
 
 def test_add_film_to_playlist(setup, tmp_path: Path) -> None:
-    from tvhub import db, library
-
     client, _ = setup
     conn = db.connect(tmp_path / "t.db")
     with conn:

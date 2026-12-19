@@ -1,11 +1,14 @@
 """SQLite queries. No business rules; callers own transactions (`with conn:`)."""
 
+import logging
 import sqlite3
 from collections.abc import Iterable, Sequence
 from datetime import date
 
 from .models import FilmInfo, Link, LogRequest, ServiceState, TouTvKind, TouTvTitle
 from .resolver import ServiceRule
+
+log = logging.getLogger(__name__)
 
 STUB_FETCHED_AT = "1970-01-01T00:00:00+00:00"
 
@@ -20,10 +23,22 @@ def upsert_film(conn: sqlite3.Connection, info: FilmInfo, now: str) -> int:
     if info.tmdb_id is not None:
         match = conn.execute("SELECT id FROM film WHERE tmdb_id = ?", (info.tmdb_id,)).fetchone()
         if match is not None:
+            owner = conn.execute(
+                "SELECT id FROM film WHERE letterboxd_slug = ? AND id != ?", (info.slug, match["id"])
+            ).fetchone()
+            if owner is not None:
+                log.warning(
+                    "film %d: keeping existing letterboxd_slug; %r is already on film %d",
+                    match["id"], info.slug, owner["id"],
+                )
             conn.execute(
-                """UPDATE film SET letterboxd_slug = ?, title = ?, year = ?, runtime = ?,
-                   director = ?, fetched_at = ? WHERE id = ?""",
-                (info.slug, info.title, info.year, info.runtime, info.director, now, match["id"]),
+                """UPDATE film SET letterboxd_slug = CASE WHEN EXISTS(
+                     SELECT 1 FROM film WHERE letterboxd_slug = ? AND id != ?) THEN letterboxd_slug ELSE ? END,
+                   title = ?, year = ?, runtime = ?, director = ?, fetched_at = ? WHERE id = ?""",
+                (
+                    info.slug, match["id"], info.slug, info.title, info.year, info.runtime,
+                    info.director, now, match["id"],
+                ),
             )
             return match["id"]
     conn.execute(
@@ -126,9 +141,19 @@ def watched_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
 def set_justwatch_match(
     conn: sqlite3.Connection, film_id: int, justwatch_id: str, poster_url: str | None
 ) -> None:
+    owner = conn.execute(
+        "SELECT id FROM film WHERE justwatch_id = ? AND id != ?", (justwatch_id, film_id)
+    ).fetchone()
+    if owner is not None:
+        log.warning(
+            "film %d: keeping existing justwatch_id; %r is already on film %d",
+            film_id, justwatch_id, owner["id"],
+        )
     conn.execute(
-        "UPDATE film SET justwatch_id = ?, poster_url = ? WHERE id = ?",
-        (justwatch_id, poster_url, film_id),
+        """UPDATE film SET justwatch_id = CASE WHEN EXISTS(
+             SELECT 1 FROM film WHERE justwatch_id = ? AND id != ?) THEN justwatch_id ELSE ? END,
+           poster_url = ? WHERE id = ?""",
+        (justwatch_id, film_id, justwatch_id, poster_url, film_id),
     )
 
 
@@ -456,7 +481,7 @@ def maybe_later_items(conn: sqlite3.Connection, now: str) -> list[sqlite3.Row]:
 def pending_diary_entries(conn: sqlite3.Connection) -> list[tuple[int, str, LogRequest]]:
     rows = conn.execute(
         """SELECT d.*, f.letterboxd_slug FROM diary_entry d JOIN film f ON f.id = d.film_id
-           WHERE d.lb_sync_state = 'pending' ORDER BY d.id"""
+           WHERE d.lb_sync_state = 'pending' AND f.letterboxd_slug IS NOT NULL ORDER BY d.id"""
     )
     return [
         (

@@ -47,6 +47,31 @@ def test_upsert_film_merges_onto_existing_tmdb_row(conn) -> None:
     assert conn.execute("SELECT COUNT(*) FROM film").fetchone()[0] == 1
 
 
+def test_upsert_film_merge_keeps_other_rows_slug(conn) -> None:
+    with conn:
+        original = library.ensure_film(conn, "annihilation", "Annihilation", 2018)
+        library.set_film_tmdb_id(conn, original, 300)
+        other = library.ensure_film(conn, "annihilation-2018", "Annihilation", 2018)
+        kept = library.upsert_film(
+            conn, FilmInfo("annihilation-2018", "Annihilation", 2018, None, None, None, 300), NOW
+        )
+    assert kept == original
+    assert library.get_film(conn, original)["letterboxd_slug"] == "annihilation"
+    assert library.get_film(conn, other)["letterboxd_slug"] == "annihilation-2018"
+
+
+def test_set_justwatch_match_keeps_existing_owner(conn) -> None:
+    with conn:
+        first = library.ensure_film(conn, "first", "First", 2000)
+        second = library.ensure_film(conn, "second", "Second", 2001)
+        library.set_justwatch_match(conn, first, "tm99", "https://images.justwatch.com/1.jpg")
+        library.set_justwatch_match(conn, second, "tm99", "https://images.justwatch.com/2.jpg")
+    assert library.get_film(conn, first)["justwatch_id"] == "tm99"
+    row = library.get_film(conn, second)
+    assert row["justwatch_id"] is None
+    assert row["poster_url"] == "https://images.justwatch.com/2.jpg"
+
+
 def test_add_playlist_entry_appends_once(conn) -> None:
     with conn:
         thing = library.upsert_film(conn, INFO, NOW)
