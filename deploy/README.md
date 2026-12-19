@@ -73,3 +73,18 @@ account, renewed monthly (Tier 1 / `us-central1` active pricing):
 - RAM: 360,000 GiB-seconds per month
 
 Source: https://cloud.google.com/run/pricing
+
+## Storage cleanup
+
+Every `--source` deploy stores a container image in Artifact Registry and a
+source archive in Cloud Storage. Keep only the last 3 images and drop source
+archives after 7 days, so storage stays inside the free tier:
+
+```bash
+gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy \
+  --location $REGION --policy deploy/artifact-cleanup.json --no-dry-run
+gcloud storage buckets update gs://run-sources-$PROJECT-$REGION \
+  --lifecycle-file=deploy/source-lifecycle.json
+```
+
+Google runs cleanup policies in the background, up to a day after a deploy.
