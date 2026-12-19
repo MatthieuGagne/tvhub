@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from tvhub import db, library
-from tvhub.models import Link, LogRequest
+from tvhub.models import Link, LogRequest, TouTvTitle
 from tvhub.resolver import RULES
 
 NOW = "2026-12-16T20:00:00+00:00"
@@ -132,3 +132,66 @@ def test_links_by_tmdb_groups_stored_links(conn) -> None:
     tmdb = library.get_film(conn, fid)["tmdb_id"]
     assert library.links_by_tmdb(conn, [tmdb, 999]) == {tmdb: [Link("tubi", "675222", "movie", "auto", False)]}
     assert library.links_by_tmdb(conn, []) == {}
+
+
+class _StatementSpy:
+    def __init__(self, inner) -> None:
+        self._inner = inner
+        self.statements: list[str] = []
+
+    def execute(self, sql, params=()):
+        self.statements.append(sql)
+        return self._inner.execute(sql, params)
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    @property
+    def writes(self) -> list[str]:
+        return [s for s in self.statements if s.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE"))]
+
+
+def _toutv_titles(count: int, prefix: str = "") -> list[TouTvTitle]:
+    return [
+        TouTvTitle("film" if i % 2 else "serie", f"{prefix}slug-{i}", str(i), f"Title {i}", f"Info {i}", "Member")
+        for i in range(count)
+    ]
+
+
+def test_replace_toutv_titles_skips_writes_when_catalog_unchanged(conn) -> None:
+    titles = _toutv_titles(5)
+    with conn:
+        library.replace_toutv_titles(conn, titles, NOW)
+    spy = _StatementSpy(conn)
+    library.replace_toutv_titles(spy, titles, LATER)
+    assert spy.writes == []
+    rows = conn.execute("SELECT fetched_at FROM toutv_title").fetchall()
+    assert {r["fetched_at"] for r in rows} == {NOW}
+
+
+def test_replace_toutv_titles_batches_large_catalog_into_few_statements(conn) -> None:
+    titles = _toutv_titles(250)
+    spy = _StatementSpy(conn)
+    with conn:
+        library.replace_toutv_titles(spy, titles, NOW)
+    assert len(spy.writes) <= 4
+    rows = library.list_toutv_titles(conn, "film")
+    assert [r["slug"] for r in rows] == [t.slug for t in titles if t.kind == "film"]
+
+
+def test_replace_toutv_titles_replaces_reordered_and_changed_catalog(conn) -> None:
+    first = _toutv_titles(4)
+    changed = [
+        TouTvTitle("film", "new", "9", "New", "Drame | 90 min", "Premium"),
+        first[3],
+        TouTvTitle(first[0].kind, first[0].slug, first[0].key, "Renamed", first[0].info, first[0].tier),
+    ]
+    with conn:
+        library.replace_toutv_titles(conn, first, NOW)
+        library.replace_toutv_titles(conn, changed, LATER)
+    rows = conn.execute(
+        "SELECT kind, slug, key, title, info, tier, fetched_at FROM toutv_title ORDER BY rowid"
+    ).fetchall()
+    assert [tuple(r) for r in rows] == [
+        (t.kind, t.slug, t.key, t.title, t.info, t.tier, LATER) for t in changed
+    ]
