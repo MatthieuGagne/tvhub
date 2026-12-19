@@ -11,6 +11,7 @@
     type TvState,
   } from './lib/api';
   import { loadSettings } from './lib/settings';
+  import { isNative } from './lib/platform';
   import AddToPlaylist from './lib/AddToPlaylist.svelte';
   import Diary from './lib/Diary.svelte';
   import LogForm from './lib/LogForm.svelte';
@@ -86,7 +87,7 @@
     setUnauthorizedHandler(() => {
       view = 'settings';
     });
-    if (loadSettings().baseUrl === '' && location.protocol === 'https:' && location.hostname === 'localhost') {
+    if (loadSettings().baseUrl === '' && isNative()) {
       view = 'settings';
     }
     history.replaceState(snapshot(), '');
