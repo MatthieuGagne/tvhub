@@ -61,6 +61,8 @@ export type Session = {
 };
 
 export type TvState = 'connected' | 'unreachable' | 'control_disabled';
+export type PostLaunch = { key: string; settle_s: number; attempts: number; retry_s: number };
+export type EcpAction = { channel_id: string; params: Record<string, string> | null; post_launch: PostLaunch | null };
 export type LogBody = {
   watched_date: string;
   rating: number | null;
