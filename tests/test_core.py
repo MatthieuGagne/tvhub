@@ -168,7 +168,7 @@ def test_film_detail_clears_poster_when_justwatch_has_none(tmp_path: Path) -> No
         conn.close()
 
 
-def test_film_detail_clears_legacy_letterboxd_poster_for_cached_match(env) -> None:
+def test_film_detail_replaces_legacy_letterboxd_poster_for_cached_match(env) -> None:
     hub, *_ = env
     fid = hub.film_detail(TMDB_REF)["film"]["id"]
     conn = db.connect(hub.db_path)
@@ -177,12 +177,30 @@ def test_film_detail_clears_legacy_letterboxd_poster_for_cached_match(env) -> No
             library.set_film_poster(conn, fid, "https://letterboxd.com/film/night-of-the-living-dead/image-230/")
     finally:
         conn.close()
-    assert hub.film_detail(TMDB_REF)["film"]["poster_url"] is None
+    detail = hub.film_detail(TMDB_REF)
+    assert (detail["film"]["justwatch_id"], detail["film"]["poster_url"]) == ("tm1", POSTER_URL)
     conn = db.connect(hub.db_path)
     try:
-        assert library.get_film(conn, fid)["poster_url"] is None
+        row = library.get_film(conn, fid)
     finally:
         conn.close()
+    assert (row["justwatch_id"], row["poster_url"]) == ("tm1", POSTER_URL)
+    assert len(hub.justwatch.find_calls) == 2
+
+
+def test_film_detail_refetches_missing_poster_for_justwatch_match(env) -> None:
+    hub, *_ = env
+    fid = seed_slug(hub)
+    with hub._db() as conn:
+        library.set_justwatch_match(conn, fid, "tm1", None)
+        conn.execute("UPDATE film SET fetched_at = ? WHERE id = ?", (hub.now(), fid))  # fresh row
+    hub.justwatch.jw_id = "tm999"
+    detail = hub.film_detail(TMDB_REF)
+    assert (detail["film"]["justwatch_id"], detail["film"]["poster_url"]) == ("tm1", POSTER_URL)
+    assert hub.justwatch.find_calls == [(SEED_TITLE, SEED_YEAR, SEED_TMDB)]
+    with hub._db() as conn:
+        row = library.get_film(conn, fid)
+    assert (row["justwatch_id"], row["poster_url"]) == ("tm1", POSTER_URL)
 
 
 def test_film_detail_uses_cache_and_stored_justwatch_id(env) -> None:

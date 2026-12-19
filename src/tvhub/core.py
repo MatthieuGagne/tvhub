@@ -304,6 +304,14 @@ class Hub:
             with self._db() as conn:
                 library.set_film_poster(conn, film_id, None)
             film["poster_url"] = None
+        if film["justwatch_id"] is not None and film["poster_url"] is None:
+            # Refill a missing poster for an existing match without changing its justwatch_id. Films JustWatch
+            # has no poster for pay one search per view, next to the offers call every view already makes.
+            match = self.justwatch.find_id(film["title"], film["year"], film["tmdb_id"])
+            if match is not None and match.poster_url:
+                with self._db() as conn:
+                    library.set_film_poster(conn, film_id, match.poster_url)
+                film["poster_url"] = match.poster_url
         if film["justwatch_id"] is None:
             match = self.justwatch.find_id(film["title"], film["year"], film["tmdb_id"])
             with self._db() as conn:
