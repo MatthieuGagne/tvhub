@@ -52,13 +52,12 @@ def test_tmdb_down_uses_hints(hub) -> None:
     assert (film["title"], film["year"], film["tmdb_id"]) == ("Hinted", 2001, 999)
 
 
-def test_letterboxd_ref_only_for_known_films(hub) -> None:
+def test_letterboxd_link_is_never_a_ref(hub) -> None:
     h, _ = hub
     with h._db() as conn:
-        fid = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
-    assert h.resolve_ref("https://letterboxd.com/film/heat/") == fid
+        library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
     with pytest.raises(ValueError, match="Search by title"):
-        h.resolve_ref("https://letterboxd.com/film/unknown-film/")
+        h.resolve_ref("https://letterboxd.com/film/heat/")
 
 
 def test_stale_film_refreshes_details_once(hub) -> None:

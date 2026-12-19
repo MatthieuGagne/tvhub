@@ -29,6 +29,7 @@ SLUG = "night-of-the-living-dead"
 SEED_TITLE = "Night of the Living Dead"
 SEED_YEAR = 1968
 SEED_TMDB = 10331
+TMDB_REF = f"tmdb:{SEED_TMDB}"
 
 
 def seed_slug(hub: Hub) -> int:
@@ -77,7 +78,7 @@ def env(tmp_path: Path):
 
 def film_id(hub: Hub) -> int:
     seed_slug(hub)
-    return hub.film_detail(SLUG)["film"]["id"]
+    return hub.film_detail(TMDB_REF)["film"]["id"]
 
 
 def test_startup_resolves_crave_channel_from_apps(tmp_path: Path) -> None:
@@ -97,13 +98,13 @@ def test_startup_survives_tv_down_and_crave_has_no_plan(tmp_path: Path) -> None:
               ["tubi", "crave"], sleep=lambda s: None)
     hub.startup()  # must not raise
     seed_slug(hub)
-    services = [p["service_id"] for p in hub.film_detail(SLUG)["plans"]]
+    services = [p["service_id"] for p in hub.film_detail(TMDB_REF)["plans"]]
     assert services == ["tubi"]  # Crave has no channel id yet, so no plan
 
 
 def test_film_detail_returns_tubi_plan(env) -> None:
     hub, *_ = env
-    detail = hub.film_detail(f"https://letterboxd.com/film/{SLUG}/")
+    detail = hub.film_detail(TMDB_REF)
     assert detail["film"]["title"] == "Night of the Living Dead"
     assert [(p["service_id"], p["kind"], p["content_id"]) for p in detail["plans"]] == [
         ("tubi", "deep_link", "675222"), ("prime", "deep_link", PRIME_GTI)
@@ -119,9 +120,9 @@ def test_film_detail_returns_tubi_plan(env) -> None:
 
 def test_film_detail_drops_stored_auto_link_when_offer_disappears(env) -> None:
     hub, *_ = env
-    assert [p["service_id"] for p in hub.film_detail(SLUG)["plans"]][:1] == ["tubi"]
+    assert [p["service_id"] for p in hub.film_detail(TMDB_REF)["plans"]][:1] == ["tubi"]
     hub.justwatch.offer_list = [o for o in hub.justwatch.offer_list if o.service_id != "tubitv"]
-    assert "tubi" not in [p["service_id"] for p in hub.film_detail(SLUG)["plans"]]
+    assert "tubi" not in [p["service_id"] for p in hub.film_detail(TMDB_REF)["plans"]]
 
 
 def test_film_detail_keeps_manual_link_without_offer(env) -> None:
@@ -134,13 +135,13 @@ def test_film_detail_keeps_manual_link_without_offer(env) -> None:
     conn.commit()
     conn.close()
     hub.justwatch.offer_list = []
-    plans = hub.film_detail(SLUG)["plans"]
+    plans = hub.film_detail(TMDB_REF)["plans"]
     assert [(p["service_id"], p["link_source"], p["content_id"]) for p in plans] == [("tubi", "manual", "999")]
 
 
 def test_film_detail_stores_justwatch_poster(env) -> None:
     hub, *_ = env
-    detail = hub.film_detail(SLUG)
+    detail = hub.film_detail(TMDB_REF)
     assert detail["film"]["poster_url"] == POSTER_URL
     conn = db.connect(hub.db_path)
     try:
@@ -157,7 +158,7 @@ def test_film_detail_clears_poster_when_justwatch_has_none(tmp_path: Path) -> No
               lambda: Roku("x", transport=fake.transport), ["tubi"], sleep=lambda s: None)
     hub.startup()
     seed_slug(hub)
-    detail = hub.film_detail(SLUG)
+    detail = hub.film_detail(TMDB_REF)
     assert detail["film"]["poster_url"] is None
     conn = db.connect(hub.db_path)
     try:
@@ -168,14 +169,14 @@ def test_film_detail_clears_poster_when_justwatch_has_none(tmp_path: Path) -> No
 
 def test_film_detail_clears_legacy_letterboxd_poster_for_cached_match(env) -> None:
     hub, *_ = env
-    fid = hub.film_detail(SLUG)["film"]["id"]
+    fid = hub.film_detail(TMDB_REF)["film"]["id"]
     conn = db.connect(hub.db_path)
     try:
         with conn:
             library.set_film_poster(conn, fid, "https://letterboxd.com/film/night-of-the-living-dead/image-230/")
     finally:
         conn.close()
-    assert hub.film_detail(SLUG)["film"]["poster_url"] is None
+    assert hub.film_detail(TMDB_REF)["film"]["poster_url"] is None
     conn = db.connect(hub.db_path)
     try:
         assert library.get_film(conn, fid)["poster_url"] is None
@@ -185,8 +186,8 @@ def test_film_detail_clears_legacy_letterboxd_poster_for_cached_match(env) -> No
 
 def test_film_detail_uses_cache_and_stored_justwatch_id(env) -> None:
     hub, _, runner, _ = env
-    hub.film_detail(SLUG)
-    hub.film_detail(SLUG)
+    hub.film_detail(TMDB_REF)
+    hub.film_detail(TMDB_REF)
     assert runner.calls == []
     assert hub.justwatch.find_calls == [("Night of the Living Dead", 1968, 10331)]
     assert hub.justwatch.offer_calls == ["tm1", "tm1"]
@@ -198,7 +199,7 @@ def test_film_not_on_justwatch_has_no_plans(tmp_path: Path) -> None:
               lambda: Roku("x", transport=fake.transport), ["tubi"], sleep=lambda s: None)
     hub.startup()
     seed_slug(hub)
-    detail = hub.film_detail(SLUG)
+    detail = hub.film_detail(TMDB_REF)
     assert (detail["plans"], detail["where_to_watch"], detail["film"]["justwatch_id"]) == ([], [], None)
     assert detail["film"]["poster_url"] is None
     assert hub.justwatch.offer_calls == []
@@ -268,7 +269,7 @@ def test_play_shudder_deep_link_launches_film_directly(tmp_path: Path) -> None:
               lambda: Roku("x", transport=fake.transport), ["shudder"], sleep=lambda s: None)
     hub.startup()
     fid = film_id(hub)
-    detail = hub.film_detail(SLUG)
+    detail = hub.film_detail(TMDB_REF)
     assert [(p["service_id"], p["kind"], p["content_id"]) for p in detail["plans"]] == [
         ("shudder", "deep_link", "826433")
     ]
@@ -298,7 +299,7 @@ def test_play_pluto_deep_link_uses_looked_up_content_id(tmp_path: Path) -> None:
               pluto=StubPluto({"gift-the-2015-1-1": "645d0a1691275e001a8283d7"}))
     hub.startup()
     fid = film_id(hub)
-    detail = hub.film_detail(SLUG)
+    detail = hub.film_detail(TMDB_REF)
     assert [(p["service_id"], p["kind"], p["content_id"]) for p in detail["plans"]] == [
         ("pluto", "deep_link", "645d0a1691275e001a8283d7")
     ]
@@ -313,7 +314,7 @@ def test_pluto_lookup_failure_falls_back_to_open(tmp_path: Path) -> None:
               lambda: Roku("x", transport=fake.transport), ["pluto"], pluto=StubPluto({}))
     hub.startup()
     seed_slug(hub)
-    detail = hub.film_detail(SLUG)
+    detail = hub.film_detail(TMDB_REF)
     assert [(p["service_id"], p["kind"]) for p in detail["plans"]] == [("pluto", "open")]
 
 
@@ -344,7 +345,7 @@ def test_verify_launch_success_records_progress_and_verifies_link(env) -> None:
     assert sleeps[-1] == VERIFY_DELAY_S
     s = hub.session(session_id)
     assert (s["launch_check"], s["last_position_s"], s["duration_s"]) == ("ok", 5, 5760)
-    assert hub.film_detail(SLUG)["plans"][0]["verified"] is True
+    assert hub.film_detail(TMDB_REF)["plans"][0]["verified"] is True
 
 
 def test_verify_launch_failure_when_tv_left_the_app(env) -> None:
@@ -656,7 +657,7 @@ def test_search_badge_matches_film_detail_order(tmp_path: Path) -> None:
               lambda: Roku("x", transport=fake.transport), ["crave", "prime", "tubi"])
     hub.startup()
     seed_slug(hub)
-    detail = hub.film_detail(SLUG)
+    detail = hub.film_detail(TMDB_REF)
     [badge] = [h.available for h in hub.search("night")]
     assert badge == ("Prime Video", "Tubi", "Crave")
     assert badge == tuple(p["service_name"] for p in detail["plans"])

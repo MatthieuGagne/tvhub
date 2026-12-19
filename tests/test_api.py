@@ -51,7 +51,7 @@ def setup(tmp_path: Path):
 
 
 def film_id(client: TestClient) -> int:
-    return client.get("/api/films", params={"ref": SLUG}).json()["film"]["id"]
+    return client.get("/api/films", params={"ref": "tmdb:10331"}).json()["film"]["id"]
 
 
 def test_health(setup) -> None:
@@ -63,7 +63,7 @@ def test_health(setup) -> None:
 
 def test_film_lookup_and_bad_ref(setup) -> None:
     client, _ = setup
-    body = client.get("/api/films", params={"ref": SLUG}).json()
+    body = client.get("/api/films", params={"ref": "tmdb:10331"}).json()
     assert body["plans"][0]["service_id"] == "tubi"
     r = client.get("/api/films", params={"ref": "The Thing"})
     assert (r.status_code, r.json()["error"]) == (400, "bad_request")
@@ -128,7 +128,7 @@ def test_play_returns_before_prime_post_launch_finishes(tmp_path: Path) -> None:
     )
     hub.startup()
     seed_slug(hub)
-    fid = hub.film_detail(SLUG)["film"]["id"]
+    fid = hub.film_detail("tmdb:10331")["film"]["id"]
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -186,7 +186,7 @@ def test_justwatch_failure_maps_to_502(tmp_path: Path) -> None:
               ["tubi"])
     hub.startup()
     seed_slug(hub)
-    r = TestClient(create_app(hub)).get("/api/films", params={"ref": SLUG})
+    r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:10331"})
     assert (r.status_code, r.json()["error"]) == (502, "justwatch_error")
 
 
@@ -281,7 +281,7 @@ def test_film_detail_offers_toutv_only_when_film_is_in_catalog(tmp_path: Path) -
                   lambda: Roku("x", transport=fake.transport), ["tubi", "toutv"], toutv=stub)
         hub.startup()
         seed_slug(hub)
-        r = TestClient(create_app(hub)).get("/api/films", params={"ref": SLUG})
+        r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:10331"})
         assert r.status_code == 200
         return [p["service_id"] for p in r.json()["plans"]]
 
@@ -362,10 +362,11 @@ def test_film_lookup_without_tmdb_key_maps_to_503(tmp_path: Path) -> None:
     assert (r.status_code, r.json()["error"]) == (503, "tmdb_unavailable")
 
 
-def test_film_lookup_by_unknown_slug_is_bad_request(tmp_path: Path) -> None:
+def test_film_lookup_by_non_ref_is_bad_request(tmp_path: Path) -> None:
     client = make_client(tmp_path, runner)
-    r = client.get("/api/films", params={"ref": "does-not-exist"})
-    assert (r.status_code, r.json()["error"]) == (400, "bad_request")
+    for ref in ("does-not-exist", "https://letterboxd.com/film/heat/"):
+        r = client.get("/api/films", params={"ref": ref})
+        assert (r.status_code, r.json()["error"]) == (400, "bad_request")
 
 
 def test_serves_ui(setup) -> None:

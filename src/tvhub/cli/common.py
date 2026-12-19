@@ -52,7 +52,7 @@ def make_hub(config: Config) -> Hub:
 
 
 def resolve_cli_ref(hub: Hub, ref: str) -> int:
-    """Film id, tmdb:<id>, a known Letterboxd link, or a title (first search hit)."""
+    """Film id, tmdb:<id>, or a title (first search hit)."""
     cleaned = ref.strip()
     if cleaned.isdigit():
         with hub._db() as conn:

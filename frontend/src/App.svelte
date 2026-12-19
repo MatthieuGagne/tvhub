@@ -95,17 +95,11 @@
     event?.preventDefault();
     const q = ref.trim();
     if (!q) return;
-    const lower = q.toLowerCase();
     error = null;
     busy = true;
     try {
-      if (lower.includes('letterboxd.com')) {
-        results = null;
-        detail = await api.film(q);
-      } else {
-        detail = null;
-        results = (await api.search(q)).results;
-      }
+      detail = null;
+      results = (await api.search(q)).results;
       push();
     } catch (e) {
       error = describe(e);
@@ -218,7 +212,7 @@
   {:else}
   <form class="card" onsubmit={lookup}>
     <div class="row">
-      <input class="grow" placeholder="Search films or paste a Letterboxd link" bind:value={ref} required />
+      <input class="grow" placeholder="Search films by title" bind:value={ref} required />
       <button class="primary" type="submit" disabled={busy}>Find</button>
     </div>
   </form>

@@ -18,7 +18,7 @@ from .config import RecommendConfig, TursoConfig
 from .deepseek import DeepSeekClient
 from .errors import Conflict, NotFound
 from .justwatch import POSTER_BASE_URL, JustWatch
-from .letterboxd import Letterboxd, LbdError, slug_from_ref
+from .letterboxd import Letterboxd, LbdError
 from .models import Link, LogRequest, Plan, PlanKind, SearchHit, TouTvKind
 from .recommend import RecommendationEngine
 from .resolver import (
@@ -263,15 +263,7 @@ class Hub:
                 if details is not None:
                     library.update_film_details(conn, film_id, details, self.now())
             return film_id
-        try:
-            slug = slug_from_ref(cleaned)
-        except ValueError:
-            raise ValueError("Search by title instead.") from None
-        with self._db() as conn:
-            row = library.get_film_by_slug(conn, slug)
-        if row is None:
-            raise ValueError("No film with that Letterboxd link yet. Search by title instead.")
-        return row["id"]
+        raise ValueError("Search by title instead.")
 
     def film_detail(self, ref: str, title: str | None = None, year: int | None = None) -> dict:
         return self.film(self.resolve_ref(ref, title, year))
