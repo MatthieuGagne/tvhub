@@ -26,6 +26,7 @@
   import TouTv from './lib/TouTv.svelte';
   import FilmCard from './lib/FilmCard.svelte';
   import FilmPanel from './lib/FilmPanel.svelte';
+  import FilmInfo from './lib/FilmInfo.svelte';
   import type { PanelKind } from './lib/filmCard';
 
   type HeaderTv = TvState | TvStatus;
@@ -332,6 +333,7 @@
           <div class="muted">{meta}</div>
         </div>
       </div>
+      {#key filmId}<FilmInfo {detail} />{/key}
       {#if detail.where_to_watch.length}
         <div>
           <span class="muted">Where to watch</span>

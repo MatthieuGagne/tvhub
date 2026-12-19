@@ -22,7 +22,7 @@ def _offers(config: Config, args: argparse.Namespace) -> None:
     if film["justwatch_id"] is None:
         print("not found on JustWatch")
         return
-    offers = make_justwatch(config).offers(film["justwatch_id"])
+    offers = make_justwatch(config).title(film["justwatch_id"]).offers
     if not offers:
         print(f"no playable offers in {config.country}")
     for offer in offers:

@@ -4,7 +4,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tvhub.justwatch import JustWatch, JustWatchError, JustWatchMatch, build_poster_url
+from tvhub.justwatch import JustWatch, JustWatchDetails, JustWatchError, JustWatchMatch, JustWatchTitle, build_poster_url
 from tvhub.models import SearchHit, StreamOffer
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -53,6 +53,23 @@ def make(api: FakeJustWatchApi) -> JustWatch:
 
 
 POSTER = "https://images.justwatch.com/poster/242552339/s332/charade.jpg"
+
+
+def test_title_parses_genres_countries_and_scores_with_offers() -> None:
+    api = FakeJustWatchApi([{"data": {"node": {"offers": [], "content": {
+        "genres": [{"translation": "Crime"}, {"translation": "Mystery & Thriller"}],
+        "productionCountries": ["GB", "US"],
+        "scoring": {"imdbScore": 8.8, "imdbVotes": 2899103.0, "tmdbScore": 8.373, "jwRating": 0.97},
+    }}}}])
+    assert make(api).title("tm92641") == JustWatchTitle([], JustWatchDetails(
+        ("Crime", "Mystery & Thriller"), ("GB", "US"), 8.8, 2899103, 8.373, 0.97
+    ))
+    assert api.requests[0]["variables"] == {"id": "tm92641", "c": "CA", "l": "en"}
+
+
+def test_title_of_bare_node_has_empty_details() -> None:
+    api = FakeJustWatchApi([{"data": {"node": {"content": {"genres": None, "scoring": None}}}}])
+    assert make(api).title("tm1").details == JustWatchDetails()
 
 
 def test_find_id_by_tmdb() -> None:
@@ -141,7 +158,7 @@ def test_find_id_falls_back_to_title_and_year_without_tmdb() -> None:
 
 def test_offers_keep_playable_and_dedupe() -> None:
     api = FakeJustWatchApi([OFFERS])
-    assert make(api).offers("tm28600") == [
+    assert make(api).title("tm28600").offers == [
         StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/682992"),
         StreamOffer("amazonprimevideo", "Amazon Prime Video", "https://app.primevideo.com/detail?gti=amzn1.dv.gti.30b6"),
         StreamOffer("hoopla", "Hoopla", "https://www.hoopladigital.com/title/11490644"),
@@ -152,12 +169,12 @@ def test_offers_keep_playable_and_dedupe() -> None:
 def test_graphql_errors_raise() -> None:
     api = FakeJustWatchApi([{"errors": [{"message": "boom"}]}])
     with pytest.raises(JustWatchError, match="boom"):
-        make(api).offers("tm1")
+        make(api).title("tm1")
 
 
 def test_http_error_raises() -> None:
     with pytest.raises(JustWatchError, match="503"):
-        make(FakeJustWatchApi(status=503)).offers("tm1")
+        make(FakeJustWatchApi(status=503)).title("tm1")
 
 
 def test_unreachable_raises() -> None:
@@ -165,8 +182,8 @@ def test_unreachable_raises() -> None:
         raise httpx.ConnectError("no route", request=request)
 
     with pytest.raises(JustWatchError):
-        JustWatch(transport=httpx.MockTransport(down)).offers("tm1")
+        JustWatch(transport=httpx.MockTransport(down)).title("tm1")
 
 
 def test_unknown_node_gives_no_offers() -> None:
-    assert make(FakeJustWatchApi([{"data": {"node": None}}])).offers("tm0") == []
+    assert make(FakeJustWatchApi([{"data": {"node": None}}])).title("tm0").offers == []

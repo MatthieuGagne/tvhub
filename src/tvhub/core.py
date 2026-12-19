@@ -17,7 +17,7 @@ from . import db, library
 from .config import RecommendConfig, RokuMode, TursoConfig
 from .deepseek import DeepSeekClient
 from .errors import Conflict, NotFound, RemoteModeDisabled, SyncDisabled
-from .justwatch import JustWatch
+from .justwatch import JustWatch, JustWatchDetails
 from .lbsync import LetterboxdSync
 from .letterboxd import Letterboxd, LbdError
 from .models import Link, LogRequest, Plan, PlanKind, SearchHit, TouTvKind
@@ -44,6 +44,8 @@ def _normalize_title(text: str) -> str:
     stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
     return " ".join(stripped.casefold().split())
 
+
+CAST_SHOWN = 3
 
 VERIFY_DELAY_S = 8.0
 POST_LAUNCH_POLL_INTERVAL_S = 0.5
@@ -292,16 +294,20 @@ class Hub:
     def film(self, film_id: int) -> dict:
         with self._db() as conn:
             row = library.get_film(conn, film_id)
-        if row is None:
-            raise NotFound(f"film {film_id}")
-        if row["tmdb_id"] is not None and self._is_stale(row["fetched_at"]):
+            if row is None:
+                raise NotFound(f"film {film_id}")
+        # Synopsis, cast and trailer are fetched on every open and never stored; the film row
+        # refreshes from the same call when it is stale.
+        tmdb = None
+        if row["tmdb_id"] is not None:
             try:
-                details = self.tmdb.details(row["tmdb_id"])
+                tmdb = self.tmdb.details(row["tmdb_id"])
             except TmdbError as e:
                 log.warning("TMDB details for film %d unavailable: %s", film_id, e)
             else:
-                with self._db() as conn:
-                    library.update_film_details(conn, film_id, details, self.now())
+                if self._is_stale(row["fetched_at"]):
+                    with self._db() as conn:
+                        library.update_film_details(conn, film_id, tmdb, self.now())
         with self._db() as conn:
             film = dict(library.get_film(conn, film_id))
         if film["justwatch_id"] is None:
@@ -310,7 +316,11 @@ class Hub:
                 with self._db() as conn:
                     library.set_justwatch_match(conn, film_id, match.id)
                 film["justwatch_id"] = match.id
-        offers = self.justwatch.offers(film["justwatch_id"]) if film["justwatch_id"] else []
+        if film["justwatch_id"]:
+            title = self.justwatch.title(film["justwatch_id"])
+            offers, jw = title.offers, title.details
+        else:
+            offers, jw = [], JustWatchDetails()
         offered = offered_services(offers)
         if "toutv" in self.subscribed and _normalize_title(film["title"]) in self._toutv_film_titles(fetch_if_empty=True):
             offered.add("toutv")
@@ -322,10 +332,22 @@ class Hub:
                 library.list_links(conn, film_id),
                 offered,
             )
+            entry = library.latest_diary_entry(conn, film_id)
         return {
             "film": film,
             "plans": [asdict(p) for p in plans],
             "where_to_watch": [asdict(w) for w in where_to_watch(offers, offered, self.subscribed)],
+            "details": {
+                "overview": tmdb.overview if tmdb else None,
+                "cast": [name for _, name in tmdb.cast[:CAST_SHOWN]] if tmdb else [],
+                "trailer_key": tmdb.trailer_key if tmdb else None,
+                **asdict(jw),
+            },
+            "my_entry": (
+                {"watched_date": entry["watched_date"], "rating": entry["rating"],
+                 "liked": bool(entry["liked"]), "review_text": entry["review_text"]}
+                if entry is not None else None
+            ),
         }
 
     # --- playback ------------------------------------------------------------

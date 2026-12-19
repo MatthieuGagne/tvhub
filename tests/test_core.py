@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from tvhub.core import (
     NotFound,
     press_post_launch_key,
 )
+from tvhub.justwatch import JustWatchDetails
 from tvhub.letterboxd import Letterboxd, LbdError
 from tvhub.models import LogRequest, SearchHit, StreamOffer
 from tvhub.resolver import rule_for
@@ -188,7 +190,45 @@ def test_film_detail_uses_cache_and_stored_justwatch_id(env) -> None:
     hub.film_detail(TMDB_REF)
     assert runner.calls == []
     assert hub.justwatch.find_calls == [("Night of the Living Dead", 1968, 10331)]
-    assert hub.justwatch.offer_calls == ["tm1", "tm1"]
+    assert hub.justwatch.title_calls == ["tm1", "tm1"]
+
+
+def test_film_details_are_fetched_on_every_open(tmp_path: Path) -> None:
+    hub = tmdb_hub(tmp_path)
+    hub.tmdb.movies[SEED_TMDB] = replace(
+        hub.tmdb.movies[SEED_TMDB], overview="The dead rise.", trailer_key="yt1",
+        cast=((1, "Duane Jones"), (2, "Judith O'Dea"), (3, "Karl Hardman"), (4, "Marilyn Eastman")),
+    )
+    hub.justwatch.film_details = JustWatchDetails(("Horror",), ("US",), 7.8, 140000, 7.5, 0.91)
+    fid = hub.resolve_ref(TMDB_REF)
+    assert hub.film(fid)["details"] == {
+        "overview": "The dead rise.", "cast": ["Duane Jones", "Judith O'Dea", "Karl Hardman"],
+        "trailer_key": "yt1", "genres": ("Horror",), "countries": ("US",),
+        "imdb_score": 7.8, "imdb_votes": 140000, "tmdb_score": 7.5, "jw_score": 0.91,
+    }
+    hub.justwatch.film_details = JustWatchDetails(genres=("Drama",))
+    assert hub.film(fid)["details"]["genres"] == ("Drama",)
+    assert hub.tmdb.calls == ["details"] * 3  # resolve_ref, then each open
+
+
+def test_film_without_tmdb_details_shows_empty_items(env) -> None:
+    hub, *_ = env  # no TMDB key: details() fails, JustWatch has nothing
+    detail = hub.film_detail(TMDB_REF)
+    assert detail["details"] == {
+        "overview": None, "cast": [], "trailer_key": None, "genres": (), "countries": (),
+        "imdb_score": None, "imdb_votes": None, "tmdb_score": None, "jw_score": None,
+    }
+    assert detail["my_entry"] is None
+
+
+def test_film_shows_my_latest_diary_entry(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    hub.log_film(fid, LogRequest(date(2025, 1, 2), rating=3.0, review="Old take"))
+    hub.log_film(fid, LogRequest(date(2026, 5, 6), rating=4.5, liked=True, review="Better now"))
+    assert hub.film(fid)["my_entry"] == {
+        "watched_date": "2026-05-06", "rating": 4.5, "liked": True, "review_text": "Better now",
+    }
 
 
 def test_film_not_on_justwatch_has_no_plans(tmp_path: Path) -> None:
@@ -200,7 +240,7 @@ def test_film_not_on_justwatch_has_no_plans(tmp_path: Path) -> None:
     detail = hub.film_detail(TMDB_REF)
     assert (detail["plans"], detail["where_to_watch"], detail["film"]["justwatch_id"]) == ([], [], None)
     assert detail["film"]["poster_url"] is None
-    assert hub.justwatch.offer_calls == []
+    assert hub.justwatch.title_calls == []
 
 
 def test_film_detail_rejects_bad_ref(env) -> None:
