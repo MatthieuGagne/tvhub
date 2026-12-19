@@ -7,6 +7,7 @@ from ..errors import DbUnreachable
 from ..justwatch import JustWatch, JustWatchError
 from ..letterboxd import Letterboxd, LbdError, subprocess_runner
 from ..roku import Roku, RokuError, RokuUnreachable
+from ..tmdb import Tmdb
 from ..toutv import TouTv, TouTvError
 
 # Failures the CLI reports as one line instead of a traceback.
@@ -32,6 +33,10 @@ def make_justwatch(config: Config) -> JustWatch:
 
 def make_toutv() -> TouTv:
     return TouTv()
+
+
+def make_tmdb(config: Config) -> Tmdb:
+    return Tmdb(config.tmdb_api_key)
 
 
 def make_hub(config: Config) -> Hub:

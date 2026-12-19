@@ -1,0 +1,58 @@
+import httpx
+import pytest
+
+from tvhub.tmdb import Tmdb, TmdbError, TmdbUnavailable
+
+
+def client(routes: dict[str, dict], seen: list[httpx.Request] | None = None, key: str = "v3key") -> Tmdb:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request)
+        body = routes.get(request.url.path)
+        return httpx.Response(404, json={}) if body is None else httpx.Response(200, json=body)
+    return Tmdb(key, transport=httpx.MockTransport(handle))
+
+
+def test_search_parses_movies_and_years() -> None:
+    tmdb = client({"/3/search/movie": {"results": [
+        {"id": 603, "title": "The Matrix", "release_date": "1999-03-30", "vote_average": 8.2, "vote_count": 26000},
+        {"id": 1, "title": "No Date", "release_date": ""},
+    ]}})
+    movies = tmdb.search("The Matrix", 1999)
+    assert [(m.tmdb_id, m.title, m.year) for m in movies] == [(603, "The Matrix", 1999), (1, "No Date", None)]
+    assert movies[0].vote_count == 26000
+
+
+def test_v3_key_goes_in_query_v4_token_in_header() -> None:
+    seen: list[httpx.Request] = []
+    client({"/3/movie/top_rated": {"results": []}}, seen, key="short").top_rated(1)
+    assert seen[0].url.params["api_key"] == "short"
+    token = "x" * 41
+    client({"/3/movie/top_rated": {"results": []}}, seen, key=token).top_rated(1)
+    assert seen[1].headers["authorization"] == f"Bearer {token}"
+    assert "api_key" not in seen[1].url.params
+
+
+def test_details_with_credits() -> None:
+    tmdb = client({"/3/movie/78": {
+        "id": 78, "title": "Blade Runner", "release_date": "1982-06-25", "runtime": 117,
+        "belongs_to_collection": {"id": 422837},
+        "credits": {
+            "crew": [{"id": 578, "name": "Ridley Scott", "job": "Director"}, {"id": 9, "name": "X", "job": "Writer"}],
+            "cast": [{"id": 3, "name": "Harrison Ford"}, {"id": 4, "name": "Rutger Hauer"}],
+        },
+    }})
+    d = tmdb.details(78)
+    assert (d.title, d.year, d.runtime, d.director, d.collection_id) == ("Blade Runner", 1982, 117, "Ridley Scott", 422837)
+    assert d.directors == ((578, "Ridley Scott"),)
+    assert d.cast[:1] == ((3, "Harrison Ford"),)
+
+
+def test_no_key_is_unavailable() -> None:
+    with pytest.raises(TmdbUnavailable):
+        Tmdb(None).search("x", None)
+
+
+def test_http_errors_become_tmdb_error() -> None:
+    with pytest.raises(TmdbError):
+        client({}).details(1)

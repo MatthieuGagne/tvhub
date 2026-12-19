@@ -35,11 +35,16 @@ class Config:
     country: str = "CA"
     recommend: RecommendConfig = field(default_factory=RecommendConfig)
     turso: TursoConfig | None = None
+    tmdb_api_key: str | None = field(default=None, repr=False)
+
+
+def _secret(name: str, env_file: Path) -> str | None:
+    return os.environ.get(name) or read_dotenv(env_file).get(name) or None
 
 
 def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
     if not path.exists():
-        return Config()
+        return Config(tmdb_api_key=_secret("TMDB_API_KEY", env_file))
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     if "service_rank" in data:
         raise ValueError(
@@ -67,7 +72,7 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
                 f"{path}: [turso] is present but url is missing or empty. Delete the section to use "
                 f'the local database at db_path, or set url = "libsql://<database>-<org>.turso.io".'
             )
-        token = os.environ.get("TURSO_AUTH_TOKEN") or read_dotenv(env_file).get("TURSO_AUTH_TOKEN")
+        token = _secret("TURSO_AUTH_TOKEN", env_file)
         if not token:
             raise ValueError(
                 f"{path}: [turso] is configured but TURSO_AUTH_TOKEN is not set "
@@ -84,4 +89,5 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         country=data.get("country", defaults.country),
         recommend=recommend,
         turso=turso,
+        tmdb_api_key=_secret("TMDB_API_KEY", env_file),
     )

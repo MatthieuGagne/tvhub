@@ -5,8 +5,9 @@ import pytest
 from tvhub.config import DEFAULT_SERVICES, Config, load_config
 
 
-def test_missing_file_gives_defaults(tmp_path: Path) -> None:
-    cfg = load_config(tmp_path / "nope.toml")
+def test_missing_file_gives_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TMDB_API_KEY", raising=False)
+    cfg = load_config(tmp_path / "nope.toml", env_file=tmp_path / "none.env")
     assert cfg == Config()
     assert cfg.port == 8765
     assert cfg.services == DEFAULT_SERVICES
@@ -108,3 +109,12 @@ def test_scalar_turso_is_rejected(tmp_path: Path) -> None:
     p.write_text('turso = "libsql://x"\n', encoding="utf-8")
     with pytest.raises(ValueError):
         load_config(p, env_file=tmp_path / "none.env")
+
+
+def test_tmdb_key_from_env_not_in_repr(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TMDB_API_KEY", "k123")
+    path = tmp_path / "config.toml"
+    path.write_text("", encoding="utf-8")
+    config = load_config(path, env_file=tmp_path / ".env")
+    assert config.tmdb_api_key == "k123"
+    assert "k123" not in repr(config)
