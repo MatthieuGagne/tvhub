@@ -75,14 +75,14 @@
     refresh();
   });
 
-  async function openFilm(slug: string) {
-    ref = slug;
+  async function openFilm(target: number | string) {
+    ref = String(target);
     view = 'lookup';
     error = null;
     busy = true;
     results = null;
     try {
-      detail = await api.film(slug);
+      detail = typeof target === 'number' ? await api.filmById(target) : await api.film(target);
       push();
     } catch (e) {
       error = describe(e);
@@ -119,7 +119,7 @@
     busy = true;
     results = null;
     try {
-      detail = await api.film(`tmdb:${hit.tmdb_id}`);
+      detail = await api.film(`tmdb:${hit.tmdb_id}`, { title: hit.title, year: hit.year });
       push();
     } catch (e) {
       error = describe(e);

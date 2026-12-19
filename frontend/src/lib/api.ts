@@ -109,8 +109,7 @@ export type RecommendationItem = {
   id: number;
   batch_id: number;
   position: number;
-  film_id: number | null;
-  letterboxd_slug: string;
+  film_id: number;
   title: string;
   year: number | null;
   poster_url: string | null;
@@ -179,8 +178,17 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
 
 export const api = {
   health: () => call<{ tv: TvState }>('GET', '/api/health'),
-  film: (ref: string) => call<FilmDetail>('GET', `/api/films?ref=${encodeURIComponent(ref)}`),
+  film: (ref: string, hint?: { title: string; year: number | null }) => {
+    const q = new URLSearchParams({ ref });
+    if (hint) {
+      q.set('title', hint.title);
+      if (hint.year != null) q.set('year', String(hint.year));
+    }
+    return call<FilmDetail>('GET', `/api/films?${q}`);
+  },
+  filmById: (id: number) => call<FilmDetail>('GET', `/api/films/${id}`),
   search: (q: string) => call<SearchResult>('GET', `/api/search?q=${encodeURIComponent(q)}`),
+
   play: (filmId: number, plan: Plan) =>
     call<{ session_id: number; plan: Plan }>('POST', `/api/films/${filmId}/play`, {
       service_id: plan.service_id,

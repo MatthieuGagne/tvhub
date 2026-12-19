@@ -5,12 +5,12 @@ from datetime import date
 
 from ..config import Config
 from ..models import LogRequest
-from .common import make_hub
+from .common import make_hub, resolve_cli_ref
 
 
 def register(sub: argparse._SubParsersAction) -> None:
-    play = sub.add_parser("play", help="start a Letterboxd film on the TV")
-    play.add_argument("ref", help="Letterboxd film URL or slug")
+    play = sub.add_parser("play", help="start a film on the TV")
+    play.add_argument("ref", help="film id, tmdb:<id> or title")
     play.add_argument("--service", help="use this service's plan (default: first plan)")
     play.add_argument("--open", action="store_true", help="only open the channel, no deep link")
     play.set_defaults(func=_play)
@@ -36,7 +36,8 @@ def register(sub: argparse._SubParsersAction) -> None:
 def _play(config: Config, args: argparse.Namespace) -> None:
     hub = make_hub(config)
     hub.startup()
-    detail = hub.film_detail(args.ref)
+    detail = hub.film(resolve_cli_ref(hub, args.ref))
+
     film = detail["film"]
     print(f"{film['title']} ({film['year']})")
     plans = [p for p in detail["plans"] if args.service in (None, p["service_id"])]

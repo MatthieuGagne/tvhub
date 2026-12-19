@@ -329,7 +329,33 @@ def test_feedback_seen_posts_to_letterboxd_and_local_diary(tmp_path: Path):
     assert latest["items"][0]["feedback"] == "seen"
 
 
+def test_feedback_seen_without_letterboxd_slug_stays_pending(tmp_path: Path):
+    llm = FakeLLM([
+        {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
+        {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "fits"}]},
+    ])
+    engine, lb, _ = make_engine(tmp_path, llm)
+    batch = engine.refresh()
+    item_id = batch["items"][0]["id"]
+    film_id = batch["items"][0]["film_id"]
+    conn = db.connect(tmp_path / "r.db")
+    with conn:
+        conn.execute("UPDATE film SET letterboxd_slug = NULL WHERE id = ?", (film_id,))
+    conn.close()
+
+    from datetime import date
+    from tvhub.models import LogRequest
+
+    out = engine.feedback(item_id, "seen", LogRequest(watched_date=date(2026, 12, 17), rating=4.5, liked=True))
+    assert out["lb_sync_state"] == "pending"
+    assert out["diary_entry_id"]
+    assert lb.logged == []
+    latest = engine.latest()
+    assert latest["items"][0]["feedback"] == "seen"
+
+
 def test_missing_key_is_rejected_before_creating_running_batch(tmp_path: Path):
+
     class NoKeyLLM:
         def require_key(self) -> None:
             from tvhub.deepseek import DeepSeekMissing

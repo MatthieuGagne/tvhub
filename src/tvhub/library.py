@@ -451,16 +451,14 @@ def add_recommendation_item(
 
 def recommendation_items(conn: sqlite3.Connection, batch_id: int) -> list[sqlite3.Row]:
     return conn.execute(
-        """SELECT i.*, f.letterboxd_slug FROM recommendation_item i JOIN film f ON f.id = i.film_id
-           WHERE i.batch_id = ? ORDER BY i.position, i.id""",
+        "SELECT * FROM recommendation_item WHERE batch_id = ? ORDER BY position, id",
         (batch_id,),
     ).fetchall()
 
 
 def get_recommendation_item(conn: sqlite3.Connection, item_id: int) -> sqlite3.Row | None:
     return conn.execute(
-        """SELECT i.*, f.letterboxd_slug FROM recommendation_item i JOIN film f ON f.id = i.film_id
-           WHERE i.id = ?""",
+        "SELECT * FROM recommendation_item WHERE id = ?",
         (item_id,),
     ).fetchone()
 
@@ -527,15 +525,15 @@ def diary_slugs(conn: sqlite3.Connection) -> list[str]:
 
 def maybe_later_items(conn: sqlite3.Connection, now: str) -> list[sqlite3.Row]:
     return conn.execute(
-        """SELECT i.*, f.letterboxd_slug, b.created_at AS batch_created_at
+        """SELECT i.*, b.created_at AS batch_created_at
            FROM recommendation_item i
            JOIN recommendation_batch b ON b.id = i.batch_id
-           JOIN film f ON f.id = i.film_id
            JOIN recommendation_exclusion e ON e.film_id = i.film_id
            WHERE i.feedback = 'not_seen' AND (e.expires_at IS NULL OR e.expires_at > ?)
            ORDER BY i.feedback_at DESC, i.id DESC""",
         (now,),
     ).fetchall()
+
 
 
 def pending_diary_entries(conn: sqlite3.Connection) -> list[tuple[int, str, LogRequest]]:

@@ -3,7 +3,7 @@
   import { api, describe, type LogBody, type LogResult, type RecommendationItem, type Recommendations } from './api';
   import LogForm from './LogForm.svelte';
 
-  let { onopen }: { onopen: (slug: string) => void } = $props();
+  let { onopen }: { onopen: (id: number) => void } = $props();
 
   const SOURCE_LABEL = { llm: 'AI', letterboxd: 'Letterboxd', both: 'Both' } as const;
   let data = $state<Recommendations | null>(null);
@@ -125,7 +125,7 @@
         <LogForm title={item.title} defaultDate={today()} submit={submitLog} ondone={logged} />
       {/if}
       <div class="row">
-        <button class="primary" onclick={() => onopen(item.letterboxd_slug)}>Open</button>
+        <button class="primary" onclick={() => onopen(item.film_id)}>Open</button>
         <button onclick={() => (logging = item)}>Seen: rate it</button>
         <button onclick={() => mark(item, 'not_seen')}>Not seen</button>
         <button onclick={() => mark(item, 'dismissed')}>Not interested</button>
@@ -147,7 +147,8 @@
         <LogForm title={item.title} defaultDate={today()} submit={submitLog} ondone={logged} />
       {/if}
       <div class="row">
-        <button onclick={() => onopen(item.letterboxd_slug)}>Open</button>
+        <button onclick={() => onopen(item.film_id)}>Open</button>
+
         <button onclick={() => (logging = item)}>Seen: rate it</button>
       </div>
     </div>

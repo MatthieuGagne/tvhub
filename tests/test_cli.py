@@ -1,0 +1,63 @@
+from pathlib import Path
+
+import pytest
+
+from fake_roku import FakeRoku
+from stub_justwatch import StubJustWatch
+from stub_tmdb import StubTmdb
+from tvhub import library
+from tvhub.cli.common import resolve_cli_ref
+from tvhub.core import Hub
+from tvhub.letterboxd import Letterboxd
+from tvhub.models import SearchHit
+from tvhub.roku import Roku
+from tvhub.tmdb import TmdbDetails
+
+
+def no_lbd(args: list[str]) -> str:
+    raise AssertionError(f"lbd called: {args}")
+
+
+@pytest.fixture
+def env(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[348] = TmdbDetails(348, "Alien", 1979, 117, "Ridley Scott", None)
+    jw = StubJustWatch()
+    hub = Hub(
+        tmp_path / "t.db",
+        Letterboxd(no_lbd),
+        jw,
+        lambda: Roku("x", transport=FakeRoku().transport),
+        ["tubi"],
+        sleep=lambda _: None,
+        tmdb=tmdb,
+    )
+    hub.startup()
+    return hub, jw
+
+
+def test_resolve_cli_ref_accepts_film_id(env) -> None:
+    hub, _ = env
+    with hub._db() as conn:
+        film_id = library.find_or_create_film(conn, title="Heat", year=1995)
+    assert resolve_cli_ref(hub, str(film_id)) == film_id
+
+
+def test_resolve_cli_ref_accepts_tmdb_ref(env) -> None:
+    hub, _ = env
+    film_id = resolve_cli_ref(hub, "tmdb:348")
+    assert hub.film(film_id)["film"]["title"] == "Alien"
+
+
+def test_resolve_cli_ref_falls_back_to_first_search_hit(env) -> None:
+    hub, jw = env
+    jw.search_results = [SearchHit("Alien", 1979, None, 348, "tm-1")]
+    film_id = resolve_cli_ref(hub, "alien")
+    assert hub.film(film_id)["film"]["title"] == "Alien"
+    assert jw.search_calls == ["alien"]
+
+
+def test_resolve_cli_ref_exits_when_no_search_hits(env) -> None:
+    hub, _ = env
+    with pytest.raises(SystemExit, match="no film found"):
+        resolve_cli_ref(hub, "nothing")

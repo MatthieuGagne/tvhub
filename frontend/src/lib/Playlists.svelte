@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api, describe, type PlaylistDetail, type PlaylistSummary } from './api';
 
-  let { onplay }: { onplay: (slug: string) => void } = $props();
+  let { onplay }: { onplay: (id: number) => void } = $props();
 
   let playlists = $state<PlaylistSummary[]>([]);
   let detail = $state<PlaylistDetail | null>(null);
@@ -38,7 +38,8 @@
       <p class="muted">No films in this playlist.</p>
     {:else}
       {#each detail.entries as entry (entry.id)}
-        <button class="entry" onclick={() => onplay(entry.letterboxd_slug)}>
+        <button class="entry" onclick={() => onplay(entry.id)}>
+
           {#if entry.poster_url}
             <img src={entry.poster_url} alt="" />
           {:else}

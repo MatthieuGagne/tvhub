@@ -247,12 +247,15 @@ class RecommendationEngine:
         if status == "seen" and req is None:
             raise ValueError("seen feedback requires a log request")
         now = self.now()
+        slug: str | None = None
         with self._db() as conn:
             item = library.get_recommendation_item(conn, item_id)
             if item is None:
                 raise NotFound(f"recommendation {item_id}")
             entry_id = None
             if status == "seen":
+                film = library.get_film(conn, item["film_id"])
+                slug = film["letterboxd_slug"] if film is not None else None
                 entry_id = library.add_diary_entry(conn, item["film_id"], req, origin="app")
             library.set_recommendation_feedback(conn, item_id, status, now)
             expires_at = None if status in ("seen", "dismissed") else self._future(self.config.cooldown_days)
@@ -262,15 +265,24 @@ class RecommendationEngine:
         result: dict[str, Any] = {}
         if status == "seen":
             assert entry_id is not None and req is not None
-            try:
-                self.letterboxd.log(item["letterboxd_slug"], req)
-            except LbdError as e:
-                log.warning("recommendation diary entry %d kept pending: %s", entry_id, e)
-                result = {"diary_entry_id": entry_id, "lb_sync_state": "pending", "error": str(e)}
+            if slug is None:
+                log.warning("recommendation diary entry %d kept pending: film has no Letterboxd slug", entry_id)
+                result = {
+                    "diary_entry_id": entry_id,
+                    "lb_sync_state": "pending",
+                    "error": "film has no Letterboxd link",
+                }
             else:
-                with self._db() as conn:
-                    library.mark_synced(conn, entry_id, self.now())
-                result = {"diary_entry_id": entry_id, "lb_sync_state": "synced", "error": None}
+                try:
+                    self.letterboxd.log(slug, req)
+                except LbdError as e:
+                    log.warning("recommendation diary entry %d kept pending: %s", entry_id, e)
+                    result = {"diary_entry_id": entry_id, "lb_sync_state": "pending", "error": str(e)}
+                else:
+                    with self._db() as conn:
+                        library.mark_synced(conn, entry_id, self.now())
+                    result = {"diary_entry_id": entry_id, "lb_sync_state": "synced", "error": None}
+
         with self._db() as conn:
             updated = library.get_recommendation_item(conn, item_id)
         return {"item": dict(updated) if updated else None, **result}

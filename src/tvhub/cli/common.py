@@ -48,3 +48,15 @@ def make_hub(config: Config) -> Hub:
         recommend_config=config.recommend,
         turso=config.turso,
     )
+
+
+def resolve_cli_ref(hub: Hub, ref: str) -> int:
+    """Film id, tmdb:<id>, a known Letterboxd link, or a title (first search hit)."""
+    try:
+        return hub.resolve_ref(ref)
+    except ValueError:
+        hits = hub.search(ref)
+        if not hits:
+            raise SystemExit(f"no film found for {ref!r}")
+        return hub.resolve_ref(f"tmdb:{hits[0].tmdb_id}", hits[0].title, hits[0].year)
+
