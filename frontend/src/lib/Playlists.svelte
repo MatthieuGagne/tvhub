@@ -34,8 +34,9 @@
     if (!detail) return;
     error = null;
     try {
-      await api.removeFromPlaylist(detail.playlist.id, filmId);
-      detail = await api.playlist(detail.playlist.id);
+      const id = detail.playlist.id;
+      await api.removeFromPlaylist(id, filmId);
+      [detail, playlists] = await Promise.all([api.playlist(id), api.playlists()]);
     } catch (e) {
       error = describe(e);
     }
