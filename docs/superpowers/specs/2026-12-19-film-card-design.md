@@ -88,8 +88,16 @@ New endpoint `DELETE /api/playlists/{playlist_id}/films/{film_id}`:
 
 ## Cleanup
 
-Delete the per-tab card styles this replaces (`.result`, `.film`, `.entry`,
-`.film-row`, `.poster-placeholder`, and their tab-local equivalents).
+Delete the per-tab card styles this replaces (`.result`, `.entry`, `.film-row`,
+and their tab-local equivalents). The film screen is not converted and keeps
+`.film` / `.poster-placeholder`.
+
+## Log any film
+
+New endpoint `POST /api/films/{film_id}/log` (same body as session logging):
+creates a diary entry (origin app, synced to Letterboxd like other entries), marks
+the film seen, 404 for an unknown film. Backs the "Log / rate" menu item. Lookup
+results resolve a film id first, the same way tapping a result does.
 
 ## Testing
 
