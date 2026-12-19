@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import { api, describe, type DiaryEntry } from './api';
 
+  let { onopen }: { onopen: (filmId: number) => void } = $props();
+
   let entries = $state<DiaryEntry[] | null>(null);
   let error = $state<string | null>(null);
 
@@ -23,7 +25,7 @@
   {#each entries as entry (entry.id)}
     <div class="card">
       <div class="row">
-        <strong>{entry.title}</strong>
+        <button class="title" onclick={() => onopen(entry.film_id)}>{entry.title}</button>
         <span class="muted">{entry.year ?? ''}</span>
         {#if entry.rating !== null}<span>★ {entry.rating}</span>{/if}
         {#if entry.rewatch}<span class="muted">rewatch</span>{/if}
@@ -37,4 +39,5 @@
 
 <style>
   p { margin: 0; white-space: pre-wrap; }
+  .title { border: 0; background: none; padding: 0; min-height: 0; font-weight: 700; text-align: left; }
 </style>

@@ -39,7 +39,6 @@
     {:else}
       {#each detail.entries as entry (entry.id)}
         <button class="entry" onclick={() => onplay(entry.id)}>
-
           {#if entry.poster_url}
             <img src={entry.poster_url} alt="" />
           {:else}

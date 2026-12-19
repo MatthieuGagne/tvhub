@@ -3,7 +3,7 @@
 import argparse
 
 from ..config import Config
-from .common import make_hub, resolve_cli_ref
+from .common import make_hub, make_justwatch, resolve_cli_ref
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -22,7 +22,8 @@ def _offers(config: Config, args: argparse.Namespace) -> None:
     if film["justwatch_id"] is None:
         print("not found on JustWatch")
         return
-    if not detail["where_to_watch"]:
+    offers = make_justwatch(config).offers(film["justwatch_id"])
+    if not offers:
         print(f"no playable offers in {config.country}")
-    for option in detail["where_to_watch"]:
-        print(option["service_name"])
+    for offer in offers:
+        print(f"{offer.service_id}\t{offer.service_name}\t{offer.target_url}")

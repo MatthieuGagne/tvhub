@@ -535,7 +535,6 @@ def maybe_later_items(conn: sqlite3.Connection, now: str) -> list[sqlite3.Row]:
     ).fetchall()
 
 
-
 def pending_diary_entries(conn: sqlite3.Connection) -> list[tuple[int, str, LogRequest]]:
     rows = conn.execute(
         """SELECT d.*, f.letterboxd_slug FROM diary_entry d JOIN film f ON f.id = d.film_id

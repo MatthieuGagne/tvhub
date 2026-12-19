@@ -282,7 +282,6 @@ class RecommendationEngine:
                     with self._db() as conn:
                         library.mark_synced(conn, entry_id, self.now())
                     result = {"diary_entry_id": entry_id, "lb_sync_state": "synced", "error": None}
-
         with self._db() as conn:
             updated = library.get_recommendation_item(conn, item_id)
         return {"item": dict(updated) if updated else None, **result}

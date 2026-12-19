@@ -212,7 +212,7 @@
   {:else if view === 'recommended'}
     <Recommended onopen={openFilm} />
   {:else if view === 'diary'}
-    <Diary />
+    <Diary onopen={openFilm} />
   {:else if view === 'toutv'}
     <TouTv />
   {:else}

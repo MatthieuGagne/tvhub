@@ -148,7 +148,6 @@
       {/if}
       <div class="row">
         <button onclick={() => onopen(item.film_id)}>Open</button>
-
         <button onclick={() => (logging = item)}>Seen: rate it</button>
       </div>
     </div>

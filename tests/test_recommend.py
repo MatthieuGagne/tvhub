@@ -355,7 +355,6 @@ def test_feedback_seen_without_letterboxd_slug_stays_pending(tmp_path: Path):
 
 
 def test_missing_key_is_rejected_before_creating_running_batch(tmp_path: Path):
-
     class NoKeyLLM:
         def require_key(self) -> None:
             from tvhub.deepseek import DeepSeekMissing

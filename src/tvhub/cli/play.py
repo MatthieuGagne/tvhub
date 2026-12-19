@@ -37,7 +37,6 @@ def _play(config: Config, args: argparse.Namespace) -> None:
     hub = make_hub(config)
     hub.startup()
     detail = hub.film(resolve_cli_ref(hub, args.ref))
-
     film = detail["film"]
     print(f"{film['title']} ({film['year']})")
     plans = [p for p in detail["plans"] if args.service in (None, p["service_id"])]

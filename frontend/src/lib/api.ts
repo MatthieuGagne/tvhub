@@ -90,6 +90,7 @@ export type TouTvTitle = {
 };
 export type DiaryEntry = {
   id: number;
+  film_id: number;
   watched_date: string;
   rating: number | null;
   liked: number;
@@ -188,7 +189,6 @@ export const api = {
   },
   filmById: (id: number) => call<FilmDetail>('GET', `/api/films/${id}`),
   search: (q: string) => call<SearchResult>('GET', `/api/search?q=${encodeURIComponent(q)}`),
-
   play: (filmId: number, plan: Plan) =>
     call<{ session_id: number; plan: Plan }>('POST', `/api/films/${filmId}/play`, {
       service_id: plan.service_id,

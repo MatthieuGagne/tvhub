@@ -1,5 +1,6 @@
 """Factories and error policy shared by CLI commands."""
 
+from .. import library
 from ..config import Config
 from ..core import Conflict, Hub, NotFound
 from ..deepseek import DeepSeekClient, DeepSeekError
@@ -52,11 +53,21 @@ def make_hub(config: Config) -> Hub:
 
 def resolve_cli_ref(hub: Hub, ref: str) -> int:
     """Film id, tmdb:<id>, a known Letterboxd link, or a title (first search hit)."""
+    cleaned = ref.strip()
+    if cleaned.isdigit():
+        with hub._db() as conn:
+            if library.get_film(conn, int(cleaned)) is not None:
+                return int(cleaned)
+        return _resolve_by_title(hub, ref)
     try:
-        return hub.resolve_ref(ref)
+        return hub.resolve_ref(cleaned)
     except ValueError:
-        hits = hub.search(ref)
-        if not hits:
-            raise SystemExit(f"no film found for {ref!r}")
-        return hub.resolve_ref(f"tmdb:{hits[0].tmdb_id}", hits[0].title, hits[0].year)
+        return _resolve_by_title(hub, ref)
 
+
+def _resolve_by_title(hub: Hub, ref: str) -> int:
+    hits = [h for h in hub.search(ref) if h.tmdb_id is not None]
+    if not hits:
+        raise SystemExit(f"no film found for {ref!r}")
+    hit = hits[0]
+    return hub.resolve_ref(f"tmdb:{hit.tmdb_id}", hit.title, hit.year)
