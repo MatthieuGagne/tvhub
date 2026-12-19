@@ -106,6 +106,7 @@ def make_client(tmp_path: Path, llm, logged: list[list[str]]) -> TestClient:
         sleep=lambda s: None,
         deepseek=llm,
         recommend_config=RecommendConfig(batch_size=2, llm_share=0.5, cooldown_days=30),
+        letterboxd_sync=True,
     )
     hub.startup()
     return TestClient(create_app(hub))
@@ -155,10 +156,11 @@ def test_feedback_seen_logs_to_letterboxd_and_local_diary(tmp_path: Path) -> Non
         json={"status": "seen", "watched_date": "2026-12-17", "rating": 4.5, "liked": True},
     )
     assert r.status_code == 200
-    assert r.json()["lb_sync_state"] == "synced"
+    assert r.json()["lb_sync_state"] == "pending"
     assert any(args[0] == "log" and "letterboxd.com/film/alpha/" in args[1] for args in logged)
     diary = client.get("/api/diary").json()
-    assert any(d["title"] == "Alpha" and d["rating"] == 4.5 for d in diary)
+    entry = next(d for d in diary if d["title"] == "Alpha")
+    assert (entry["rating"], entry["lb_sync_state"]) == (4.5, "synced")
 
 
 def test_feedback_errors(tmp_path: Path) -> None:

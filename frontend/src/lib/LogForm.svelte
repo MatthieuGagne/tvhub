@@ -21,7 +21,6 @@
   let liked = $state(false);
   let rewatch = $state(false);
   let tags = $state('');
-  let result = $state<LogResult | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
 
@@ -30,7 +29,7 @@
     busy = true;
     error = null;
     try {
-      result = await submit({
+      await submit({
         watched_date: watchedDate,
         rating,
         review: review.trim() || null,
@@ -38,7 +37,7 @@
         rewatch,
         tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
       });
-      if (result.lb_sync_state === 'synced') ondone();
+      ondone();
     } catch (e) {
       error = describe(e);
     } finally {
@@ -66,10 +65,5 @@
     <label><input type="checkbox" bind:checked={rewatch} /> Rewatch</label>
   </div>
   {#if error}<p class="error">{error}</p>{/if}
-  {#if result?.lb_sync_state === 'pending'}
-    <p class="error">Saved locally, but posting to Letterboxd failed: {result.error}. It will be retried when the server restarts.</p>
-    <button type="button" onclick={ondone}>OK</button>
-  {:else}
-    <button class="primary" type="submit" disabled={busy}>{busy ? 'Posting…' : 'Post to Letterboxd'}</button>
-  {/if}
+  <button class="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save to diary'}</button>
 </form>

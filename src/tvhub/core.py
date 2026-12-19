@@ -16,8 +16,9 @@ from typing import Literal
 from . import db, library
 from .config import RecommendConfig, TursoConfig
 from .deepseek import DeepSeekClient
-from .errors import Conflict, NotFound
+from .errors import Conflict, NotFound, SyncDisabled
 from .justwatch import POSTER_BASE_URL, JustWatch
+from .lbsync import LetterboxdSync
 from .letterboxd import Letterboxd, LbdError
 from .models import Link, LogRequest, Plan, PlanKind, SearchHit, TouTvKind
 from .recommend import RecommendationEngine
@@ -116,6 +117,7 @@ class Hub:
         deepseek: object | None = None,
         recommend_config: RecommendConfig | None = None,
         turso: TursoConfig | None = None,
+        letterboxd_sync: bool = False,
     ) -> None:
         self.db_path = db_path
         self.turso = turso
@@ -125,6 +127,7 @@ class Hub:
         self.subscribed = tuple(subscribed)
         self.now = now
         self.sleep = sleep
+        self.lb_sync = LetterboxdSync(self._db, letterboxd, now) if letterboxd_sync else None
         self.toutv = toutv if toutv is not None else TouTv()
         self.pluto = pluto if pluto is not None else Pluto()
         self.tmdb = tmdb if tmdb is not None else Tmdb(None)
@@ -152,12 +155,7 @@ class Hub:
             self.resolve_channels()
         except RokuError as e:
             log.warning("could not resolve Roku channel ids: %s", e)
-        try:
-            posted = self.retry_pending()
-            if posted:
-                log.info("posted %d pending diary entries", posted)
-        except LbdError as e:
-            log.warning("pending diary entries not posted: %s", e)
+        self.sync_letterboxd_quietly()
 
     def resolve_channels(self) -> None:
         with self._db() as conn:
@@ -415,23 +413,29 @@ class Hub:
             session = self._open_session(conn, session_id)
             entry_id = library.add_diary_entry(conn, session["film_id"], req, origin="app")
             library.close_session(conn, session_id, "finished", self.now(), entry_id)
-        try:
-            self.letterboxd.log(session["letterboxd_slug"], req)
-        except LbdError as e:
-            log.warning("diary entry %d kept pending: %s", entry_id, e)
-            return {"diary_entry_id": entry_id, "lb_sync_state": "pending", "error": str(e)}
-        with self._db() as conn:
-            library.mark_synced(conn, entry_id, self.now())
-        return {"diary_entry_id": entry_id, "lb_sync_state": "synced", "error": None}
+        return {"diary_entry_id": entry_id, "lb_sync_state": "pending"}
 
-    def retry_pending(self) -> int:
+    def sync_letterboxd(self) -> dict:
+        if self.lb_sync is None:
+            raise SyncDisabled("Letterboxd sync is off on this device")
+        report = self.lb_sync.run()
+        return {"synced": report.synced, "failed": [{"id": i, "error": e} for i, e in report.failed]}
+
+    def sync_letterboxd_quietly(self) -> None:
+        if self.lb_sync is None:
+            return
+        try:
+            report = self.lb_sync.run()
+        except LbdError as e:
+            log.warning("Letterboxd sync skipped: %s", e)
+            return
+        if report.synced or report.failed:
+            log.info("Letterboxd sync: %d copied, %d failed", report.synced, len(report.failed))
+
+    def letterboxd_status(self) -> dict:
         with self._db() as conn:
-            pending = library.pending_diary_entries(conn)
-        for entry_id, slug, req in pending:
-            self.letterboxd.log(slug, req)
-            with self._db() as conn:
-                library.mark_synced(conn, entry_id, self.now())
-        return len(pending)
+            counts = library.sync_counts(conn)
+        return {"enabled": self.lb_sync is not None, "counts": counts}
 
     # --- playlists, diary ----------------------------------------------------
 
@@ -459,6 +463,18 @@ class Hub:
     def diary(self) -> list[dict]:
         with self._db() as conn:
             return [dict(r) for r in library.list_diary(conn)]
+
+    def update_diary(self, entry_id: int, req: LogRequest) -> dict:
+        with self._db() as conn:
+            if not library.update_diary_entry(conn, entry_id, req):
+                raise NotFound(f"diary entry {entry_id}")
+            row = conn.execute("SELECT * FROM diary_entry WHERE id = ?", (entry_id,)).fetchone()
+        return dict(row)
+
+    def delete_diary(self, entry_id: int) -> None:
+        with self._db() as conn:
+            if not library.delete_diary_entry(conn, entry_id):
+                raise NotFound(f"diary entry {entry_id}")
 
     # --- recommendations ------------------------------------------------
 

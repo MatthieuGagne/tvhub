@@ -69,7 +69,9 @@ export type LogBody = {
   rewatch: boolean;
   tags: string[];
 };
-export type LogResult = { diary_entry_id: number; lb_sync_state: 'synced' | 'pending'; error: string | null };
+export type LogResult = { diary_entry_id: number; lb_sync_state: 'pending' };
+export type LetterboxdStatus = { enabled: boolean; counts: Record<string, number> };
+export type LetterboxdSyncResult = { synced: number; failed: { id: number; error: string }[] };
 
 export type PlaylistSummary = {
   id: number;
@@ -204,18 +206,19 @@ export const api = {
   addToPlaylist: (playlistId: number, filmId: number) =>
     call<{ added: boolean }>('POST', `/api/playlists/${playlistId}/films`, { film_id: filmId }),
   diary: () => call<DiaryEntry[]>('GET', '/api/diary'),
+  letterboxdStatus: () => call<LetterboxdStatus>('GET', '/api/letterboxd/status'),
+  letterboxdSync: () => call<LetterboxdSyncResult>('POST', '/api/letterboxd/sync'),
   recommendations: () => call<Recommendations>('GET', '/api/recommendations'),
   recommendationsRefresh: () => call<{ status: string; batch_id: number }>('POST', '/api/recommendations/refresh'),
   recommendationFeedback: async (id: number, body: RecommendationFeedbackBody): Promise<LogResult> => {
-    const res = await call<{
-      lb_sync_state?: 'synced' | 'pending';
-      diary_entry_id?: number;
-      error?: string | null;
-    }>('POST', `/api/recommendations/${id}/feedback`, body);
+    const res = await call<{ lb_sync_state?: 'pending'; diary_entry_id?: number }>(
+      'POST',
+      `/api/recommendations/${id}/feedback`,
+      body,
+    );
     return {
       diary_entry_id: res.diary_entry_id ?? 0,
-      lb_sync_state: res.lb_sync_state ?? 'synced',
-      error: res.error ?? null,
+      lb_sync_state: res.lb_sync_state ?? 'pending',
     };
   },
   press: (key: string) => call<{ key: string }>('POST', `/api/remote/key/${encodeURIComponent(key)}`),
@@ -247,6 +250,7 @@ const MESSAGES: Record<string, string> = {
   deepseek_unavailable: 'DEEPSEEK_API_KEY is not set on the server.',
   deepseek_error: 'The DeepSeek request failed.',
   db_unreachable: 'The shared database is not reachable. Check this device’s internet connection.',
+  sync_disabled: 'Letterboxd sync is off on this device.',
 };
 
 export function describe(e: unknown): string {

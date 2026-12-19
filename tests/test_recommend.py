@@ -311,7 +311,7 @@ def test_feedback_not_seen_moves_to_maybe_later_and_excludes_next_refresh(tmp_pa
     assert "Alpha" not in llm2.calls[1][1]
 
 
-def test_feedback_seen_posts_to_letterboxd_and_local_diary(tmp_path: Path):
+def test_feedback_seen_saves_to_diary_without_posting(tmp_path: Path):
     llm = FakeLLM([
         {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
         {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "fits"}]},
@@ -322,9 +322,9 @@ def test_feedback_seen_posts_to_letterboxd_and_local_diary(tmp_path: Path):
     from tvhub.models import LogRequest
     from datetime import date
     out = engine.feedback(item_id, "seen", LogRequest(watched_date=date(2026, 12, 17), rating=4.5, liked=True))
-    assert out["lb_sync_state"] == "synced"
-    assert len(lb.logged) == 1
-    assert lb.logged[0][0] == "tmdb-101"
+    assert out["lb_sync_state"] == "pending"
+    assert out["diary_entry_id"]
+    assert lb.logged == []
     latest = engine.latest()
     assert latest["items"][0]["feedback"] == "seen"
 

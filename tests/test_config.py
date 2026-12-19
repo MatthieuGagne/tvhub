@@ -118,3 +118,21 @@ def test_tmdb_key_from_env_not_in_repr(tmp_path, monkeypatch) -> None:
     config = load_config(path, env_file=tmp_path / ".env")
     assert config.tmdb_api_key == "k123"
     assert "k123" not in repr(config)
+
+
+def test_letterboxd_sync_defaults_off_and_is_read(tmp_path: Path) -> None:
+    p = tmp_path / "config.toml"
+    p.write_text("", encoding="utf-8")
+    assert load_config(p, env_file=tmp_path / "none.env").letterboxd_sync is False
+    p.write_text("[letterboxd]\nsync = true\n", encoding="utf-8")
+    assert load_config(p, env_file=tmp_path / "none.env").letterboxd_sync is True
+
+
+def test_letterboxd_section_must_be_table_with_bool_sync(tmp_path: Path) -> None:
+    p = tmp_path / "config.toml"
+    p.write_text('letterboxd = "yes"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\[letterboxd\]"):
+        load_config(p, env_file=tmp_path / "none.env")
+    p.write_text('[letterboxd]\nsync = "yes"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\[letterboxd\] sync"):
+        load_config(p, env_file=tmp_path / "none.env")

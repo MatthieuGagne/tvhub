@@ -70,6 +70,7 @@ def env(tmp_path: Path):
         ["tubi", "prime"],
         now=lambda: "2026-12-16T20:00:00+00:00",
         sleep=sleeps.append,
+        letterboxd_sync=True,
     )
     hub.startup()
     seed_slug(hub)
@@ -377,44 +378,46 @@ def test_prompt_and_close(env) -> None:
         hub.close(999, "not_watched")
 
 
-def test_log_posts_and_finishes_session(env) -> None:
+def test_log_saves_to_diary_and_finishes_session(env) -> None:
     hub, _, runner, _ = env
     session_id, _ = hub.play(film_id(hub), "tubi", "open")
+    calls_before = len(runner.calls)
     result = hub.log(session_id, LogRequest(date(2026, 12, 16), rating=4.0, liked=True))
-    assert result["lb_sync_state"] == "synced" and result["error"] is None
-    assert runner.calls[-1][:2] == ["log", f"https://letterboxd.com/film/{SLUG}/"]
-    assert "--dry-run" not in runner.calls[-1]
+    assert result["lb_sync_state"] == "pending"
+    assert set(result) == {"diary_entry_id", "lb_sync_state"}
+    assert runner.calls[calls_before:] == []
+    assert hub.letterboxd_status()["counts"]["pending"] == 1
     s = hub.session(session_id)
     assert (s["status"], s["diary_entry_id"]) == ("finished", result["diary_entry_id"])
     with pytest.raises(Conflict):
         hub.log(session_id, LogRequest(date(2026, 12, 16)))
 
 
-def test_log_failure_keeps_entry_pending_then_retry_posts(env) -> None:
+def test_sync_letterboxd_reports_failures_then_posts(env) -> None:
     hub, _, runner, _ = env
     session_id, _ = hub.play(film_id(hub), "tubi", "open")
     runner.fail_log = True
-    result = hub.log(session_id, LogRequest(date(2026, 12, 16), rating=3.5))
-    assert result["lb_sync_state"] == "pending"
-    assert "session expired" in result["error"]
-    assert hub.session(session_id)["status"] == "finished"
-    with pytest.raises(LbdError):
-        hub.retry_pending()
+    hub.log(session_id, LogRequest(date(2026, 12, 16), rating=3.5))
+    report = hub.sync_letterboxd()
+    assert report["synced"] == 0 and len(report["failed"]) == 1
+    assert "session expired" in report["failed"][0]["error"]
+    assert hub.letterboxd_status()["counts"]["failed"] == 1
     runner.fail_log = False
-    assert hub.retry_pending() == 1
-    assert hub.retry_pending() == 0
+    assert hub.sync_letterboxd() == {"synced": 1, "failed": []}
+    assert hub.sync_letterboxd() == {"synced": 0, "failed": []}
 
 
 def test_startup_does_not_raise_when_pending_post_fails(tmp_path: Path) -> None:
     runner = Runner()
     fake = FakeRoku()
     hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
-              ["tubi"], sleep=lambda s: None)
+              ["tubi"], sleep=lambda s: None, letterboxd_sync=True)
     hub.startup()
     session_id, _ = hub.play(film_id(hub), "tubi", "open")
     runner.fail_log = True
     hub.log(session_id, LogRequest(date(2026, 12, 16)))
     hub.startup()  # must log a warning, not raise
+    assert hub.letterboxd_status()["counts"]["failed"] == 1
 
 
 def test_play_returns_before_prime_post_launch_steps(tmp_path: Path) -> None:

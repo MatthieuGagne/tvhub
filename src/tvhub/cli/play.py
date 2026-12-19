@@ -17,7 +17,7 @@ def register(sub: argparse._SubParsersAction) -> None:
 
     sub.add_parser("prompt", help="show the most recent unanswered play session").set_defaults(func=_prompt)
 
-    log = sub.add_parser("log", help="log a play session to Letterboxd (posts for real)")
+    log = sub.add_parser("log", help="log a play session to the diary")
     log.add_argument("session_id", type=int)
     log.add_argument("--date", type=date.fromisoformat, default=date.today())
     log.add_argument("--rating", type=float)
@@ -74,8 +74,7 @@ def _log(config: Config, args: argparse.Namespace) -> None:
         tags=tuple(t.strip() for t in args.tags.split(",") if t.strip()),
     )
     result = hub.log(args.session_id, req)
-    print(f"diary entry {result['diary_entry_id']}: {result['lb_sync_state']}"
-          + (f" ({result['error']})" if result["error"] else ""))
+    print(f"diary entry {result['diary_entry_id']}: {result['lb_sync_state']}")
 
 
 def _close(config: Config, args: argparse.Namespace) -> None:

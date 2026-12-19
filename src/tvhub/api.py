@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from .core import Conflict, Hub, NotFound
 from .deepseek import DeepSeekError, DeepSeekMissing
-from .errors import DbUnreachable
+from .errors import DbUnreachable, SyncDisabled
 from .justwatch import JustWatchError
 from .letterboxd import LbdError, LbdMissing, LbdNotFound
 from .models import LogRequest
@@ -33,6 +33,16 @@ class LogBody(BaseModel):
     liked: bool = False
     rewatch: bool = False
     tags: list[str] = []
+
+    def to_request(self) -> LogRequest:
+        return LogRequest(
+            watched_date=self.watched_date,
+            rating=self.rating,
+            review=(self.review or "").strip() or None,
+            liked=self.liked,
+            rewatch=self.rewatch,
+            tags=tuple(t.strip() for t in self.tags if t.strip()),
+        )
 
 
 class AddFilmBody(BaseModel):
@@ -69,6 +79,7 @@ _ERRORS: list[tuple[type[Exception], int, str]] = [
     (TmdbUnavailable, 503, "tmdb_unavailable"),
     (TmdbError, 502, "tmdb_error"),
     (TouTvError, 502, "toutv_error"),
+    (SyncDisabled, 409, "sync_disabled"),
     (NotFound, 404, "not_found"),
     (Conflict, 409, "conflict"),
     (ValueError, 400, "bad_request"),
@@ -117,16 +128,10 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
         return hub.prompt()
 
     @app.post("/api/sessions/{session_id}/log")
-    def log_session(session_id: int, body: LogBody) -> dict:
-        req = LogRequest(
-            watched_date=body.watched_date,
-            rating=body.rating,
-            review=(body.review or "").strip() or None,
-            liked=body.liked,
-            rewatch=body.rewatch,
-            tags=tuple(t.strip() for t in body.tags if t.strip()),
-        )
-        return hub.log(session_id, req)
+    def log_session(session_id: int, body: LogBody, background: BackgroundTasks) -> dict:
+        result = hub.log(session_id, body.to_request())
+        background.add_task(hub.sync_letterboxd_quietly)
+        return result
 
     @app.post("/api/sessions/{session_id}/close")
     def close(session_id: int, body: CloseBody) -> dict:
@@ -148,6 +153,23 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
     def diary() -> list[dict]:
         return hub.diary()
 
+    @app.patch("/api/diary/{entry_id}")
+    def update_diary(entry_id: int, body: LogBody) -> dict:
+        return hub.update_diary(entry_id, body.to_request())
+
+    @app.delete("/api/diary/{entry_id}")
+    def delete_diary(entry_id: int) -> dict:
+        hub.delete_diary(entry_id)
+        return {"deleted": entry_id}
+
+    @app.post("/api/letterboxd/sync")
+    def letterboxd_sync() -> dict:
+        return hub.sync_letterboxd()
+
+    @app.get("/api/letterboxd/status")
+    def letterboxd_status() -> dict:
+        return hub.letterboxd_status()
+
     @app.get("/api/recommendations")
     def recommendations() -> dict:
         return hub.recommendations()
@@ -159,7 +181,7 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
         return {"status": "running", "batch_id": batch_id}
 
     @app.post("/api/recommendations/{item_id}/feedback")
-    def recommendation_feedback(item_id: int, body: FeedbackBody) -> dict:
+    def recommendation_feedback(item_id: int, body: FeedbackBody, background: BackgroundTasks) -> dict:
         req = None
         if body.status == "seen":
             req = LogRequest(
@@ -170,7 +192,10 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
                 rewatch=body.rewatch,
                 tags=tuple(t.strip() for t in body.tags if t.strip()),
             )
-        return hub.recommendation_feedback(item_id, body.status, req)
+        result = hub.recommendation_feedback(item_id, body.status, req)
+        if body.status == "seen":
+            background.add_task(hub.sync_letterboxd_quietly)
+        return result
 
     @app.get("/api/toutv/titles")
     def toutv_titles(kind: Literal["film", "serie"] = "film") -> list[dict]:

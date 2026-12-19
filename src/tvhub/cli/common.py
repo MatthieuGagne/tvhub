@@ -48,6 +48,7 @@ def make_hub(config: Config) -> Hub:
         deepseek=DeepSeekClient(model=config.recommend.model),
         recommend_config=config.recommend,
         turso=config.turso,
+        letterboxd_sync=config.letterboxd_sync,
     )
 
 

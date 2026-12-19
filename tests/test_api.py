@@ -91,7 +91,7 @@ def test_play_runs_verification_then_log(setup) -> None:
         f"/api/sessions/{session_id}/log",
         json={"watched_date": "2026-12-16", "rating": 4.5, "review": "Great", "liked": True, "rewatch": False, "tags": ["horror"]},
     )
-    assert r.json()["lb_sync_state"] == "synced"
+    assert r.json()["lb_sync_state"] == "pending"
     assert client.get("/api/prompt").json() is None
 
 
@@ -580,3 +580,103 @@ def test_db_unreachable_is_503(setup, monkeypatch) -> None:
     resp = client.get("/api/playlists")
     assert resp.status_code == 503
     assert resp.json() == {"error": "db_unreachable", "detail": "turso down"}
+def make_sync_client(tmp_path: Path, run=runner, *, letterboxd_sync: bool) -> TestClient:
+    fake = FakeRoku()
+    hub = Hub(
+        tmp_path / "t.db", Letterboxd(run), StubJustWatch(),
+        lambda: Roku("x", transport=fake.transport), ["tubi"],
+        sleep=lambda s: None, letterboxd_sync=letterboxd_sync,
+    )
+    hub.startup()
+    seed_slug(hub)
+    return TestClient(create_app(hub))
+
+
+def log_a_session(client: TestClient) -> dict:
+    fid = film_id(client)
+    session_id = client.post(
+        f"/api/films/{fid}/play", json={"service_id": "tubi", "kind": "open"}
+    ).json()["session_id"]
+    r = client.post(f"/api/sessions/{session_id}/log", json={"watched_date": "2026-12-16", "rating": 4.5})
+    assert r.status_code == 200
+    return r.json()
+
+
+def test_log_then_background_sync(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def run(args: list[str]) -> str:
+        calls.append(args)
+        return runner(args)
+
+    client = make_sync_client(tmp_path, run, letterboxd_sync=True)
+    body = log_a_session(client)
+    assert body["lb_sync_state"] == "pending"
+    status = client.get("/api/letterboxd/status").json()
+    assert status["enabled"] is True
+    assert status["counts"]["synced"] == 1
+    assert any(args[0] == "log" for args in calls)
+
+
+def test_sync_disabled_returns_409_and_posts_nothing(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def run(args: list[str]) -> str:
+        calls.append(args)
+        return runner(args)
+
+    client = make_sync_client(tmp_path, run, letterboxd_sync=False)
+    assert log_a_session(client)["lb_sync_state"] == "pending"
+    r = client.post("/api/letterboxd/sync")
+    assert (r.status_code, r.json()["error"]) == (409, "sync_disabled")
+    status = client.get("/api/letterboxd/status").json()
+    assert (status["enabled"], status["counts"]["pending"]) == (False, 1)
+    assert not any(args[0] == "log" for args in calls)
+
+
+def test_edit_and_delete_diary_entry(tmp_path: Path) -> None:
+    client = make_sync_client(tmp_path, runner, letterboxd_sync=True)
+    log_a_session(client)
+    entry = client.get("/api/diary").json()[0]
+    assert entry["lb_sync_state"] == "synced"
+    r = client.patch(
+        f"/api/diary/{entry['id']}",
+        json={"watched_date": "2026-12-17", "rating": 5.0, "review": "Edited", "liked": True,
+              "rewatch": False, "tags": ["x"]},
+    )
+    assert r.status_code == 200
+    assert r.json()["lb_sync_state"] == "dirty"
+    assert client.get("/api/diary").json()[0]["lb_sync_state"] == "dirty"
+    r = client.delete(f"/api/diary/{entry['id']}")
+    assert (r.status_code, r.json()) == (200, {"deleted": entry["id"]})
+    assert client.get("/api/diary").json() == []
+    body = {"watched_date": "2026-12-17", "rating": 5.0}
+    for resp in (
+        client.patch("/api/diary/999", json=body),
+        client.delete("/api/diary/999"),
+        client.patch(f"/api/diary/{entry['id']}", json=body),
+        client.delete(f"/api/diary/{entry['id']}"),
+    ):
+        assert (resp.status_code, resp.json()["error"]) == (404, "not_found")
+
+
+def test_retry_pending_removed_and_startup_syncs_pending(tmp_path: Path) -> None:
+    assert not hasattr(Hub, "retry_pending")
+    client = make_sync_client(tmp_path, runner, letterboxd_sync=False)
+    log_a_session(client)
+    assert client.get("/api/letterboxd/status").json()["counts"]["pending"] == 1
+    calls: list[list[str]] = []
+
+    def run(args: list[str]) -> str:
+        calls.append(args)
+        return runner(args)
+
+    fake = FakeRoku()
+    hub = Hub(
+        tmp_path / "t.db", Letterboxd(run), StubJustWatch(),
+        lambda: Roku("x", transport=fake.transport), ["tubi"],
+        sleep=lambda s: None, letterboxd_sync=True,
+    )
+    hub.startup()
+    assert hub.letterboxd_status()["counts"]["synced"] == 1
+    assert any(args[0] == "log" for args in calls)

@@ -33,6 +33,7 @@ class Config:
     services: tuple[str, ...] = DEFAULT_SERVICES
     lbd: str = "lbd"
     country: str = "CA"
+    letterboxd_sync: bool = False
     recommend: RecommendConfig = field(default_factory=RecommendConfig)
     turso: TursoConfig | None = None
     tmdb_api_key: str | None = field(default=None, repr=False)
@@ -79,6 +80,14 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
                 f"(environment or {env_file})."
             )
         turso = TursoConfig(url=url, auth_token=token)
+    letterboxd_sync = False
+    if (section := data.get("letterboxd")) is not None:
+        if not isinstance(section, dict):
+            raise ValueError(f"{path}: [letterboxd] must be a table with a sync key, not a value.")
+        sync = section.get("sync", False)
+        if not isinstance(sync, bool):
+            raise ValueError(f"{path}: [letterboxd] sync must be true or false.")
+        letterboxd_sync = sync
     return Config(
         tv_ip=data.get("tv_ip", defaults.tv_ip),
         host=data.get("host", defaults.host),
@@ -87,6 +96,7 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         services=tuple(data.get("services", defaults.services)),
         lbd=data.get("lbd", defaults.lbd),
         country=data.get("country", defaults.country),
+        letterboxd_sync=letterboxd_sync,
         recommend=recommend,
         turso=turso,
         tmdb_api_key=_secret("TMDB_API_KEY", env_file),

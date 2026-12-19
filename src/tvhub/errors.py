@@ -8,3 +8,6 @@ class Conflict(Exception):
 
 class DbUnreachable(Exception):
     """The shared (Turso) database cannot be reached or rejected our credentials."""
+
+class SyncDisabled(Exception):
+    pass

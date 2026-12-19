@@ -1,21 +1,56 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, describe, type DiaryEntry } from './api';
+  import { api, describe, type DiaryEntry, type LetterboxdStatus } from './api';
 
   let { onopen }: { onopen: (filmId: number) => void } = $props();
 
   let entries = $state<DiaryEntry[] | null>(null);
+  let status = $state<LetterboxdStatus | null>(null);
   let error = $state<string | null>(null);
+  let busy = $state(false);
 
-  onMount(async () => {
+  const waiting = $derived((status?.counts.pending ?? 0) + (status?.counts.failed ?? 0));
+  const changes = $derived((status?.counts.dirty ?? 0) + (status?.counts.deleted ?? 0));
+
+  async function load() {
     try {
-      entries = await api.diary();
+      const [list, lb] = await Promise.all([api.diary(), api.letterboxdStatus()]);
+      entries = list;
+      status = lb;
+      error = null;
     } catch (e) {
       error = describe(e);
     }
-  });
+  }
+
+  onMount(load);
+
+  async function syncNow() {
+    busy = true;
+    try {
+      await api.letterboxdSync();
+      await load();
+    } catch (e) {
+      error = describe(e);
+    } finally {
+      busy = false;
+    }
+  }
 </script>
 
+{#if status && (waiting > 0 || changes > 0 || status.enabled)}
+  <div class="card">
+    {#if waiting > 0}
+      <div>{waiting} waiting for Letterboxd · copied every Monday</div>
+    {/if}
+    {#if changes > 0}
+      <div>{changes} changes not copied to Letterboxd</div>
+    {/if}
+    {#if status.enabled}
+      <button class="primary" onclick={syncNow} disabled={busy}>{busy ? 'Syncing…' : 'Sync now'}</button>
+    {/if}
+  </div>
+{/if}
 {#if error}<div class="card error">{error}</div>{/if}
 {#if entries === null}
   {#if !error}<p class="muted">Loading…</p>{/if}
