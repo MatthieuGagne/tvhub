@@ -9,14 +9,14 @@ from .errors import DbUnreachable
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS film (
     id INTEGER PRIMARY KEY,
-    letterboxd_slug TEXT NOT NULL UNIQUE,
     title TEXT NOT NULL,
     year INTEGER,
     poster_url TEXT,
     runtime INTEGER,
     director TEXT,
-    tmdb_id INTEGER,
-    justwatch_id TEXT,
+    tmdb_id INTEGER UNIQUE,
+    justwatch_id TEXT UNIQUE,
+    letterboxd_slug TEXT UNIQUE,
     fetched_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS service (
@@ -44,10 +44,13 @@ CREATE TABLE IF NOT EXISTS diary_entry (
     rewatch INTEGER NOT NULL DEFAULT 0,
     review_text TEXT,
     tags TEXT,
-    letterboxd_url TEXT UNIQUE,
     origin TEXT NOT NULL CHECK (origin IN ('app', 'letterboxd')),
-    post_state TEXT NOT NULL CHECK (post_state IN ('posted', 'pending', 'failed')),
-    synced_at TEXT
+    lb_sync_state TEXT NOT NULL DEFAULT 'pending'
+        CHECK (lb_sync_state IN ('pending', 'syncing', 'synced', 'failed', 'dirty', 'deleted')),
+    lb_entry_id TEXT,
+    lb_claimed_at TEXT,
+    lb_synced_at TEXT,
+    lb_error TEXT
 );
 CREATE TABLE IF NOT EXISTS play_session (
     id INTEGER PRIMARY KEY,
@@ -79,11 +82,7 @@ CREATE TABLE IF NOT EXISTS playlist_entry (
     note TEXT,
     PRIMARY KEY (playlist_id, film_id)
 );
-CREATE TABLE IF NOT EXISTS import_run (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    imported_at TEXT NOT NULL,
-    filename TEXT
-);
+
 CREATE TABLE IF NOT EXISTS toutv_title (
     kind TEXT NOT NULL CHECK (kind IN ('film', 'serie')),
     slug TEXT NOT NULL,
@@ -100,42 +99,194 @@ CREATE TABLE IF NOT EXISTS recommendation_batch (
     created_at TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('running', 'ok', 'failed')),
     model TEXT,
-    error TEXT
+    error TEXT,
+    note TEXT
 );
 CREATE TABLE IF NOT EXISTS recommendation_item (
     id INTEGER PRIMARY KEY,
     batch_id INTEGER NOT NULL REFERENCES recommendation_batch(id),
     position INTEGER NOT NULL,
-    film_id INTEGER REFERENCES film(id),
-    letterboxd_slug TEXT NOT NULL,
+    film_id INTEGER NOT NULL REFERENCES film(id),
     title TEXT NOT NULL,
     year INTEGER,
     poster_url TEXT,
     available TEXT,
-    source TEXT NOT NULL CHECK (source IN ('llm', 'letterboxd', 'both')),
+    source TEXT NOT NULL CHECK (source IN ('llm', 'letterboxd', 'tmdb', 'both')),
     score REAL NOT NULL,
-    lbd_score REAL,
+    pool_score REAL,
     llm_confidence REAL,
     reason TEXT NOT NULL DEFAULT '',
     feedback TEXT CHECK (feedback IN ('seen', 'not_seen', 'dismissed')),
     feedback_at TEXT
 );
 CREATE TABLE IF NOT EXISTS recommendation_exclusion (
-    slug TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
-    year INTEGER,
+    film_id INTEGER PRIMARY KEY REFERENCES film(id),
     kind TEXT NOT NULL CHECK (kind IN ('seen', 'not_seen', 'dismissed', 'shown')),
     created_at TEXT NOT NULL,
     expires_at TEXT
 );
 CREATE TABLE IF NOT EXISTS seen_film (
-    slug TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
-    year INTEGER,
+    film_id INTEGER PRIMARY KEY REFERENCES film(id),
     source TEXT NOT NULL,
     added_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
+
+
+SCHEMA_VERSION = 1
+
+
+class MigrationError(Exception):
+    pass
+
+
+_MIGRATE_V1 = """
+PRAGMA foreign_keys = OFF;
+BEGIN;
+INSERT INTO film (letterboxd_slug, title, year, fetched_at)
+  SELECT e.slug, e.title, e.year, '1970-01-01T00:00:00+00:00' FROM recommendation_exclusion e
+  WHERE NOT EXISTS (SELECT 1 FROM film f WHERE f.letterboxd_slug = e.slug);
+INSERT INTO film (letterboxd_slug, title, year, fetched_at)
+  SELECT s.slug, s.title, s.year, '1970-01-01T00:00:00+00:00' FROM seen_film s
+  WHERE NOT EXISTS (SELECT 1 FROM film f WHERE f.letterboxd_slug = s.slug);
+
+CREATE TABLE film_new (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    year INTEGER,
+    poster_url TEXT,
+    runtime INTEGER,
+    director TEXT,
+    tmdb_id INTEGER UNIQUE,
+    justwatch_id TEXT UNIQUE,
+    letterboxd_slug TEXT UNIQUE,
+    fetched_at TEXT NOT NULL
+);
+INSERT INTO film_new (id, title, year, poster_url, runtime, director, tmdb_id, justwatch_id, letterboxd_slug, fetched_at)
+  SELECT id, title, year, poster_url, runtime, director, tmdb_id, justwatch_id, letterboxd_slug, fetched_at FROM film;
+DROP TABLE film;
+ALTER TABLE film_new RENAME TO film;
+
+CREATE TABLE diary_entry_new (
+    id INTEGER PRIMARY KEY,
+    film_id INTEGER NOT NULL REFERENCES film(id),
+    watched_date TEXT NOT NULL,
+    rating REAL,
+    liked INTEGER NOT NULL DEFAULT 0,
+    rewatch INTEGER NOT NULL DEFAULT 0,
+    review_text TEXT,
+    tags TEXT,
+    origin TEXT NOT NULL CHECK (origin IN ('app', 'letterboxd')),
+    lb_sync_state TEXT NOT NULL DEFAULT 'pending'
+        CHECK (lb_sync_state IN ('pending', 'syncing', 'synced', 'failed', 'dirty', 'deleted')),
+    lb_entry_id TEXT,
+    lb_claimed_at TEXT,
+    lb_synced_at TEXT,
+    lb_error TEXT
+);
+INSERT INTO diary_entry_new (id, film_id, watched_date, rating, liked, rewatch, review_text, tags, origin,
+                             lb_sync_state, lb_synced_at)
+  SELECT id, film_id, watched_date, rating, liked, rewatch, review_text, tags, origin,
+         CASE post_state WHEN 'posted' THEN 'synced' WHEN 'failed' THEN 'failed' ELSE 'pending' END, synced_at
+  FROM diary_entry;
+DROP TABLE diary_entry;
+ALTER TABLE diary_entry_new RENAME TO diary_entry;
+
+CREATE TABLE recommendation_item_new (
+    id INTEGER PRIMARY KEY,
+    batch_id INTEGER NOT NULL REFERENCES recommendation_batch(id),
+    position INTEGER NOT NULL,
+    film_id INTEGER NOT NULL REFERENCES film(id),
+    title TEXT NOT NULL,
+    year INTEGER,
+    poster_url TEXT,
+    available TEXT,
+    source TEXT NOT NULL CHECK (source IN ('llm', 'letterboxd', 'tmdb', 'both')),
+    score REAL NOT NULL,
+    pool_score REAL,
+    llm_confidence REAL,
+    reason TEXT NOT NULL DEFAULT '',
+    feedback TEXT CHECK (feedback IN ('seen', 'not_seen', 'dismissed')),
+    feedback_at TEXT
+);
+INSERT INTO recommendation_item_new (id, batch_id, position, film_id, title, year, poster_url, available, source,
+                                     score, pool_score, llm_confidence, reason, feedback, feedback_at)
+  SELECT i.id, i.batch_id, i.position, COALESCE(i.film_id, f.id), i.title, i.year, i.poster_url, i.available,
+         i.source, i.score, i.lbd_score, i.llm_confidence, i.reason, i.feedback, i.feedback_at
+  FROM recommendation_item i LEFT JOIN film f ON f.letterboxd_slug = i.letterboxd_slug;
+DROP TABLE recommendation_item;
+ALTER TABLE recommendation_item_new RENAME TO recommendation_item;
+
+CREATE TABLE recommendation_exclusion_new (
+    film_id INTEGER PRIMARY KEY REFERENCES film(id),
+    kind TEXT NOT NULL CHECK (kind IN ('seen', 'not_seen', 'dismissed', 'shown')),
+    created_at TEXT NOT NULL,
+    expires_at TEXT
+);
+INSERT INTO recommendation_exclusion_new (film_id, kind, created_at, expires_at)
+  SELECT f.id, e.kind, e.created_at, e.expires_at FROM recommendation_exclusion e
+  JOIN film f ON f.letterboxd_slug = e.slug;
+DROP TABLE recommendation_exclusion;
+ALTER TABLE recommendation_exclusion_new RENAME TO recommendation_exclusion;
+
+CREATE TABLE seen_film_new (
+    film_id INTEGER PRIMARY KEY REFERENCES film(id),
+    source TEXT NOT NULL,
+    added_at TEXT NOT NULL
+);
+INSERT INTO seen_film_new (film_id, source, added_at)
+  SELECT f.id, s.source, s.added_at FROM seen_film s JOIN film f ON f.letterboxd_slug = s.slug;
+DROP TABLE seen_film;
+ALTER TABLE seen_film_new RENAME TO seen_film;
+
+ALTER TABLE recommendation_batch ADD COLUMN note TEXT;
+DROP TABLE IF EXISTS import_run;
+CREATE TABLE schema_version (version INTEGER NOT NULL);
+INSERT INTO schema_version (version) VALUES (1);
+COMMIT;
+PRAGMA foreign_keys = ON;
+"""
+
+
+def _table_exists(conn: Any, name: str) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone() is not None
+
+
+def _check_unique(conn: Any, column: str) -> None:
+    dupes = conn.execute(
+        f"SELECT {column}, COUNT(*) FROM film WHERE {column} IS NOT NULL GROUP BY {column} HAVING COUNT(*) > 1"
+    ).fetchall()
+    if dupes:
+        listing = ", ".join(f"{column} {row[0]} ({row[1]} films)" for row in dupes)
+        raise MigrationError(f"cannot make {column} unique: {listing}. Merge those films first.")
+
+
+def _migration_applied(conn: Any) -> bool:
+    if not _table_exists(conn, "schema_version"):
+        return False
+    row = conn.execute("SELECT version FROM schema_version").fetchone()
+    if row is None or row[0] != SCHEMA_VERSION:
+        return False
+    for info in conn.execute("PRAGMA table_info(film)").fetchall():
+        if info[1] == "letterboxd_slug":
+            return info[3] == 0
+    return False
+
+
+def migrate_v1(conn: Any) -> None:
+    for column in ("tmdb_id", "justwatch_id"):
+        _check_unique(conn, column)
+    try:
+        conn.executescript(_MIGRATE_V1)
+    except Exception:
+        conn.rollback()
+        raise
+    if not _migration_applied(conn):
+        raise MigrationError("migration script did not apply; database unchanged")
+    problems = conn.execute("PRAGMA foreign_key_check").fetchall()
+    if problems:
+        raise MigrationError(f"foreign key check failed after migration: {[tuple(p) for p in problems][:10]}")
 
 
 # Substrings of libsql exception messages (lower-cased), from the Task 1 findings.
@@ -147,8 +298,15 @@ _NETWORK_ERROR_MARKERS = (
 
 
 def init_schema(conn: Any) -> None:
+    if _table_exists(conn, "film") and not _table_exists(conn, "schema_version"):
+        migrate_v1(conn)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    conn.execute(
+        "INSERT INTO schema_version (version) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM schema_version)",
+        (SCHEMA_VERSION,),
+    )
+    conn.commit()
 
 
 _schema_ready: set[tuple[str, str]] = set()
@@ -163,11 +321,11 @@ def connect(path: Path, turso: TursoConfig | None = None) -> "sqlite3.Connection
         return conn
     conn = _open_libsql(path, turso.url, turso.auth_token)
     conn.sync()
-    # No PRAGMA foreign_keys here: writes run on the Turso primary, which enforces foreign keys
-    # without it (measured 2026-12-17), and the replica forwards the PRAGMA there at ~120 ms each.
+    # Schema setup runs once per target per process: each statement reaches the Turso primary
+    # (~120 ms per PRAGMA), and the migration script toggles foreign keys itself.
     key = (str(path.resolve()), turso.url)
     if key not in _schema_ready:
-        conn.executescript(SCHEMA)
+        init_schema(conn)
         _schema_ready.add(key)
     return conn
 
