@@ -80,6 +80,7 @@ class NowPlayingStore {
   #writeProgress() {
     const { matched, ad, open, tv: now } = this.view;
     if (!matched || ad || open === null || now === null) return;
+    if (now.position_s === null) return;
     if (!progressDue(this.#mark, open.id, now.state, this.now)) return;
     this.#mark = { at: this.now, state: now.state, sessionId: open.id };
     api.progress(open.id, { position_s: now.position_s, duration_s: now.duration_s }).catch(() => {

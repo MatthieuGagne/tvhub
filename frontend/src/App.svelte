@@ -69,12 +69,11 @@
     volumeBusy = true;
     try {
       await tv.press(key);
-    } catch (e) {
-      // Flipping the status turns capture off, so the next press changes the phone volume.
-      if (e instanceof RokuControlDisabled) {
-        tvState = 'control_disabled';
-        tvDown = true;
-      } else {
+    } catch {
+      // Re-probe: a blip leaves capture on; a real outage turns it off, so the next press changes the phone volume.
+      try {
+        await refreshTvStatus();
+      } catch {
         tvState = 'unreachable';
         tvDown = true;
       }
