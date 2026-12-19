@@ -171,7 +171,8 @@
   .choice { display: flex; align-items: center; gap: 0.5rem; }
   .choice input { width: auto; }
   .manual { display: flex; align-items: end; gap: 0.5rem; }
-  .manual label { flex: 1; }
+  .manual label { flex: 1; min-width: 0; }
+  input:not([type='radio']) { width: 100%; }
   .spinner {
     width: 1.1rem;
     height: 1.1rem;

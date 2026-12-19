@@ -353,6 +353,6 @@
 {/if}
 
 <style>
-  .gear { border: 0; background: none; padding: 0.4rem 0.6rem; font-size: 1.2rem; }
+  .gear { border: 0; background: none; padding: 0.4rem 0.6rem; font-size: 1.2rem; flex-shrink: 0; }
 </style>
 </main>
