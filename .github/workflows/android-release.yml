@@ -1,0 +1,29 @@
+name: android-release
+on:
+  push:
+    tags: ["android-v*"]
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - uses: actions/setup-java@v6
+        with: { distribution: microsoft, java-version: 21 }
+      - run: npm ci && npm run check && npm test && npm run build && npx cap sync android
+      - run: echo "$ANDROID_KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/release.jks
+        env: { ANDROID_KEYSTORE_B64: "${{ secrets.ANDROID_KEYSTORE_B64 }}" }
+      - working-directory: frontend/android
+        run: ./gradlew assembleRelease
+        env:
+          ANDROID_KEYSTORE: ${{ runner.temp }}/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+      - run: mv android/app/build/outputs/apk/release/app-release.apk tvhub.apk
+      - uses: softprops/action-gh-release@v2
+        with: { files: frontend/tvhub.apk, tag_name: "${{ github.ref_name }}" }
