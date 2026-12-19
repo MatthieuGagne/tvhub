@@ -28,6 +28,12 @@ def test_match_needs_year_within_one_or_matching_title() -> None:
     assert match_film(tmdb, "Nope", None) is None
 
 
+def test_match_accepts_original_title_by_year() -> None:
+    tmdb = StubTmdb()
+    tmdb.search_results["Stalker"] = [TmdbMovie(1398, "Сталкер", 1980)]
+    assert match_film(tmdb, "Stalker", 1979).tmdb_id == 1398
+
+
 def test_backfill_dry_run_then_apply_and_conflicts(tmp_path: Path) -> None:
     connect = connect_factory(tmp_path / "t.db")
     with connect() as conn:

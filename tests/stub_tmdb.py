@@ -20,7 +20,10 @@ class StubTmdb:
 
     def search(self, title: str, year: int | None) -> list[TmdbMovie]:
         self._check("search")
-        return self.search_results.get(title, [])
+        hits = self.search_results.get(title, [])
+        if year is None:
+            return hits
+        return [m for m in hits if m.year is None or m.year == year]
 
     def details(self, tmdb_id: int) -> TmdbDetails:
         self._check("details")
