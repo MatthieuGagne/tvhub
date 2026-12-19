@@ -3,9 +3,8 @@
 import logging
 import sqlite3
 from collections.abc import Iterable, Sequence
-from datetime import date
 
-from .models import FilmInfo, Link, LogRequest, ServiceState, TouTvKind, TouTvTitle
+from .models import Link, LogRequest, ServiceState, TouTvKind, TouTvTitle
 from .resolver import ServiceRule
 from .text import plain
 
@@ -18,40 +17,6 @@ _TOUTV_COLUMNS = "kind, slug, key, title, info, tier"
 _SESSION_SELECT = (
     "SELECT s.*, f.title, f.poster_url, f.letterboxd_slug FROM play_session s JOIN film f ON f.id = s.film_id"
 )
-
-
-def upsert_film(conn: sqlite3.Connection, info: FilmInfo, now: str) -> int:
-    if info.tmdb_id is not None:
-        match = conn.execute("SELECT id FROM film WHERE tmdb_id = ?", (info.tmdb_id,)).fetchone()
-        if match is not None:
-            owner = conn.execute(
-                "SELECT id FROM film WHERE letterboxd_slug = ? AND id != ?", (info.slug, match["id"])
-            ).fetchone()
-            if owner is not None:
-                log.warning(
-                    "film %d: keeping existing letterboxd_slug; %r is already on film %d",
-                    match["id"], info.slug, owner["id"],
-                )
-            conn.execute(
-                """UPDATE film SET letterboxd_slug = CASE WHEN EXISTS(
-                     SELECT 1 FROM film WHERE letterboxd_slug = ? AND id != ?) THEN letterboxd_slug ELSE ? END,
-                   title = ?, year = ?, runtime = ?, director = ?, fetched_at = ? WHERE id = ?""",
-                (
-                    info.slug, match["id"], info.slug, info.title, info.year, info.runtime,
-                    info.director, now, match["id"],
-                ),
-            )
-            return match["id"]
-    conn.execute(
-        """INSERT INTO film (letterboxd_slug, title, year, poster_url, runtime, director, tmdb_id, fetched_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(letterboxd_slug) DO UPDATE SET
-             title = excluded.title, year = excluded.year,
-             runtime = excluded.runtime, director = excluded.director, tmdb_id = excluded.tmdb_id,
-             fetched_at = excluded.fetched_at""",
-        (info.slug, info.title, info.year, info.poster_url, info.runtime, info.director, info.tmdb_id, now),
-    )
-    return conn.execute("SELECT id FROM film WHERE letterboxd_slug = ?", (info.slug,)).fetchone()["id"]
 
 
 def get_film(conn: sqlite3.Connection, film_id: int) -> sqlite3.Row | None:
@@ -125,10 +90,6 @@ def update_film_details(conn: sqlite3.Connection, film_id: int, details: "TmdbDe
         "UPDATE film SET title = ?, year = ?, runtime = ?, director = ?, fetched_at = ? WHERE id = ?",
         (details.title, details.year, details.runtime, details.director, now, film_id),
     )
-
-
-def ensure_film(conn: sqlite3.Connection, slug: str, title: str, year: int | None) -> int:
-    return find_or_create_film(conn, title=title, year=year, letterboxd_slug=slug)
 
 
 def films_missing_tmdb(conn: sqlite3.Connection) -> list[sqlite3.Row]:
@@ -646,23 +607,3 @@ def maybe_later_items(conn: sqlite3.Connection, now: str) -> list[sqlite3.Row]:
     ).fetchall()
 
 
-def pending_diary_entries(conn: sqlite3.Connection) -> list[tuple[int, str, LogRequest]]:
-    rows = conn.execute(
-        """SELECT d.*, f.letterboxd_slug FROM diary_entry d JOIN film f ON f.id = d.film_id
-           WHERE d.lb_sync_state = 'pending' AND f.letterboxd_slug IS NOT NULL ORDER BY d.id"""
-    )
-    return [
-        (
-            r["id"],
-            r["letterboxd_slug"],
-            LogRequest(
-                watched_date=date.fromisoformat(r["watched_date"]),
-                rating=r["rating"],
-                review=r["review_text"],
-                liked=bool(r["liked"]),
-                rewatch=bool(r["rewatch"]),
-                tags=tuple(r["tags"].split(",")) if r["tags"] else (),
-            ),
-        )
-        for r in rows
-    ]

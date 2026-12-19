@@ -4,17 +4,6 @@ from typing import Literal
 
 
 @dataclass(frozen=True)
-class FilmInfo:
-    slug: str
-    title: str
-    year: int | None
-    poster_url: str | None
-    runtime: int | None
-    director: str | None
-    tmdb_id: int | None
-
-
-@dataclass(frozen=True)
 class SearchHit:
     title: str
     year: int | None

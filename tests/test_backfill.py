@@ -37,9 +37,9 @@ def test_match_accepts_original_title_by_year() -> None:
 def test_backfill_dry_run_then_apply_and_conflicts(tmp_path: Path) -> None:
     connect = connect_factory(tmp_path / "t.db")
     with connect() as conn:
-        a = library.ensure_film(conn, "stalker", "Stalker", 1979)
-        b = library.ensure_film(conn, "stalker-dup", "Stalker", 1979)
-        c = library.ensure_film(conn, "ghost", "Ghost Film", 2001)
+        a = library.find_or_create_film(conn, title="Stalker", year=1979, letterboxd_slug="stalker")
+        b = library.find_or_create_film(conn, title="Stalker", year=1979, letterboxd_slug="stalker-dup")
+        c = library.find_or_create_film(conn, title="Ghost Film", year=2001, letterboxd_slug="ghost")
     tmdb = StubTmdb()
     tmdb.search_results["Stalker"] = [TmdbMovie(1398, "Stalker", 1979)]
 

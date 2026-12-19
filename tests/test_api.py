@@ -223,9 +223,9 @@ def test_search_marks_seen_films_with_rating_and_like(tmp_path: Path) -> None:
     ]
     client = make_client(tmp_path, runner, StubJustWatch(search_results=hits))
     conn = db.connect(tmp_path / "t.db")
-    charade = library.ensure_film(conn, "charade", "CHARADE", 1963)
-    tootsie = library.ensure_film(conn, "tootsie", "Tootsie (renamed)", 1982)
-    heat = library.ensure_film(conn, "heat", "Heat", 1995)
+    charade = library.find_or_create_film(conn, title="CHARADE", year=1963, letterboxd_slug="charade")
+    tootsie = library.find_or_create_film(conn, title="Tootsie (renamed)", year=1982, letterboxd_slug="tootsie")
+    heat = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
     conn.execute("UPDATE film SET tmdb_id = 10661 WHERE id = ?", (tootsie,))
     for film_id, date, rating, liked in [
         (charade, "2020-01-01", 3.0, 1),
@@ -378,7 +378,7 @@ def test_add_film_to_playlist(setup, tmp_path: Path) -> None:
     client, _ = setup
     conn = db.connect(tmp_path / "t.db")
     with conn:
-        heat = library.ensure_film(conn, "heat", "Heat", 1995)
+        heat = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
         pid = conn.execute("INSERT INTO playlist (name, source) VALUES ('Watchlist', 'letterboxd')").lastrowid
         conn.execute(
             "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, 0, ?)",

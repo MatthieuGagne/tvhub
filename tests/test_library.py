@@ -4,12 +4,11 @@ from pathlib import Path
 import pytest
 
 from tvhub import db, library
-from tvhub.models import FilmInfo, Link, LogRequest
+from tvhub.models import Link, LogRequest
 from tvhub.resolver import RULES
 
 NOW = "2026-12-16T20:00:00+00:00"
 LATER = "2026-12-16T21:00:00+00:00"
-INFO = FilmInfo("the-thing", "The Thing", 1982, "https://p/230", 109, "John Carpenter", 1091)
 
 
 @pytest.fixture
@@ -21,49 +20,10 @@ def conn(tmp_path: Path):
     c.close()
 
 
-def test_upsert_film_is_idempotent_and_updates(conn) -> None:
-    with conn:
-        a = library.upsert_film(conn, INFO, NOW)
-        library.set_justwatch_match(conn, a, "tm123", "https://images.justwatch.com/poster/1/s332/film.jpg")
-        b = library.upsert_film(conn, FilmInfo("the-thing", "The Thing (1982)", 1982, None, 109, None, 1091), LATER)
-    assert a == b
-    row = library.get_film(conn, a)
-    assert row["title"] == "The Thing (1982)"
-    assert row["fetched_at"] == LATER
-    assert (row["tmdb_id"], row["justwatch_id"]) == (1091, "tm123")  # re-fetch keeps the JustWatch match
-    assert row["poster_url"] == "https://images.justwatch.com/poster/1/s332/film.jpg"
-    assert library.get_film_by_slug(conn, "the-thing")["id"] == a
-    assert library.get_film_by_slug(conn, "nope") is None
-
-
-def test_upsert_film_merges_onto_existing_tmdb_row(conn) -> None:
-    with conn:
-        stub = library.ensure_film(conn, "old-slug", "The Thing", 1982)
-        library.set_film_tmdb_id(conn, stub, 1091)
-        kept = library.upsert_film(conn, INFO, NOW)
-    assert kept == stub
-    row = library.get_film(conn, stub)
-    assert (row["letterboxd_slug"], row["title"], row["fetched_at"]) == ("the-thing", "The Thing", NOW)
-    assert conn.execute("SELECT COUNT(*) FROM film").fetchone()[0] == 1
-
-
-def test_upsert_film_merge_keeps_other_rows_slug(conn) -> None:
-    with conn:
-        original = library.ensure_film(conn, "annihilation", "Annihilation", 2018)
-        library.set_film_tmdb_id(conn, original, 300)
-        other = library.ensure_film(conn, "annihilation-2018", "Annihilation", 2018)
-        kept = library.upsert_film(
-            conn, FilmInfo("annihilation-2018", "Annihilation", 2018, None, None, None, 300), NOW
-        )
-    assert kept == original
-    assert library.get_film(conn, original)["letterboxd_slug"] == "annihilation"
-    assert library.get_film(conn, other)["letterboxd_slug"] == "annihilation-2018"
-
-
 def test_set_justwatch_match_keeps_existing_owner(conn) -> None:
     with conn:
-        first = library.ensure_film(conn, "first", "First", 2000)
-        second = library.ensure_film(conn, "second", "Second", 2001)
+        first = library.find_or_create_film(conn, title="First", year=2000, letterboxd_slug="first")
+        second = library.find_or_create_film(conn, title="Second", year=2001, letterboxd_slug="second")
         library.set_justwatch_match(conn, first, "tm99", "https://images.justwatch.com/1.jpg")
         library.set_justwatch_match(conn, second, "tm99", "https://images.justwatch.com/2.jpg")
     assert library.get_film(conn, first)["justwatch_id"] == "tm99"
@@ -74,8 +34,8 @@ def test_set_justwatch_match_keeps_existing_owner(conn) -> None:
 
 def test_add_playlist_entry_appends_once(conn) -> None:
     with conn:
-        thing = library.upsert_film(conn, INFO, NOW)
-        heat = library.ensure_film(conn, "heat", "Heat", 1995)
+        thing = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
+        heat = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
         pid = conn.execute(
             "INSERT INTO playlist (name, source) VALUES ('Watchlist', 'letterboxd')"
         ).lastrowid
@@ -106,7 +66,7 @@ def test_sync_services_rejects_unknown(conn) -> None:
 
 def test_auto_link_upsert_resets_verification_on_change(conn) -> None:
     with conn:
-        fid = library.upsert_film(conn, INFO, NOW)
+        fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
         library.upsert_auto_link(conn, fid, "tubi", "1", "movie")
         library.mark_verified(conn, fid, "tubi", "auto", NOW)
         library.upsert_auto_link(conn, fid, "tubi", "1", "movie")
@@ -118,7 +78,7 @@ def test_auto_link_upsert_resets_verification_on_change(conn) -> None:
 
 def test_session_lifecycle(conn) -> None:
     with conn:
-        fid = library.upsert_film(conn, INFO, NOW)
+        fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
         s1 = library.create_session(conn, fid, "tubi", "deep_link", NOW)
         s2 = library.create_session(conn, fid, "tubi", "open", LATER)
     latest = library.latest_open_session(conn)
@@ -138,22 +98,21 @@ def test_session_lifecycle(conn) -> None:
 def test_diary_pending_roundtrip(conn) -> None:
     req = LogRequest(date(2026, 12, 16), rating=4.5, review="Wow", liked=True, tags=("horror", "remake"))
     with conn:
-        fid = library.upsert_film(conn, INFO, NOW)
-        e1 = library.add_diary_entry(conn, fid, req, origin="app")
+        fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
+        library.add_diary_entry(conn, fid, req, origin="app")
         e2 = library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 17)), origin="app")
         library.mark_synced(conn, e2, NOW)
-    assert library.pending_diary_entries(conn) == [(e1, "the-thing", req)]
     assert library.list_diary(conn)[0]["lb_sync_state"] == "synced"
 
 
-def test_ensure_film_creates_stub_and_keeps_existing(conn) -> None:
+def test_find_or_create_film_creates_stub_and_keeps_existing(conn) -> None:
     with conn:
-        existing = library.upsert_film(conn, INFO, NOW)
-        same = library.ensure_film(conn, "the-thing", "Other title", 1900)
-        stub = library.ensure_film(conn, "heat", "Heat", 1995)
+        existing = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
+        same = library.find_or_create_film(conn, title="Other title", year=1900, letterboxd_slug="the-thing")
+        stub = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
     assert same == existing
     row = library.get_film(conn, existing)
-    assert (row["title"], row["fetched_at"]) == ("The Thing", NOW)
+    assert (row["title"], row["fetched_at"]) == ("The Thing", library.STUB_FETCHED_AT)
     new = library.get_film(conn, stub)
     assert (new["title"], new["year"], new["fetched_at"]) == ("Heat", 1995, library.STUB_FETCHED_AT)
 
@@ -168,7 +127,7 @@ def test_sync_services_keeps_discovered_channel(conn) -> None:
 
 def test_links_by_tmdb_groups_stored_links(conn) -> None:
     with conn:
-        fid = library.upsert_film(conn, INFO, NOW)
+        fid = library.find_or_create_film(conn, title="The Thing", year=1982, tmdb_id=1091, letterboxd_slug="the-thing")
         library.upsert_auto_link(conn, fid, "tubi", "675222", "movie")
     tmdb = library.get_film(conn, fid)["tmdb_id"]
     assert library.links_by_tmdb(conn, [tmdb, 999]) == {tmdb: [Link("tubi", "675222", "movie", "auto", False)]}
