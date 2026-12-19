@@ -11,7 +11,7 @@
 </script>
 
 {#if kind === 'playlist'}
-  <AddToPlaylist {filmId} />
+  <AddToPlaylist {filmId} {ondone} />
 {:else}
   <LogForm {title} defaultDate={today()} submit={(body) => api.logFilm(filmId, body)} {ondone} />
 {/if}

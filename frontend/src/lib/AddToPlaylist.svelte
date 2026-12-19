@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api, describe, type PlaylistSummary } from './api';
 
-  let { filmId }: { filmId: number } = $props();
+  let { filmId, ondone }: { filmId: number; ondone?: () => void } = $props();
 
   let playlists = $state<PlaylistSummary[]>([]);
   let selected = $state<number | null>(null);
@@ -29,6 +29,7 @@
     try {
       const { added } = await api.addToPlaylist(playlist.id, filmId);
       message = added ? `Added to ${playlist.name}` : `Already in ${playlist.name}`;
+      ondone?.();
     } catch (e) {
       error = describe(e);
     } finally {
