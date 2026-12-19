@@ -100,6 +100,30 @@
   {#if data?.batch?.note}<p class="muted">{data.batch.note}</p>{/if}
 </div>
 
+{#snippet card(item: RecommendationItem, inMaybeLater: boolean)}
+  <FilmCard
+    variant="detailed"
+    title={item.title}
+    year={item.year}
+    posterUrl={item.poster_url}
+    meta={[`${item.score}% match`, SOURCE_LABEL[item.source]]}
+    availability={item.available ? item.available.split(', ') : []}
+    onclick={() => onopen(item.film_id)}
+    menu={menuFor(item, inMaybeLater)}
+  >
+    {#if item.reason}<p>{item.reason}</p>{/if}
+    {#if logging?.id === item.id}
+      <LogForm title={item.title} defaultDate={today()} submit={submitLog} ondone={logged} />
+    {/if}
+    {#if panel?.itemId === item.id}
+      <FilmPanel kind={panel.kind} filmId={item.film_id} title={item.title} ondone={() => (panel = null)} />
+    {/if}
+    {#snippet actions()}
+      <button class="primary" onclick={() => (logging = item)}>Seen: rate it</button>
+    {/snippet}
+  </FilmCard>
+{/snippet}
+
 {#if data === null}
   <p class="muted">Loading…</p>
 {:else if data.items.length === 0}
@@ -112,54 +136,14 @@
   </div>
 {:else}
   {#each data.items as item (item.id)}
-    <FilmCard
-      variant="detailed"
-      title={item.title}
-      year={item.year}
-      posterUrl={item.poster_url}
-      meta={[`${item.score}% match`, SOURCE_LABEL[item.source]]}
-      availability={item.available ? [item.available] : []}
-      onclick={() => onopen(item.film_id)}
-      menu={menuFor(item, false)}
-    >
-      {#if item.reason}<p>{item.reason}</p>{/if}
-      {#if logging?.id === item.id}
-        <LogForm title={item.title} defaultDate={today()} submit={submitLog} ondone={logged} />
-      {/if}
-      {#if panel?.itemId === item.id}
-        <FilmPanel kind={panel.kind} filmId={item.film_id} title={item.title} ondone={() => (panel = null)} />
-      {/if}
-      {#snippet actions()}
-        <button class="primary" onclick={() => (logging = item)}>Seen: rate it</button>
-      {/snippet}
-    </FilmCard>
+    {@render card(item, false)}
   {/each}
 {/if}
 
 {#if data?.maybe_later?.length}
   <h2>Maybe later</h2>
   {#each data.maybe_later as item (item.id)}
-    <FilmCard
-      variant="detailed"
-      title={item.title}
-      year={item.year}
-      posterUrl={item.poster_url}
-      meta={[`${item.score}% match`, SOURCE_LABEL[item.source]]}
-      availability={item.available ? [item.available] : []}
-      onclick={() => onopen(item.film_id)}
-      menu={menuFor(item, true)}
-    >
-      {#if item.reason}<p>{item.reason}</p>{/if}
-      {#if logging?.id === item.id}
-        <LogForm title={item.title} defaultDate={today()} submit={submitLog} ondone={logged} />
-      {/if}
-      {#if panel?.itemId === item.id}
-        <FilmPanel kind={panel.kind} filmId={item.film_id} title={item.title} ondone={() => (panel = null)} />
-      {/if}
-      {#snippet actions()}
-        <button class="primary" onclick={() => (logging = item)}>Seen: rate it</button>
-      {/snippet}
-    </FilmCard>
+    {@render card(item, true)}
   {/each}
 {/if}
 
