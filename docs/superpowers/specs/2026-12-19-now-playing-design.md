@@ -143,6 +143,20 @@ in the library is created the same way as in Lookup.
 While `matched` and the state is `play` or `pause`, the store posts progress at most
 every 30 s, and once on each state change. Failures are dropped; the next tick retries.
 
+### Ads
+
+Added after runtime acceptance (2026-12-19). ECP has no ad flag. On the live TV, a Tubi
+pre-roll reported `duration` 15–22 s against the film's 5,449 s (TMDB runtime 91 min). So
+sessions carry the film's `runtime` (minutes), and the view is an **ad** when the session is
+matched, its runtime is known, and the TV's `duration_s` is under half the runtime in
+seconds. While it is an ad:
+
+- The strip and the tab show the state as **Ad** (time left is the ad's own).
+- "Ends at" is hidden.
+- Progress is not written back. Otherwise an ad's position and duration would replace the film's.
+
+With no runtime, or no match, nothing changes.
+
 ## Android volume buttons
 
 While the app is in the foreground and the TV status is `connected`, the phone's
