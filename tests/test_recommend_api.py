@@ -131,6 +131,17 @@ def test_feedback_not_seen_moves_item_to_maybe_later(tmp_path: Path) -> None:
     assert r.json()["item"]["feedback"] == "not_seen"
     body = client.get("/api/recommendations").json()
     assert [i["title"] for i in body["maybe_later"]] == ["Alpha"]
+    assert "Alpha" not in [i["title"] for i in body["items"]]
+
+
+def test_feedback_dismissed_removes_item_from_list(tmp_path: Path) -> None:
+    client = make_client(tmp_path, FakeLLM(RESPONSES), [])
+    client.post("/api/recommendations/refresh")
+    item_id = client.get("/api/recommendations").json()["items"][0]["id"]
+    client.post(f"/api/recommendations/{item_id}/feedback", json={"status": "dismissed"})
+    body = client.get("/api/recommendations").json()
+    assert "Alpha" not in [i["title"] for i in body["items"]]
+    assert body["maybe_later"] == []
 
 
 def test_feedback_seen_logs_to_letterboxd_and_local_diary(tmp_path: Path) -> None:

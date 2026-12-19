@@ -160,6 +160,12 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         background.add_task(hub.sync_letterboxd_quietly)
         return result
 
+    @app.post("/api/films/{film_id}/log")
+    def log_film(film_id: int, body: LogBody, background: BackgroundTasks) -> dict:
+        result = hub.log_film(film_id, body.to_request())
+        background.add_task(hub.sync_letterboxd_quietly)
+        return result
+
     @app.post("/api/sessions/{session_id}/close")
     def close(session_id: int, body: CloseBody) -> dict:
         return hub.close(session_id, body.status)
@@ -175,6 +181,10 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     @app.post("/api/playlists/{playlist_id}/films")
     def add_to_playlist(playlist_id: int, body: AddFilmBody) -> dict:
         return hub.add_to_playlist(playlist_id, body.film_id)
+
+    @app.delete("/api/playlists/{playlist_id}/films/{film_id}")
+    def remove_from_playlist(playlist_id: int, film_id: int) -> dict:
+        return hub.remove_from_playlist(playlist_id, film_id)
 
     @app.get("/api/diary")
     def diary() -> list[dict]:

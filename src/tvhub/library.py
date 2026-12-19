@@ -134,6 +134,22 @@ def add_playlist_entry(conn: sqlite3.Connection, playlist_id: int, film_id: int,
     return cur.rowcount == 1
 
 
+def remove_playlist_entry(conn: sqlite3.Connection, playlist_id: int, film_id: int) -> bool:
+    """Remove the film and close the gap in positions; False when it was not in the playlist."""
+    row = conn.execute(
+        "SELECT position FROM playlist_entry WHERE playlist_id = ? AND film_id = ?",
+        (playlist_id, film_id),
+    ).fetchone()
+    if row is None:
+        return False
+    conn.execute("DELETE FROM playlist_entry WHERE playlist_id = ? AND film_id = ?", (playlist_id, film_id))
+    conn.execute(
+        "UPDATE playlist_entry SET position = position - 1 WHERE playlist_id = ? AND position > ?",
+        (playlist_id, row["position"]),
+    )
+    return True
+
+
 def list_diary(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(
         """SELECT d.*, f.title, f.year, f.letterboxd_slug, f.poster_url
@@ -540,7 +556,7 @@ def add_recommendation_item(
 
 def recommendation_items(conn: sqlite3.Connection, batch_id: int) -> list[sqlite3.Row]:
     return conn.execute(
-        "SELECT * FROM recommendation_item WHERE batch_id = ? ORDER BY position, id",
+        "SELECT * FROM recommendation_item WHERE batch_id = ? AND feedback IS NULL ORDER BY position, id",
         (batch_id,),
     ).fetchall()
 

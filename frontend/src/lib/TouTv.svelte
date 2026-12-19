@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { api, describe, type TouTvKind, type TouTvTitle } from './api';
   import { tv } from './tv';
+  import FilmCard from './FilmCard.svelte';
 
   let { tvDown = false }: { tvDown?: boolean } = $props();
 
@@ -96,31 +97,12 @@
   <div class="card"><p class="muted">No films found</p></div>
 {:else}
   {#each filtered as title (title.slug)}
-    <button class="film-row" disabled={busy || tvDown} onclick={() => launch(title)}>
-      <span>
-        <strong>{title.title}</strong>
-        <span class="muted">{title.info}</span>
-      </span>
-      {#if title.tier === 'Premium'}<span class="tag">Premium</span>{/if}
-    </button>
+    <FilmCard
+      title={title.title}
+      meta={title.info.split('|').map((part) => part.trim())}
+      tag={title.tier === 'Premium' ? 'Premium' : null}
+      disabled={busy || tvDown}
+      onclick={() => launch(title)}
+    />
   {/each}
 {/if}
-
-<style>
-  .film-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem;
-    text-align: left;
-  }
-  .film-row > span:first-child { display: grid; gap: 0.15rem; }
-  .tag {
-    border: 1px solid var(--accent);
-    color: var(--accent);
-    border-radius: 999px;
-    padding: 0.1rem 0.5rem;
-    font-size: 0.75rem;
-    white-space: nowrap;
-  }
-</style>

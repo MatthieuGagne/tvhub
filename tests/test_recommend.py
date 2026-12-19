@@ -408,7 +408,7 @@ def test_feedback_not_seen_moves_to_maybe_later_and_excludes_next_refresh(tmp_pa
     item_id = batch["items"][0]["id"]
     engine.feedback(item_id, "not_seen")
     latest = engine.latest()
-    assert latest["items"][0]["feedback"] == "not_seen"
+    assert latest["items"] == []
     assert [i["title"] for i in latest["maybe_later"]] == ["Alpha"]
 
     llm2 = FakeLLM([
@@ -438,7 +438,7 @@ def test_feedback_seen_saves_to_diary_without_posting(tmp_path: Path):
     assert out["diary_entry_id"]
     assert "error" not in out
     latest = engine.latest()
-    assert latest["items"][0]["feedback"] == "seen"
+    assert latest["items"] == []
 
 
 def test_feedback_seen_without_letterboxd_slug_stays_pending(tmp_path: Path):
@@ -461,7 +461,7 @@ def test_feedback_seen_without_letterboxd_slug_stays_pending(tmp_path: Path):
     assert out["lb_sync_state"] == "pending"
     assert out["diary_entry_id"]
     latest = engine.latest()
-    assert latest["items"][0]["feedback"] == "seen"
+    assert latest["items"] == []
 
 
 def test_missing_key_is_rejected_before_creating_running_batch(tmp_path: Path):

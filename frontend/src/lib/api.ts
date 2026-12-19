@@ -194,7 +194,7 @@ export function apiUrl(path: string): string {
   return loadSettings().baseUrl + path;
 }
 
-async function request<T>(method: 'GET' | 'POST', path: string, body?: BodyInit, contentType?: string): Promise<T> {
+async function request<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: BodyInit, contentType?: string): Promise<T> {
   const { token } = loadSettings();
   const headers: Record<string, string> = {};
   if (contentType) headers['content-type'] = contentType;
@@ -216,7 +216,7 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: BodyInit,
   return parse<T>(res);
 }
 
-const call = <T>(method: 'GET' | 'POST', path: string, body?: unknown) =>
+const call = <T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown) =>
   request<T>(method, path, body === undefined ? undefined : JSON.stringify(body), body === undefined ? undefined : 'application/json');
 
 export const api = {
@@ -240,6 +240,7 @@ export const api = {
   session: (id: number) => call<Session>('GET', `/api/sessions/${id}`),
   prompt: () => call<Session | null>('GET', '/api/prompt'),
   log: (id: number, body: LogBody) => call<LogResult>('POST', `/api/sessions/${id}/log`, body),
+  logFilm: (filmId: number, body: LogBody) => call<LogResult>('POST', `/api/films/${filmId}/log`, body),
   close: (id: number, status: 'unfinished' | 'not_watched') =>
     call<Session>('POST', `/api/sessions/${id}/close`, { status }),
   launchCheck: (
@@ -250,6 +251,8 @@ export const api = {
   playlist: (id: number) => call<PlaylistDetail>('GET', `/api/playlists/${id}`),
   addToPlaylist: (playlistId: number, filmId: number) =>
     call<{ added: boolean }>('POST', `/api/playlists/${playlistId}/films`, { film_id: filmId }),
+  removeFromPlaylist: (playlistId: number, filmId: number) =>
+    call<{ removed: boolean }>('DELETE', `/api/playlists/${playlistId}/films/${filmId}`),
   diary: () => call<DiaryEntry[]>('GET', '/api/diary'),
   letterboxdStatus: () => call<LetterboxdStatus>('GET', '/api/letterboxd/status'),
   letterboxdSync: () => call<LetterboxdSyncResult>('POST', '/api/letterboxd/sync'),
