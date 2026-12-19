@@ -50,7 +50,8 @@ RULES: tuple[ServiceRule, ...] = (
         name="Crave",
         channel_id=None,  # discovered from /query/apps
         app_name_re=r"^Crave",
-        offer_service_re=r"^crave$",
+        # JustWatch CA can list a title only under the resold Amazon channel; the catalog is Crave's own.
+        offer_service_re=r"^(amazon)?crave$",
         url_re=r"(?!)",  # 2026-12-16: the Roku Crave app ignored crave.ca ids (Checkpoint 8a); open-channel only
         post_launch_key=None,
     ),
@@ -119,7 +120,7 @@ RULES: tuple[ServiceRule, ...] = (
         name="Shudder",
         channel_id="59997",
         app_name_re=r"^Shudder$",
-        offer_service_re=r"^shudder$",
+        offer_service_re=r"^(amazon|appletv)?shudder$",  # resold channels carry Shudder's own catalog
         url_re=r"watch\.shudder\.com/interstitial/(\d+)",
         post_launch_key=None,  # 2026-12-16: deep link played the film directly with no key press or profile picker
     ),
