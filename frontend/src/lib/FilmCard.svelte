@@ -65,9 +65,9 @@
     {/if}
   </div>
   {#if menuOpen}
-    <div class="film-card-menu" role="menu">
+    <div class="film-card-menu">
       {#each menu as item (item.label)}
-        <button type="button" role="menuitem" onclick={() => choose(item)}>{item.label}</button>
+        <button type="button" onclick={() => choose(item)}>{item.label}</button>
       {/each}
     </div>
   {/if}
