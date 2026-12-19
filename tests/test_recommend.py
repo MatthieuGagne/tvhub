@@ -27,12 +27,12 @@ def test_titles_match_normalizes_punctuation_case_and_and():
 
 
 def test_score_item_combines_both_signals():
-    assert score_item(llm_confidence=88, lbd_rank=None, pool_size=None, both=False) == 88
-    assert score_item(llm_confidence=None, lbd_rank=1, pool_size=10, both=False) == 100
-    assert score_item(llm_confidence=None, lbd_rank=5, pool_size=9, both=False) == 50
-    assert score_item(llm_confidence=None, lbd_rank=None, pool_size=None, both=False) == 0
-    assert score_item(llm_confidence=88, lbd_rank=1, pool_size=10, both=False) == 92.2
-    assert score_item(llm_confidence=100, lbd_rank=1, pool_size=10, both=True) == 100
+    assert score_item(llm_confidence=88, pool_rank=None, pool_size=None, both=False) == 88
+    assert score_item(llm_confidence=None, pool_rank=1, pool_size=10, both=False) == 100
+    assert score_item(llm_confidence=None, pool_rank=5, pool_size=9, both=False) == 50
+    assert score_item(llm_confidence=None, pool_rank=None, pool_size=None, both=False) == 0
+    assert score_item(llm_confidence=88, pool_rank=1, pool_size=10, both=False) == 92.2
+    assert score_item(llm_confidence=100, pool_rank=1, pool_size=10, both=True) == 100
 
 
 def _pick(title: str, score: float, source: str) -> ScoredPick:
@@ -206,7 +206,7 @@ def test_refresh_persists_ranked_batch_and_excludes_watched(tmp_path: Path):
     assert alpha["source"] == "both"
     assert alpha["reason"] == "both sources"
     assert alpha["available"] == "Tubi"
-    assert alpha["score"] == score_item(llm_confidence=90, lbd_rank=1, pool_size=2, both=True)
+    assert alpha["score"] == score_item(llm_confidence=90, pool_rank=1, pool_size=2, both=True)
     # second LLM call received the blind proposal and the lbd pool but not the watched film as eligible
     assert len(llm.calls) == 2
     # watched film excluded before blend prompt
@@ -322,7 +322,7 @@ def test_feedback_seen_posts_to_letterboxd_and_local_diary(tmp_path: Path):
     from tvhub.models import LogRequest
     from datetime import date
     out = engine.feedback(item_id, "seen", LogRequest(watched_date=date(2026, 12, 17), rating=4.5, liked=True))
-    assert out["post_state"] == "posted"
+    assert out["lb_sync_state"] == "synced"
     assert len(lb.logged) == 1
     assert lb.logged[0][0] == "tmdb-101"
     latest = engine.latest()

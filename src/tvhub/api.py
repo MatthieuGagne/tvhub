@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from fastapi import BackgroundTasks, FastAPI, File, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -13,7 +13,6 @@ from pydantic import BaseModel, Field
 from .core import Conflict, Hub, NotFound
 from .deepseek import DeepSeekError, DeepSeekMissing
 from .errors import DbUnreachable
-from .importer import ExportNetworkError
 from .justwatch import JustWatchError
 from .letterboxd import LbdError, LbdMissing, LbdNotFound
 from .models import LogRequest
@@ -66,7 +65,6 @@ _ERRORS: list[tuple[type[Exception], int, str]] = [
     (LbdError, 502, "letterboxd_error"),
     (JustWatchError, 502, "justwatch_error"),
     (TouTvError, 502, "toutv_error"),
-    (ExportNetworkError, 502, "letterboxd_error"),
     (NotFound, 404, "not_found"),
     (Conflict, 409, "conflict"),
     (ValueError, 400, "bad_request"),
@@ -125,15 +123,6 @@ def create_app(hub: Hub, static_dir: Path | None = None) -> FastAPI:
     @app.post("/api/sessions/{session_id}/close")
     def close(session_id: int, body: CloseBody) -> dict:
         return hub.close(session_id, body.status)
-
-    @app.get("/api/import/status")
-    def import_status() -> dict:
-        return hub.import_status()
-
-    @app.post("/api/import")
-    def import_export(file: UploadFile = File(...)) -> dict:
-        data = file.file.read()
-        return hub.import_export(data, file.filename or "export.zip")
 
     @app.get("/api/playlists")
     def playlists() -> list[dict]:

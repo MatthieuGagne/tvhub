@@ -364,7 +364,7 @@ def test_log_posts_and_finishes_session(env) -> None:
     hub, _, runner, _ = env
     session_id, _ = hub.play(film_id(hub), "tubi", "open")
     result = hub.log(session_id, LogRequest(date(2026, 12, 16), rating=4.0, liked=True))
-    assert result["post_state"] == "posted" and result["error"] is None
+    assert result["lb_sync_state"] == "synced" and result["error"] is None
     assert runner.calls[-1][:2] == ["log", f"https://letterboxd.com/film/{SLUG}/"]
     assert "--dry-run" not in runner.calls[-1]
     s = hub.session(session_id)
@@ -378,7 +378,7 @@ def test_log_failure_keeps_entry_pending_then_retry_posts(env) -> None:
     session_id, _ = hub.play(film_id(hub), "tubi", "open")
     runner.fail_log = True
     result = hub.log(session_id, LogRequest(date(2026, 12, 16), rating=3.5))
-    assert result["post_state"] == "pending"
+    assert result["lb_sync_state"] == "pending"
     assert "session expired" in result["error"]
     assert hub.session(session_id)["status"] == "finished"
     with pytest.raises(LbdError):

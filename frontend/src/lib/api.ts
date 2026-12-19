@@ -69,9 +69,8 @@ export type LogBody = {
   rewatch: boolean;
   tags: string[];
 };
-export type LogResult = { diary_entry_id: number; post_state: 'posted' | 'pending'; error: string | null };
+export type LogResult = { diary_entry_id: number; lb_sync_state: 'synced' | 'pending'; error: string | null };
 
-export type ImportStatus = { imported: boolean; imported_at: string | null };
 export type PlaylistSummary = {
   id: number;
   name: string;
@@ -80,12 +79,6 @@ export type PlaylistSummary = {
   poster_url: string | null;
 };
 export type PlaylistDetail = { playlist: PlaylistSummary; entries: (Film & { position: number })[] };
-export type ImportResult = {
-  playlists: PlaylistSummary[];
-  playlist_count: number;
-  film_count: number;
-  diary_count: number;
-};
 export type TouTvKind = 'film' | 'serie';
 export type TouTvTitle = {
   kind: TouTvKind;
@@ -103,9 +96,8 @@ export type DiaryEntry = {
   rewatch: number;
   review_text: string | null;
   tags: string | null;
-  letterboxd_url: string | null;
   origin: string;
-  post_state: string;
+  lb_sync_state: string;
   title: string;
   year: number | null;
   letterboxd_slug: string;
@@ -125,7 +117,7 @@ export type RecommendationItem = {
   available: string | null;
   source: RecommendationSource;
   score: number;
-  lbd_score: number | null;
+  pool_score: number | null;
   llm_confidence: number | null;
   reason: string;
   feedback: 'seen' | 'not_seen' | 'dismissed' | null;
@@ -185,12 +177,6 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
   return parse<T>(res);
 }
 
-async function upload<T>(path: string, file: File): Promise<T> {
-  const form = new FormData();
-  form.append('file', file);
-  return parse<T>(await fetch(path, { method: 'POST', body: form }));
-}
-
 export const api = {
   health: () => call<{ tv: TvState }>('GET', '/api/health'),
   film: (ref: string) => call<FilmDetail>('GET', `/api/films?ref=${encodeURIComponent(ref)}`),
@@ -205,8 +191,6 @@ export const api = {
   log: (id: number, body: LogBody) => call<LogResult>('POST', `/api/sessions/${id}/log`, body),
   close: (id: number, status: 'unfinished' | 'not_watched') =>
     call<Session>('POST', `/api/sessions/${id}/close`, { status }),
-  importStatus: () => call<ImportStatus>('GET', '/api/import/status'),
-  importExport: (file: File) => upload<ImportResult>('/api/import', file),
   playlists: () => call<PlaylistSummary[]>('GET', '/api/playlists'),
   playlist: (id: number) => call<PlaylistDetail>('GET', `/api/playlists/${id}`),
   addToPlaylist: (playlistId: number, filmId: number) =>
@@ -216,13 +200,13 @@ export const api = {
   recommendationsRefresh: () => call<{ status: string; batch_id: number }>('POST', '/api/recommendations/refresh'),
   recommendationFeedback: async (id: number, body: RecommendationFeedbackBody): Promise<LogResult> => {
     const res = await call<{
-      post_state?: 'posted' | 'pending';
+      lb_sync_state?: 'synced' | 'pending';
       diary_entry_id?: number;
       error?: string | null;
     }>('POST', `/api/recommendations/${id}/feedback`, body);
     return {
       diary_entry_id: res.diary_entry_id ?? 0,
-      post_state: res.post_state ?? 'posted',
+      lb_sync_state: res.lb_sync_state ?? 'synced',
       error: res.error ?? null,
     };
   },

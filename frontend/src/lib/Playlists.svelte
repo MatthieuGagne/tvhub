@@ -4,39 +4,18 @@
 
   let { onplay }: { onplay: (slug: string) => void } = $props();
 
-  let imported = $state<boolean | null>(null);
   let playlists = $state<PlaylistSummary[]>([]);
   let detail = $state<PlaylistDetail | null>(null);
-  let file = $state<File | null>(null);
   let error = $state<string | null>(null);
-  let busy = $state(false);
 
   async function load() {
     try {
-      const status = await api.importStatus();
-      imported = status.imported;
-      playlists = imported ? await api.playlists() : [];
+      playlists = await api.playlists();
     } catch (e) {
       error = describe(e);
     }
   }
   onMount(load);
-
-  async function importZip(event: SubmitEvent) {
-    event.preventDefault();
-    if (!file) return;
-    error = null;
-    busy = true;
-    try {
-      await api.importExport(file);
-      detail = null;
-      await load();
-    } catch (e) {
-      error = describe(e);
-    } finally {
-      busy = false;
-    }
-  }
 
   async function open(id: number) {
     error = null;
@@ -73,16 +52,7 @@
       {/each}
     {/if}
   </div>
-{:else if imported === false}
-  <form class="card" onsubmit={importZip}>
-    <strong>Import from Letterboxd</strong>
-    <p class="muted">Upload the export ZIP from letterboxd.com/settings/data. This runs once.</p>
-    <div class="row">
-      <input class="grow" type="file" accept=".zip,application/zip" onchange={(e) => (file = e.currentTarget.files?.[0] ?? null)} />
-      <button class="primary" type="submit" disabled={!file || busy}>{busy ? 'Importing…' : 'Import'}</button>
-    </div>
-  </form>
-{:else if imported}
+{:else}
   {#if playlists.length === 0}
     <div class="card"><p class="muted">No playlists yet.</p></div>
   {/if}

@@ -17,7 +17,6 @@ from . import db, library
 from .config import RecommendConfig, TursoConfig
 from .deepseek import DeepSeekClient
 from .errors import Conflict, NotFound
-from .importer import parse_export, resolve_slug
 from .justwatch import POSTER_BASE_URL, JustWatch
 from .letterboxd import Letterboxd, LbdError, slug_from_ref
 from .models import Link, LogRequest, Plan, PlanKind, SearchHit, TouTvKind
@@ -110,7 +109,6 @@ class Hub:
         *,
         now: Callable[[], str] = utcnow,
         sleep: Callable[[float], None] = time.sleep,
-        slug_resolver: Callable[[str], str] = resolve_slug,
         toutv: TouTv | None = None,
         pluto: Pluto | None = None,
         deepseek: object | None = None,
@@ -125,7 +123,6 @@ class Hub:
         self.subscribed = tuple(subscribed)
         self.now = now
         self.sleep = sleep
-        self.slug_resolver = slug_resolver
         self.toutv = toutv if toutv is not None else TouTv()
         self.pluto = pluto if pluto is not None else Pluto()
         rec_config = recommend_config or RecommendConfig()
@@ -385,16 +382,16 @@ class Hub:
     def log(self, session_id: int, req: LogRequest) -> dict:
         with self._db() as conn:
             session = self._open_session(conn, session_id)
-            entry_id = library.add_diary_entry(conn, session["film_id"], req, origin="app", post_state="pending")
+            entry_id = library.add_diary_entry(conn, session["film_id"], req, origin="app")
             library.close_session(conn, session_id, "finished", self.now(), entry_id)
         try:
             self.letterboxd.log(session["letterboxd_slug"], req)
         except LbdError as e:
             log.warning("diary entry %d kept pending: %s", entry_id, e)
-            return {"diary_entry_id": entry_id, "post_state": "pending", "error": str(e)}
+            return {"diary_entry_id": entry_id, "lb_sync_state": "pending", "error": str(e)}
         with self._db() as conn:
-            library.set_diary_post_state(conn, entry_id, "posted", self.now())
-        return {"diary_entry_id": entry_id, "post_state": "posted", "error": None}
+            library.mark_synced(conn, entry_id, self.now())
+        return {"diary_entry_id": entry_id, "lb_sync_state": "synced", "error": None}
 
     def retry_pending(self) -> int:
         with self._db() as conn:
@@ -402,32 +399,10 @@ class Hub:
         for entry_id, slug, req in pending:
             self.letterboxd.log(slug, req)
             with self._db() as conn:
-                library.set_diary_post_state(conn, entry_id, "posted", self.now())
+                library.mark_synced(conn, entry_id, self.now())
         return len(pending)
 
-    # --- import, playlists, diary --------------------------------------------
-
-    def import_status(self) -> dict:
-        with self._db() as conn:
-            row = library.import_status(conn)
-        return {"imported": row is not None, "imported_at": row["imported_at"] if row else None}
-
-    def import_export(self, data: bytes, filename: str) -> dict:
-        with self._db() as conn:
-            if library.import_status(conn) is not None:
-                raise Conflict("Letterboxd export already imported")
-        plan = parse_export(data, resolver=self.slug_resolver)
-        with self._db() as conn:
-            if library.import_status(conn) is not None:
-                raise Conflict("Letterboxd export already imported")
-            library.write_import(conn, plan, filename, self.now())
-            playlists = library.list_playlists(conn)
-        return {
-            "playlists": [dict(r) for r in playlists],
-            "playlist_count": len(plan.playlists),
-            "film_count": len(plan.films),
-            "diary_count": len(plan.diary),
-        }
+    # --- playlists, diary ----------------------------------------------------
 
     def playlists(self) -> list[dict]:
         with self._db() as conn:

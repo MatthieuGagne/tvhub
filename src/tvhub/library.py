@@ -4,7 +4,6 @@ import sqlite3
 from collections.abc import Iterable, Sequence
 from datetime import date
 
-from .importer import ImportPlan
 from .models import FilmInfo, Link, LogRequest, ServiceState, TouTvKind, TouTvTitle
 from .resolver import ServiceRule
 
@@ -18,6 +17,15 @@ _SESSION_SELECT = (
 
 
 def upsert_film(conn: sqlite3.Connection, info: FilmInfo, now: str) -> int:
+    if info.tmdb_id is not None:
+        match = conn.execute("SELECT id FROM film WHERE tmdb_id = ?", (info.tmdb_id,)).fetchone()
+        if match is not None:
+            conn.execute(
+                """UPDATE film SET letterboxd_slug = ?, title = ?, year = ?, runtime = ?,
+                   director = ?, fetched_at = ? WHERE id = ?""",
+                (info.slug, info.title, info.year, info.runtime, info.director, now, match["id"]),
+            )
+            return match["id"]
     conn.execute(
         """INSERT INTO film (letterboxd_slug, title, year, poster_url, runtime, director, tmdb_id, fetched_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -60,37 +68,6 @@ def set_film_tmdb_id(conn: sqlite3.Connection, film_id: int, tmdb_id: int) -> No
     conn.execute("UPDATE film SET tmdb_id = ? WHERE id = ?", (tmdb_id, film_id))
 
 
-def import_status(conn: sqlite3.Connection) -> sqlite3.Row | None:
-    return conn.execute("SELECT * FROM import_run WHERE id = 1").fetchone()
-
-
-def write_import(conn: sqlite3.Connection, plan: ImportPlan, filename: str, now: str) -> None:
-    film_ids = {stub.slug: ensure_film(conn, stub.slug, stub.title, stub.year) for stub in plan.films}
-    for playlist in plan.playlists:
-        cur = conn.execute(
-            """INSERT INTO playlist (name, description, source, source_url, imported_at)
-               VALUES (?, ?, 'letterboxd', ?, ?)""",
-            (playlist.name, playlist.description, playlist.source_url, now),
-        )
-        for position, slug in enumerate(playlist.slugs):
-            conn.execute(
-                "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, ?, ?)",
-                (cur.lastrowid, film_ids[slug], position, now),
-            )
-    for entry in plan.diary:
-        conn.execute(
-            """INSERT INTO diary_entry
-               (film_id, watched_date, rating, liked, rewatch, review_text, tags, letterboxd_url,
-                origin, post_state, synced_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'letterboxd', 'posted', ?)""",
-            (
-                film_ids[entry.slug], entry.watched_date, entry.rating, int(entry.liked),
-                int(entry.rewatch), entry.review_text, entry.tags, entry.letterboxd_url, now,
-            ),
-        )
-    conn.execute("INSERT INTO import_run (id, imported_at, filename) VALUES (1, ?, ?)", (now, filename))
-
-
 def list_playlists(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(
         """SELECT p.*,
@@ -128,6 +105,7 @@ def list_diary(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(
         """SELECT d.*, f.title, f.year, f.letterboxd_slug, f.poster_url
            FROM diary_entry d JOIN film f ON f.id = d.film_id
+           WHERE d.lb_sync_state != 'deleted'
            ORDER BY d.watched_date DESC, d.id DESC"""
     ).fetchall()
 
@@ -285,22 +263,26 @@ def close_session(
     )
 
 
-def add_diary_entry(
-    conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str, post_state: str
-) -> int:
+def add_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str) -> int:
     cur = conn.execute(
-        """INSERT INTO diary_entry (film_id, watched_date, rating, liked, rewatch, review_text, tags, origin, post_state)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        """INSERT INTO diary_entry (film_id, watched_date, rating, liked, rewatch, review_text, tags, origin)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             film_id, req.watched_date.isoformat(), req.rating, int(req.liked), int(req.rewatch),
-            req.review, ",".join(req.tags) or None, origin, post_state,
+            req.review, ",".join(req.tags) or None, origin,
         ),
     )
     return cur.lastrowid
 
 
-def set_diary_post_state(conn: sqlite3.Connection, entry_id: int, state: str, now: str) -> None:
-    conn.execute("UPDATE diary_entry SET post_state = ?, synced_at = ? WHERE id = ?", (state, now, entry_id))
+def mark_synced(conn: sqlite3.Connection, entry_id: int, now: str, lb_entry_id: str | None = None) -> None:
+    conn.execute(
+        """UPDATE diary_entry SET lb_sync_state = CASE lb_sync_state WHEN 'syncing' THEN 'synced'
+             WHEN 'pending' THEN 'synced' WHEN 'failed' THEN 'synced' ELSE lb_sync_state END,
+             lb_synced_at = ?, lb_entry_id = COALESCE(?, lb_entry_id), lb_error = NULL, lb_claimed_at = NULL
+           WHERE id = ?""",
+        (now, lb_entry_id, entry_id),
+    )
 
 
 def list_toutv_titles(conn: sqlite3.Connection, kind: TouTvKind) -> list[sqlite3.Row]:
@@ -358,26 +340,25 @@ def add_recommendation_item(
     conn: sqlite3.Connection,
     batch_id: int,
     position: int,
-    film_id: int | None,
-    letterboxd_slug: str,
+    film_id: int,
     title: str,
     year: int | None,
     poster_url: str | None,
     available: str | None,
     source: str,
     score: float,
-    lbd_score: float | None,
+    pool_score: float | None,
     llm_confidence: float | None,
     reason: str,
 ) -> int:
     cur = conn.execute(
         """INSERT INTO recommendation_item
-           (batch_id, position, film_id, letterboxd_slug, title, year, poster_url, available,
-            source, score, lbd_score, llm_confidence, reason)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+           (batch_id, position, film_id, title, year, poster_url, available,
+            source, score, pool_score, llm_confidence, reason)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
-            batch_id, position, film_id, letterboxd_slug, title, year, poster_url, available,
-            source, score, lbd_score, llm_confidence, reason,
+            batch_id, position, film_id, title, year, poster_url, available,
+            source, score, pool_score, llm_confidence, reason,
         ),
     )
     return cur.lastrowid
@@ -385,13 +366,18 @@ def add_recommendation_item(
 
 def recommendation_items(conn: sqlite3.Connection, batch_id: int) -> list[sqlite3.Row]:
     return conn.execute(
-        "SELECT * FROM recommendation_item WHERE batch_id = ? ORDER BY position, id",
+        """SELECT i.*, f.letterboxd_slug FROM recommendation_item i JOIN film f ON f.id = i.film_id
+           WHERE i.batch_id = ? ORDER BY i.position, i.id""",
         (batch_id,),
     ).fetchall()
 
 
 def get_recommendation_item(conn: sqlite3.Connection, item_id: int) -> sqlite3.Row | None:
-    return conn.execute("SELECT * FROM recommendation_item WHERE id = ?", (item_id,)).fetchone()
+    return conn.execute(
+        """SELECT i.*, f.letterboxd_slug FROM recommendation_item i JOIN film f ON f.id = i.film_id
+           WHERE i.id = ?""",
+        (item_id,),
+    ).fetchone()
 
 
 def set_recommendation_feedback(
@@ -405,61 +391,62 @@ def set_recommendation_feedback(
 
 def upsert_recommendation_exclusion(
     conn: sqlite3.Connection,
-    slug: str,
-    title: str,
-    year: int | None,
+    film_id: int,
     kind: str,
     now: str,
     expires_at: str | None = None,
 ) -> None:
     conn.execute(
-        """INSERT INTO recommendation_exclusion (slug, title, year, kind, created_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT(slug) DO UPDATE SET
-             title = excluded.title, year = excluded.year, kind = excluded.kind,
-             created_at = excluded.created_at, expires_at = excluded.expires_at""",
-        (slug, title, year, kind, now, expires_at),
+        """INSERT INTO recommendation_exclusion (film_id, kind, created_at, expires_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(film_id) DO UPDATE SET
+             kind = excluded.kind, created_at = excluded.created_at, expires_at = excluded.expires_at""",
+        (film_id, kind, now, expires_at),
     )
 
 
 def list_recommendation_exclusions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute("SELECT * FROM recommendation_exclusion").fetchall()
+    return conn.execute(
+        """SELECT e.*, f.title, f.year, f.tmdb_id, f.letterboxd_slug AS slug
+           FROM recommendation_exclusion e JOIN film f ON f.id = e.film_id"""
+    ).fetchall()
 
 
-_UPSERT_SEEN_FILM = """INSERT INTO seen_film (slug, title, year, source, added_at) VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT(slug) DO UPDATE SET
-             title = excluded.title, year = excluded.year, source = excluded.source, added_at = excluded.added_at"""
+_UPSERT_SEEN_FILM = """INSERT INTO seen_film (film_id, source, added_at) VALUES (?, ?, ?)
+           ON CONFLICT(film_id) DO UPDATE SET
+             source = excluded.source, added_at = excluded.added_at"""
 
 
-def add_seen_film(
-    conn: sqlite3.Connection, slug: str, title: str, year: int | None, source: str, now: str
-) -> None:
-    conn.execute(_UPSERT_SEEN_FILM, (slug, title, year, source, now))
+def add_seen_film(conn: sqlite3.Connection, film_id: int, source: str, now: str) -> None:
+    conn.execute(_UPSERT_SEEN_FILM, (film_id, source, now))
 
 
-def add_seen_films(
-    conn: sqlite3.Connection, films: Sequence[tuple[str, str, int | None]], source: str, now: str
-) -> None:
-    conn.executemany(_UPSERT_SEEN_FILM, [(slug, title, year, source, now) for slug, title, year in films])
+def add_seen_films(conn: sqlite3.Connection, film_ids: Sequence[int], source: str, now: str) -> None:
+    conn.executemany(_UPSERT_SEEN_FILM, [(film_id, source, now) for film_id in film_ids])
 
 
 def list_seen_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute("SELECT * FROM seen_film").fetchall()
+    return conn.execute(
+        """SELECT s.*, f.title, f.year, f.tmdb_id, f.letterboxd_slug AS slug
+           FROM seen_film s JOIN film f ON f.id = s.film_id"""
+    ).fetchall()
 
 
 def diary_slugs(conn: sqlite3.Connection) -> list[str]:
     rows = conn.execute(
         "SELECT DISTINCT f.letterboxd_slug FROM diary_entry d JOIN film f ON f.id = d.film_id"
+        " WHERE f.letterboxd_slug IS NOT NULL"
     ).fetchall()
     return [r["letterboxd_slug"] for r in rows]
 
 
 def maybe_later_items(conn: sqlite3.Connection, now: str) -> list[sqlite3.Row]:
     return conn.execute(
-        """SELECT i.*, b.created_at AS batch_created_at
+        """SELECT i.*, f.letterboxd_slug, b.created_at AS batch_created_at
            FROM recommendation_item i
            JOIN recommendation_batch b ON b.id = i.batch_id
-           JOIN recommendation_exclusion e ON e.slug = i.letterboxd_slug
+           JOIN film f ON f.id = i.film_id
+           JOIN recommendation_exclusion e ON e.film_id = i.film_id
            WHERE i.feedback = 'not_seen' AND (e.expires_at IS NULL OR e.expires_at > ?)
            ORDER BY i.feedback_at DESC, i.id DESC""",
         (now,),
@@ -469,7 +456,7 @@ def maybe_later_items(conn: sqlite3.Connection, now: str) -> list[sqlite3.Row]:
 def pending_diary_entries(conn: sqlite3.Connection) -> list[tuple[int, str, LogRequest]]:
     rows = conn.execute(
         """SELECT d.*, f.letterboxd_slug FROM diary_entry d JOIN film f ON f.id = d.film_id
-           WHERE d.post_state = 'pending' ORDER BY d.id"""
+           WHERE d.lb_sync_state = 'pending' ORDER BY d.id"""
     )
     return [
         (

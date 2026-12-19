@@ -146,7 +146,7 @@ def test_connect_creates_schema_and_parent_dir(tmp_path: Path) -> None:
     tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {
         "film", "service", "content_link", "diary_entry", "play_session",
-        "playlist", "playlist_entry", "import_run", "toutv_title",
+        "playlist", "playlist_entry", "schema_version", "toutv_title",
     } <= tables
     conn.close()
     db.connect(path).close()  # re-connecting to an existing database must not fail
@@ -187,12 +187,3 @@ def test_obsolete_toutv_film_table_is_dropped(tmp_path: Path) -> None:
     tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "toutv_film" not in tables and "toutv_title" in tables
     conn.close()
-
-
-def test_import_run_is_single_row(tmp_path: Path) -> None:
-    conn = db.connect(tmp_path / "t.db")
-    with conn:
-        conn.execute("INSERT INTO import_run (id, imported_at, filename) VALUES (1, '2026-01-01T00:00:00+00:00', 'a.zip')")
-    with pytest.raises(sqlite3.IntegrityError):
-        with conn:
-            conn.execute("INSERT INTO import_run (id, imported_at) VALUES (1, '2026-01-02T00:00:00+00:00')")

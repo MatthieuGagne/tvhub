@@ -74,7 +74,7 @@ def _log(config: Config, args: argparse.Namespace) -> None:
         tags=tuple(t.strip() for t in args.tags.split(",") if t.strip()),
     )
     result = hub.log(args.session_id, req)
-    print(f"diary entry {result['diary_entry_id']}: {result['post_state']}"
+    print(f"diary entry {result['diary_entry_id']}: {result['lb_sync_state']}"
           + (f" ({result['error']})" if result["error"] else ""))
 
 

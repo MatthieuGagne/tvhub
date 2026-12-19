@@ -1,6 +1,4 @@
-import io
 import json
-import zipfile
 from pathlib import Path
 
 import pytest
@@ -11,7 +9,6 @@ from stub_justwatch import StubJustWatch
 from stub_toutv import FILMS as TOUTV_FILMS, SERIES as TOUTV_SERIES, StubTouTv
 from tvhub.api import create_app
 from tvhub.core import Hub
-from tvhub.importer import ExportNetworkError, slug_from_location
 from tvhub.justwatch import JustWatchError, JustWatchMatch
 from tvhub.letterboxd import Letterboxd, LbdMissing
 from tvhub.models import SearchHit, StreamOffer, TouTvTitle
@@ -30,38 +27,12 @@ def runner(args: list[str]) -> str:
     return ""
 
 
-EXPORT_LOCATIONS = {
-    "https://boxd.it/w1": "https://letterboxd.com/film/heat/",
-    "https://boxd.it/d1": "https://letterboxd.com/matthieug/film/glass-2019/",
-    "https://boxd.it/w2": "https://letterboxd.com/film/casablanca/",
-}
-
-
-def export_resolver(uri: str) -> str:
-    return slug_from_location(EXPORT_LOCATIONS[uri]) or ""
-
-
-def export_zip() -> bytes:
-    files = {
-        "profile.csv": "Date Joined,Username\n2019-06-03,MatthieuG\n",
-        "watchlist.csv": "Date,Name,Year,Letterboxd URI\n2026-01-01,Heat,1995,https://boxd.it/w1\n",
-        "diary.csv": "Date,Name,Year,Letterboxd URI,Rating,Rewatch,Tags,Watched Date\n"
-        "2019-06-03,Glass,2019,https://boxd.it/d1,4,,,2019-05-23\n",
-        "watched.csv": "Date,Name,Year,Letterboxd URI\n2019-06-04,Casablanca,1942,https://boxd.it/w2\n",
-    }
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as zf:
-        for name, text in files.items():
-            zf.writestr(name, text)
-    return buf.getvalue()
-
-
 @pytest.fixture
 def setup(tmp_path: Path):
     fake = FakeRoku()
     hub = Hub(
         tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
-        ["tubi"], sleep=lambda s: None, slug_resolver=export_resolver,
+        ["tubi"], sleep=lambda s: None,
     )
     hub.startup()
     (tmp_path / "ui").mkdir()
@@ -101,7 +72,7 @@ def test_play_runs_verification_then_log(setup) -> None:
         f"/api/sessions/{session_id}/log",
         json={"watched_date": "2026-12-16", "rating": 4.5, "review": "Great", "liked": True, "rewatch": False, "tags": ["horror"]},
     )
-    assert r.json()["post_state"] == "posted"
+    assert r.json()["lb_sync_state"] == "synced"
     assert client.get("/api/prompt").json() is None
 
 
@@ -247,6 +218,7 @@ def test_search_marks_seen_films_with_rating_and_like(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "t.db")
     charade = library.ensure_film(conn, "charade", "CHARADE", 1963)
     tootsie = library.ensure_film(conn, "tootsie", "Tootsie (renamed)", 1982)
+    heat = library.ensure_film(conn, "heat", "Heat", 1995)
     conn.execute("UPDATE film SET tmdb_id = 10661 WHERE id = ?", (tootsie,))
     for film_id, date, rating, liked in [
         (charade, "2020-01-01", 3.0, 1),
@@ -254,11 +226,11 @@ def test_search_marks_seen_films_with_rating_and_like(tmp_path: Path) -> None:
         (tootsie, "2021-01-01", None, 0),
     ]:
         conn.execute(
-            "INSERT INTO diary_entry (film_id, watched_date, rating, liked, origin, post_state)"
-            " VALUES (?, ?, ?, ?, 'letterboxd', 'posted')",
+            "INSERT INTO diary_entry (film_id, watched_date, rating, liked, origin, lb_sync_state)"
+            " VALUES (?, ?, ?, ?, 'letterboxd', 'synced')",
             (film_id, date, rating, liked),
         )
-    library.add_seen_film(conn, "heat", "Heat", 1995, "recommendation", "2026-01-01T00:00:00")
+    library.add_seen_film(conn, heat, "recommendation", "2026-01-01T00:00:00")
     conn.commit()
     conn.close()
 
@@ -379,53 +351,19 @@ def test_serves_ui(setup) -> None:
     assert "tvhub" in client.get("/").text
 
 
-def test_import_export_flow(setup) -> None:
+def test_add_film_to_playlist(setup, tmp_path: Path) -> None:
+    from tvhub import db, library
+
     client, _ = setup
-    assert client.get("/api/import/status").json() == {"imported": False, "imported_at": None}
-    r = client.post("/api/import", files={"file": ("export.zip", export_zip(), "application/zip")})
-    assert r.status_code == 200
-    body = r.json()
-    assert body["playlist_count"] == 1 and body["film_count"] == 3 and body["diary_count"] == 2
-    assert client.get("/api/import/status").json()["imported"] is True
-    playlists = client.get("/api/playlists").json()
-    assert [(p["name"], p["film_count"]) for p in playlists] == [("Watchlist", 1)]
-    detail = client.get(f"/api/playlists/{playlists[0]['id']}").json()
-    assert [e["letterboxd_slug"] for e in detail["entries"]] == ["heat"]
-    diary = client.get("/api/diary").json()
-    assert [(d["letterboxd_slug"], d["watched_date"], d["rating"]) for d in diary] == [
-        ("casablanca", "2019-06-04", None),
-        ("glass-2019", "2019-05-23", 4.0),
-    ]
-    r = client.post("/api/import", files={"file": ("export.zip", export_zip(), "application/zip")})
-    assert (r.status_code, r.json()["error"]) == (409, "conflict")
-
-
-def test_import_bad_zip_leaves_status_unimported(setup) -> None:
-    client, _ = setup
-    r = client.post("/api/import", files={"file": ("bad.zip", b"not a zip", "application/zip")})
-    assert r.status_code == 400
-    assert client.get("/api/import/status").json()["imported"] is False
-
-
-def test_import_network_failure_leaves_status_unimported(tmp_path: Path) -> None:
-    def down(uri: str) -> str:
-        raise ExportNetworkError(f"could not resolve {uri}")
-
-    fake = FakeRoku()
-    hub = Hub(
-        tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
-        ["tubi"], slug_resolver=down,
-    )
-    hub.startup()
-    client = TestClient(create_app(hub))
-    r = client.post("/api/import", files={"file": ("export.zip", export_zip(), "application/zip")})
-    assert (r.status_code, r.json()["error"]) == (502, "letterboxd_error")
-    assert client.get("/api/import/status").json()["imported"] is False
-
-
-def test_add_film_to_playlist(setup) -> None:
-    client, _ = setup
-    client.post("/api/import", files={"file": ("export.zip", export_zip(), "application/zip")})
+    conn = db.connect(tmp_path / "t.db")
+    with conn:
+        heat = library.ensure_film(conn, "heat", "Heat", 1995)
+        pid = conn.execute("INSERT INTO playlist (name, source) VALUES ('Watchlist', 'letterboxd')").lastrowid
+        conn.execute(
+            "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, 0, ?)",
+            (pid, heat, "2026-01-01T00:00:00+00:00"),
+        )
+    conn.close()
     pid = client.get("/api/playlists").json()[0]["id"]
     fid = film_id(client)
     assert client.post(f"/api/playlists/{pid}/films", json={"film_id": fid}).json() == {"added": True}

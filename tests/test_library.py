@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 
 from tvhub import db, library
-from tvhub.importer import DiaryPlan, FilmStub, ImportPlan, PlaylistPlan
 from tvhub.models import FilmInfo, Link, LogRequest
 from tvhub.resolver import RULES
 
@@ -35,6 +34,17 @@ def test_upsert_film_is_idempotent_and_updates(conn) -> None:
     assert row["poster_url"] == "https://images.justwatch.com/poster/1/s332/film.jpg"
     assert library.get_film_by_slug(conn, "the-thing")["id"] == a
     assert library.get_film_by_slug(conn, "nope") is None
+
+
+def test_upsert_film_merges_onto_existing_tmdb_row(conn) -> None:
+    with conn:
+        stub = library.ensure_film(conn, "old-slug", "The Thing", 1982)
+        library.set_film_tmdb_id(conn, stub, 1091)
+        kept = library.upsert_film(conn, INFO, NOW)
+    assert kept == stub
+    row = library.get_film(conn, stub)
+    assert (row["letterboxd_slug"], row["title"], row["fetched_at"]) == ("the-thing", "The Thing", NOW)
+    assert conn.execute("SELECT COUNT(*) FROM film").fetchone()[0] == 1
 
 
 def test_add_playlist_entry_appends_once(conn) -> None:
@@ -104,10 +114,11 @@ def test_diary_pending_roundtrip(conn) -> None:
     req = LogRequest(date(2026, 12, 16), rating=4.5, review="Wow", liked=True, tags=("horror", "remake"))
     with conn:
         fid = library.upsert_film(conn, INFO, NOW)
-        e1 = library.add_diary_entry(conn, fid, req, origin="app", post_state="pending")
-        e2 = library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 17)), origin="app", post_state="pending")
-        library.set_diary_post_state(conn, e2, "posted", NOW)
+        e1 = library.add_diary_entry(conn, fid, req, origin="app")
+        e2 = library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 17)), origin="app")
+        library.mark_synced(conn, e2, NOW)
     assert library.pending_diary_entries(conn) == [(e1, "the-thing", req)]
+    assert library.list_diary(conn)[0]["lb_sync_state"] == "synced"
 
 
 def test_ensure_film_creates_stub_and_keeps_existing(conn) -> None:
@@ -120,56 +131,6 @@ def test_ensure_film_creates_stub_and_keeps_existing(conn) -> None:
     assert (row["title"], row["fetched_at"]) == ("The Thing", NOW)
     new = library.get_film(conn, stub)
     assert (new["title"], new["year"], new["fetched_at"]) == ("Heat", 1995, library.STUB_FETCHED_AT)
-
-
-PLAN = ImportPlan(
-    films=(FilmStub("heat", "Heat", 1995), FilmStub("glass-2019", "Glass", 2019)),
-    playlists=(
-        PlaylistPlan("Watchlist", None, "https://letterboxd.com/u/watchlist/", ("heat",)),
-        PlaylistPlan("A First", "First list", "https://boxd.it/listA", ("glass-2019", "heat")),
-    ),
-    diary=(
-        DiaryPlan("heat", "2019-06-01", 4.5, False, True, None, "heist", "https://boxd.it/d2"),
-        DiaryPlan("glass-2019", "2019-05-23", 4.0, False, False, "Great", "noir", "https://boxd.it/d1"),
-    ),
-)
-
-
-def test_write_import_stores_playlists_entries_diary_and_lock(conn) -> None:
-    with conn:
-        library.write_import(conn, PLAN, "export.zip", NOW)
-        glass = library.get_film_by_slug(conn, "glass-2019")
-        library.set_film_poster(conn, glass["id"], "https://images.justwatch.com/poster/x.jpg")
-    status = library.import_status(conn)
-    assert (status["imported_at"], status["filename"]) == (NOW, "export.zip")
-    playlists = [dict(r) for r in library.list_playlists(conn)]
-    assert [(p["name"], p["film_count"], p["source"], p["source_url"]) for p in playlists] == [
-        ("Watchlist", 1, "letterboxd", "https://letterboxd.com/u/watchlist/"),
-        ("A First", 2, "letterboxd", "https://boxd.it/listA"),
-    ]
-    assert [p["poster_url"] for p in playlists] == [None, "https://images.justwatch.com/poster/x.jpg"]
-    entries = library.playlist_entries(conn, playlists[1]["id"])
-    assert [(e["position"], e["letterboxd_slug"]) for e in entries] == [(0, "glass-2019"), (1, "heat")]
-    diary = library.list_diary(conn)
-    assert [(d["letterboxd_slug"], d["watched_date"], d["rating"], d["origin"], d["post_state"]) for d in diary] == [
-        ("heat", "2019-06-01", 4.5, "letterboxd", "posted"),
-        ("glass-2019", "2019-05-23", 4.0, "letterboxd", "posted"),
-    ]
-    assert library.get_playlist(conn, playlists[0]["id"])["name"] == "Watchlist"
-    assert library.get_playlist(conn, 999) is None
-
-
-def test_write_import_rolls_back_on_failure(conn) -> None:
-    broken = ImportPlan(
-        films=(),
-        playlists=(PlaylistPlan("Bad", None, None, ("missing-film",)),),
-        diary=(),
-    )
-    with pytest.raises(KeyError):
-        with conn:
-            library.write_import(conn, broken, "export.zip", NOW)
-    assert library.import_status(conn) is None
-    assert library.list_playlists(conn) == []
 
 
 def test_sync_services_keeps_discovered_channel(conn) -> None:

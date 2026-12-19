@@ -43,20 +43,20 @@ def titles_match(a: str, b: str) -> bool:
 
 
 def score_item(
-    *, llm_confidence: float | None, lbd_rank: int | None, pool_size: int | None, both: bool
+    *, llm_confidence: float | None, pool_rank: int | None, pool_size: int | None, both: bool
 ) -> float:
-    lbd_norm: float | None = None
-    if lbd_rank is not None:
+    pool_norm: float | None = None
+    if pool_rank is not None:
         if pool_size and pool_size > 1:
-            lbd_norm = 100.0 * (1.0 - (lbd_rank - 1) / (pool_size - 1))
+            pool_norm = 100.0 * (1.0 - (pool_rank - 1) / (pool_size - 1))
         else:
-            lbd_norm = 100.0
-    if llm_confidence is not None and lbd_norm is not None:
-        score = 0.65 * llm_confidence + 0.35 * lbd_norm + (5.0 if both else 0.0)
+            pool_norm = 100.0
+    if llm_confidence is not None and pool_norm is not None:
+        score = 0.65 * llm_confidence + 0.35 * pool_norm + (5.0 if both else 0.0)
     elif llm_confidence is not None:
         score = llm_confidence
-    elif lbd_norm is not None:
-        score = lbd_norm
+    elif pool_norm is not None:
+        score = pool_norm
     else:
         score = 0.0
     return round(max(0.0, min(100.0, score)), 1)
@@ -77,8 +77,8 @@ class ScoredPick:
     score: float
     source: Source
     reason: str
-    lbd_rank: int | None = None
-    lbd_score: float | None = None
+    pool_rank: int | None = None
+    pool_score: float | None = None
     llm_confidence: float | None = None
     available: tuple[str, ...] = ()
     resolved: ResolvedFilm | None = None
@@ -251,22 +251,14 @@ class RecommendationEngine:
             item = library.get_recommendation_item(conn, item_id)
             if item is None:
                 raise NotFound(f"recommendation {item_id}")
-            if status == "seen" and item["film_id"] is None:
-                raise Conflict(f"recommendation {item_id} has no resolved film")
             entry_id = None
             if status == "seen":
-                entry_id = library.add_diary_entry(
-                    conn, item["film_id"], req, origin="app", post_state="pending"
-                )
+                entry_id = library.add_diary_entry(conn, item["film_id"], req, origin="app")
             library.set_recommendation_feedback(conn, item_id, status, now)
             expires_at = None if status in ("seen", "dismissed") else self._future(self.config.cooldown_days)
-            library.upsert_recommendation_exclusion(
-                conn, item["letterboxd_slug"], item["title"], item["year"], status, now, expires_at
-            )
+            library.upsert_recommendation_exclusion(conn, item["film_id"], status, now, expires_at)
             if status == "seen":
-                library.add_seen_film(
-                    conn, item["letterboxd_slug"], item["title"], item["year"], "feedback", now
-                )
+                library.add_seen_film(conn, item["film_id"], "feedback", now)
         result: dict[str, Any] = {}
         if status == "seen":
             assert entry_id is not None and req is not None
@@ -274,11 +266,11 @@ class RecommendationEngine:
                 self.letterboxd.log(item["letterboxd_slug"], req)
             except LbdError as e:
                 log.warning("recommendation diary entry %d kept pending: %s", entry_id, e)
-                result = {"diary_entry_id": entry_id, "post_state": "pending", "error": str(e)}
+                result = {"diary_entry_id": entry_id, "lb_sync_state": "pending", "error": str(e)}
             else:
                 with self._db() as conn:
-                    library.set_diary_post_state(conn, entry_id, "posted", self.now())
-                result = {"diary_entry_id": entry_id, "post_state": "posted", "error": None}
+                    library.mark_synced(conn, entry_id, self.now())
+                result = {"diary_entry_id": entry_id, "lb_sync_state": "synced", "error": None}
         with self._db() as conn:
             updated = library.get_recommendation_item(conn, item_id)
         return {"item": dict(updated) if updated else None, **result}
@@ -345,7 +337,11 @@ class RecommendationEngine:
                     titles.add(_plain(name))
         if watched:
             with self._db() as conn:
-                library.add_seen_films(conn, list(watched.values()), "letterboxd", now)
+                film_ids = [
+                    library.ensure_film(conn, slug, name, year)
+                    for slug, name, year in watched.values()
+                ]
+                library.add_seen_films(conn, film_ids, "letterboxd", now)
         return slugs, titles
 
     def _build_profile(self) -> str:
@@ -631,7 +627,7 @@ class RecommendationEngine:
             if lbd is not None:
                 computed = score_item(
                     llm_confidence=spec["llm_conf"],
-                    lbd_rank=lbd.rank,
+                    pool_rank=lbd.rank,
                     pool_size=len(lbd_pool),
                     both=spec["source"] == "both",
                 )
@@ -640,7 +636,7 @@ class RecommendationEngine:
             else:
                 computed = score_item(
                     llm_confidence=spec["llm_conf"],
-                    lbd_rank=None,
+                    pool_rank=None,
                     pool_size=None,
                     both=spec["source"] == "both",
                 )
@@ -650,8 +646,8 @@ class RecommendationEngine:
                 score=computed,
                 source=spec["source"],
                 reason=spec["reason"],
-                lbd_rank=lbd.rank if lbd else None,
-                lbd_score=lbd.score if lbd else None,
+                pool_rank=lbd.rank if lbd else None,
+                pool_score=lbd.score if lbd else None,
                 llm_confidence=spec["llm_conf"],
                 available=tuple(rule_for(sid).name for sid in available_ids),
                 resolved=resolved,
@@ -682,17 +678,14 @@ class RecommendationEngine:
                     batch_id,
                     position,
                     film_id,
-                    resolved.film.slug,
                     resolved.film.title,
                     resolved.film.year,
                     resolved.poster_url,
                     available,
                     pick.source,
                     pick.score,
-                    pick.lbd_score,
+                    pick.pool_score,
                     pick.llm_confidence,
                     pick.reason,
                 )
-                library.upsert_recommendation_exclusion(
-                    conn, resolved.film.slug, resolved.film.title, resolved.film.year, "shown", now, expires_at
-                )
+                library.upsert_recommendation_exclusion(conn, film_id, "shown", now, expires_at)
