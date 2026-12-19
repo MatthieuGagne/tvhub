@@ -17,6 +17,7 @@ const session = (over: Partial<Session> = {}): Session => ({
   title: 'Heat',
   poster_url: null,
   year: 1995,
+  runtime: null,
   channel_id: '41468',
   ...over,
 });
@@ -89,6 +90,36 @@ describe('deriveNow', () => {
   it('passes the resumable session through', () => {
     const resume = session({ id: 2, status: 'unfinished' });
     expect(deriveNow(null, { open: null, resume }, [], NOW).resume).toBe(resume);
+  });
+});
+
+describe('ads', () => {
+  const tubi = { id: '41468', name: 'Tubi' };
+  const film = session({ channel_id: '41468', runtime: 91 });
+  const sessions = { open: film, resume: null };
+
+  it('a matched short stream is an ad', () => {
+    const v = deriveNow({ app: tubi, state: 'play', position_s: 2, duration_s: 22 }, sessions, ['41468'], NOW);
+    expect(v.ad).toBe(true);
+    expect(v.ends_at).toBeNull();
+    expect(v.remaining_s).toBe(20);
+  });
+
+  it('the film itself is not an ad', () => {
+    const v = deriveNow({ app: tubi, state: 'play', position_s: 14, duration_s: 5449 }, sessions, ['41468'], NOW);
+    expect(v.ad).toBe(false);
+    expect(v.ends_at).not.toBeNull();
+  });
+
+  it('unknown runtime never flags an ad', () => {
+    const open = session({ channel_id: '41468', runtime: null });
+    const v = deriveNow({ app: tubi, state: 'play', position_s: 2, duration_s: 22 }, { open, resume: null }, ['41468'], NOW);
+    expect(v.ad).toBe(false);
+  });
+
+  it('an unmatched app never flags an ad', () => {
+    const v = deriveNow({ app: { id: '13', name: 'Prime Video' }, state: 'play', position_s: 2, duration_s: 22 }, sessions, ['41468', '13'], NOW);
+    expect(v.ad).toBe(false);
   });
 });
 

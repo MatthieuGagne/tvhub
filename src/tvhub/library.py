@@ -15,7 +15,7 @@ STUB_FETCHED_AT = "1970-01-01T00:00:00+00:00"
 _TOUTV_COLUMNS = "kind, slug, key, title, info, tier"
 
 _SESSION_SELECT = (
-    "SELECT s.*, f.title, f.year, f.poster_url, f.letterboxd_slug, sv.roku_channel_id AS channel_id"
+    "SELECT s.*, f.title, f.year, f.runtime, f.poster_url, f.letterboxd_slug, sv.roku_channel_id AS channel_id"
     " FROM play_session s JOIN film f ON f.id = s.film_id LEFT JOIN service sv ON sv.id = s.service_id"
 )
 

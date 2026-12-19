@@ -3,7 +3,7 @@
   import { api, describe, type SearchHit, type Session } from './api';
   import FilmCard from './FilmCard.svelte';
   import LogForm from './LogForm.svelte';
-  import { clock, clockTime, STATE_LABEL } from './nowPlaying';
+  import { AD_LABEL, clock, clockTime, STATE_LABEL } from './nowPlaying';
   import { nowPlaying } from './nowPlayingStore.svelte';
   import { tv } from './tv';
 
@@ -25,11 +25,13 @@
 
   const v = $derived(nowPlaying.view);
   const status = $derived(
-    v.tv === null
-      ? 'Unreachable'
-      : v.tv.app === null
-        ? 'Home'
-        : (STATE_LABEL[v.tv.state] ?? 'Open'),
+    v.ad
+      ? AD_LABEL
+      : v.tv === null
+        ? 'Unreachable'
+        : v.tv.app === null
+          ? 'Home'
+          : (STATE_LABEL[v.tv.state] ?? 'Open'),
   );
 
   onMount(() => nowPlaying.start());

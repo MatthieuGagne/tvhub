@@ -46,6 +46,7 @@ const session = (over: Partial<Session> = {}): Session => ({
   title: 'Film',
   poster_url: null,
   year: null,
+  runtime: null,
   channel_id: null,
   ...over,
 });

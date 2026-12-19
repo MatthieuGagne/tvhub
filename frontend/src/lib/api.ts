@@ -80,6 +80,7 @@ export type Session = {
   title: string;
   poster_url: string | null;
   year: number | null;
+  runtime: number | null;
   channel_id: string | null;
 };
 

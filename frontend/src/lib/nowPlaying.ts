@@ -9,6 +9,8 @@ export type NowView = {
   resume: Session | null;
   /** The open session is what the TV shows. */
   matched: boolean;
+  /** The matched stream is far shorter than the film: an ad is playing. */
+  ad: boolean;
   /** The TV reports media from an active app: playing, paused or buffering. */
   media: boolean;
   remaining_s: number | null;
@@ -19,6 +21,7 @@ export type NowView = {
 };
 
 export const STATE_LABEL: Record<string, string> = { play: 'Playing', pause: 'Paused', buffer: 'Buffering' };
+export const AD_LABEL = 'Ad';
 export const PROGRESS_EVERY_MS = 30_000;
 export type ProgressMark = { at: number; state: string; sessionId: number };
 
@@ -31,6 +34,8 @@ export function deriveNow(
   const open = sessions?.open ?? null;
   const app = tv?.app ?? null;
   const matched = open !== null && app !== null && open.channel_id === app.id;
+  const runtime_s = open?.runtime ? open.runtime * 60 : null;
+  const ad = matched && runtime_s !== null && !!tv?.duration_s && tv.duration_s < runtime_s / 2;
   const remaining_s =
     tv?.position_s != null && tv.duration_s ? Math.max(0, tv.duration_s - tv.position_s) : null;
   return {
@@ -38,9 +43,10 @@ export function deriveNow(
     open,
     resume: sessions?.resume ?? null,
     matched,
+    ad,
     media: tv !== null && tv.app !== null && Object.hasOwn(STATE_LABEL, tv.state),
     remaining_s,
-    ends_at: remaining_s !== null && tv?.state === 'play' ? new Date(nowMs + remaining_s * 1000) : null,
+    ends_at: remaining_s !== null && tv?.state === 'play' && !ad ? new Date(nowMs + remaining_s * 1000) : null,
     can_attach: !matched && app !== null && subscribed.includes(app.id),
   };
 }

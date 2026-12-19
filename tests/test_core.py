@@ -422,6 +422,10 @@ def test_current_sessions_open_and_resume(env) -> None:
     current = hub.current_sessions()
     assert current["resume"] is None
     assert (current["open"]["id"], current["open"]["year"], current["open"]["channel_id"]) == (session_id, 1968, "41468")
+    with hub._db() as conn:
+        runtime = library.get_film(conn, film_id(hub))["runtime"]
+    assert "runtime" in current["open"]
+    assert current["open"]["runtime"] == runtime
     hub.close(session_id, "unfinished")
     assert hub.current_sessions() == {"open": None, "resume": hub.session(session_id)}
 
