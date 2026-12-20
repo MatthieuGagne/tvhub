@@ -9,18 +9,17 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | **Next: recommendations** ||||
 | #94 Recommendation engine v2 (slices 1–2 done; next: 3 feedback, 4 Fantasia) | Core feature: less obvious picks, a new/old mix, feedback that teaches | L | — |
 | **Next: navigation and Home** ||||
-| #83 Close or Cancel on sheets and forms | Removes the dead ends; the Settings screen already exists | S/M | — |
 | #29 Continue watching and the log prompt | Content for the new Home tab, not navigation | M | — |
 | **Then: quick UX wins** ||||
 | #86 Labels, empty screens, search box | Cheap | S | — |
 | #87 Loading feedback | Cheap; blank areas and dimmed buttons look broken | S | — |
 | #39 Same service order everywhere | Small consistency fix | S | — |
-| #88 Pull-to-refresh and long-press | Reuses #83's bottom sheets | S | #83 |
+| #88 Pull-to-refresh and long-press | Reuses #83's bottom sheets | S | — |
 | #33 TV error banners and offline banner | Closes the remaining error cases | S/M | — |
 | **Core library features** ||||
 | #102 Seen sessions cleanups | Touches the seen-session code #110 just changed | S | — |
 | #32 Letterboxd sync status on the PC | Watchlist now syncs to Letterboxd; failed syncs must be visible | M | — |
-| #52 Add to playlist from any card, with Undo | Most frequent library action | M | #83 |
+| #52 Add to playlist from any card, with Undo | Most frequent library action | M | — |
 | #3 Manage playlists | Backend for #84's menu | M | — |
 | #84 Playlist header, search, Diary grouping | The merged Watchlist (114+ films) can't be searched | M | #3 |
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
