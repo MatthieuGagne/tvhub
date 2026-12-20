@@ -1,3 +1,4 @@
+import json
 import threading
 from contextlib import contextmanager
 from datetime import date
@@ -6,11 +7,12 @@ from pathlib import Path
 import pytest
 
 from tvhub import db, library
-from tvhub.lbsync import LetterboxdSync
+from tvhub.lbsync import LetterboxdSync, _entry_id, parse_diary_html
 from tvhub.letterboxd import LbdError, LbdMissing, LbdNotFound
 from tvhub.models import LogRequest
 
 NOW = "2026-12-21T13:00:00+00:00"
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 class FakeLetterboxd:
@@ -21,6 +23,15 @@ class FakeLetterboxd:
         self.fail_slugs: set[str] = set()
         self.missing_slugs: set[str] = set()
         self.slugs = {348: "alien"}
+        self.pages: dict[str, str] = {}
+        self.page_calls: list[str] = []
+
+    def username(self) -> str:
+        return "tester"
+
+    def web_get(self, path: str) -> str:
+        self.page_calls.append(path)
+        return self.pages[path]
 
     def log(self, slug: str, req: LogRequest, *, dry_run: bool = False) -> str:
         if slug in self.fail_slugs:
@@ -30,7 +41,7 @@ class FakeLetterboxd:
         with self.lock:
             self.posted.append((slug, req.watched_date))
             self.logged.append(req)
-        return '{"id": "lb-%d"}' % len(self.posted)
+        return json.dumps({"logEntry": {"id": "lb-%d" % len(self.posted)}}, indent=2)
 
     def slug_for_tmdb(self, tmdb_id: int) -> str:
         if tmdb_id not in self.slugs:
@@ -188,3 +199,98 @@ def test_edit_during_post_stays_dirty(setup) -> None:
         library.mark_synced(conn, e1, NOW, "lb-9")
     row = state(connect, e1)
     assert (row["lb_sync_state"], row["lb_entry_id"]) == ("dirty", "lb-9")
+
+
+def test_entry_id_parses_lbd_log_fixture() -> None:
+    output = (FIXTURES / "lb_log_entry.json").read_text(encoding="utf-8")
+    assert _entry_id(output) == "fqHMA7"
+
+
+def test_parse_diary_html_reads_viewing_lids() -> None:
+    entries = parse_diary_html((FIXTURES / "lb_diary_page_1.html").read_text(encoding="utf-8"))
+    assert [(e.slug, e.watched_date, e.rating, e.entry_id) for e in entries] == [
+        ("alien", "2026-12-01", 5.0, "hU2EAH"),
+        ("orphan", "2026-12-02", None, "orphanlid"),
+        ("stalker", "2026-12-04", 3.0, "stalker1"),
+        ("stalker", "2026-12-04", 2.0, "stalker2"),
+        ("tie", "2026-12-06", 4.5, "tie45"),
+        ("tie", "2026-12-06", 3.5, "tie35"),
+    ]
+
+
+def connect_factory(path: Path):
+    @contextmanager
+    def connect():
+        conn = db.connect(path)
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    return connect
+
+
+def test_backfill_entry_ids_matches_by_film_date_and_paginates(tmp_path: Path) -> None:
+    connect = connect_factory(tmp_path / "t.db")
+    with connect() as conn:
+        entries = {}
+        for key, title, slug, watched, rating, sync_state, lb_id in [
+            ("alien", "Alien", "alien", date(2026, 12, 1), 5.0, "synced", None),
+            ("tie", "Tie", "tie", date(2026, 12, 6), 4.5, "synced", None),
+            ("heat", "Heat", "heat", date(2026, 12, 5), 4.0, "synced", ""),
+            ("ambig", "Stalker", "stalker", date(2026, 12, 4), None, "synced", None),
+            ("unmatched", "Missing", "missing", date(2026, 12, 30), 4.0, "synced", None),
+            ("pending", "Orphan", "orphan", date(2026, 12, 2), None, "pending", None),
+            ("keep", "Keep", "keep", date(2026, 12, 7), 4.0, "synced", "keep-me"),
+        ]:
+            film = library.find_or_create_film(conn, title=title, year=None, letterboxd_slug=slug)
+            entry_id = library.add_diary_entry(conn, film, LogRequest(watched, rating=rating), origin="app")
+            if sync_state != "pending":
+                library.mark_synced(conn, entry_id, NOW, lb_id)
+            entries[key] = entry_id
+    lb = FakeLetterboxd()
+    lb.pages = {
+        "/tester/films/diary/": (FIXTURES / "lb_diary_page_1.html").read_text(encoding="utf-8"),
+        "/tester/films/diary/page/2/": (FIXTURES / "lb_diary_page_2.html").read_text(encoding="utf-8"),
+    }
+    sync = LetterboxdSync(connect, lb, lambda: NOW)
+
+    report = sync.backfill_entry_ids()
+
+    assert report.updated == 3
+    assert set(report.unmatched) == {entries["unmatched"]}
+    assert set(report.ambiguous) == {entries["ambig"]}
+    assert lb.page_calls == ["/tester/films/diary/", "/tester/films/diary/page/2/"]
+    assert state(connect, entries["alien"])["lb_entry_id"] == "hU2EAH"
+    assert state(connect, entries["tie"])["lb_entry_id"] == "tie45"
+    assert state(connect, entries["heat"])["lb_entry_id"] == "paGe2id"
+    assert state(connect, entries["ambig"])["lb_entry_id"] is None
+    assert state(connect, entries["unmatched"])["lb_entry_id"] is None
+    assert state(connect, entries["pending"])["lb_entry_id"] is None
+    assert state(connect, entries["keep"])["lb_entry_id"] == "keep-me"
+    again = sync.backfill_entry_ids()
+    assert again.updated == 0
+    assert set(again.unmatched) == {entries["unmatched"]}
+    assert set(again.ambiguous) == {entries["ambig"]}
+    assert state(connect, entries["keep"])["lb_entry_id"] == "keep-me"
+
+
+def test_backfill_entry_ids_stops_when_all_matched_and_dry_run(tmp_path: Path) -> None:
+    connect = connect_factory(tmp_path / "t.db")
+    with connect() as conn:
+        film = library.find_or_create_film(conn, title="Alien", year=1979, letterboxd_slug="alien")
+        entry_id = library.add_diary_entry(conn, film, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
+        library.mark_synced(conn, entry_id, NOW, None)
+    lb = FakeLetterboxd()
+    lb.pages = {"/tester/films/diary/": (FIXTURES / "lb_diary_page_1.html").read_text(encoding="utf-8")}
+    sync = LetterboxdSync(connect, lb, lambda: NOW)
+
+    report = sync.backfill_entry_ids(dry_run=True)
+
+    assert report.updated == 1
+    assert lb.page_calls == ["/tester/films/diary/"]
+    assert state(connect, entry_id)["lb_entry_id"] is None
+
+    assert sync.backfill_entry_ids().updated == 1
+    assert state(connect, entry_id)["lb_entry_id"] == "hU2EAH"

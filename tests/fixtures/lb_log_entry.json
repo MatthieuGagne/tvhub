@@ -1,0 +1,17 @@
+{
+  "logEntry": {
+    "id": "fqHMA7",
+    "rating": 4.5,
+    "like": true,
+    "diaryDetails": {
+      "diaryDate": "2026-12-01",
+      "rewatch": false
+    },
+    "links": [
+      {
+        "type": "letterboxd",
+        "url": "https://letterboxd.com/jan/film/alien/fqHMA7/"
+      }
+    ]
+  }
+}

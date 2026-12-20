@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub.letterboxd import Letterboxd, LbdNotFound, film_url
+from tvhub.letterboxd import LbdError, Letterboxd, LbdNotFound, film_url
 from tvhub.models import LogRequest
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -46,3 +46,21 @@ def test_log_minimal_dry_run() -> None:
     out = Letterboxd(runner).log("the-thing", LogRequest(date(2026, 12, 16), rating=4.0), dry_run=True)
     assert runner.calls == [["log", film_url("the-thing"), "--date", "2026-12-16", "--rating", "4", "--dry-run"]]
     assert out == '{"method": "POST"}'
+
+
+def test_username_reads_whoami_json() -> None:
+    runner = FakeRunner({"whoami": '{"signed_in": true, "username": "tester"}'})
+    assert Letterboxd(runner).username() == "tester"
+    assert runner.calls == [["whoami", "--format", "json"]]
+
+
+def test_username_rejects_signed_out() -> None:
+    runner = FakeRunner({"whoami": '{"signed_in": false, "username": null}'})
+    with pytest.raises(LbdError):
+        Letterboxd(runner).username()
+
+
+def test_web_get_returns_raw_page() -> None:
+    runner = FakeRunner({"web": "<html></html>"})
+    assert Letterboxd(runner).web_get("/tester/films/diary/") == "<html></html>"
+    assert runner.calls == [["web", "get", "/tester/films/diary/", "--format", "raw"]]
