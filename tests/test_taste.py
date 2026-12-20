@@ -1,5 +1,5 @@
 from tvhub.library import FilmMeta
-from tvhub.taste import DiaryFilm, build_weights, director_boost, normalized_fits, raw_fit
+from tvhub.taste import DiaryFilm, build_weights, love_seeds, normalized_fits, raw_fit
 
 
 def m(i, directors=(), cast=(), keywords=(), release="1990-01-01"):
@@ -21,13 +21,19 @@ def test_unrated_liked_counts_positive_and_unknown_features_score_zero():
     assert raw_fit(m(9, keywords=((6, "x"),), release=None), w) == 0.0
 
 
-def test_director_boost_matches_case_and_accents():
-    assert director_boost(m(1, directors=((1, "David Lynch"),)), ["david lynch"]) == 15.0
-    assert director_boost(m(1, directors=((1, "Ridley Scott"),)), ["David Lynch"]) == 0.0
-
-
-def test_director_boost_strips_accents():
-    assert director_boost(m(1, directors=((1, "François Truffaut"),)), ["francois truffaut"]) == 15.0
+def test_love_seeds_take_top_rated_films_of_favourite_directors():
+    lynch = ((1, "David Lynch"),)
+    films = [
+        DiaryFilm(m(1, directors=lynch), 5.0, True, "Lost Highway"),
+        DiaryFilm(m(2, directors=lynch), 4.5, False, "Eraserhead"),
+        DiaryFilm(m(3, directors=lynch), 4.0, False, "Dune"),
+        DiaryFilm(m(4, directors=lynch), 4.0, True, "Blue Velvet"),
+        DiaryFilm(m(5, directors=lynch), 3.5, True, "Wild at Heart"),  # below the love threshold
+        DiaryFilm(m(6, directors=((2, "François Truffaut"),)), 5.0, False, "Day for Night"),
+        DiaryFilm(m(7, directors=((3, "Ridley Scott"),)), 5.0, False, "Alien"),  # not a favourite
+    ]
+    seeds = love_seeds(films, ["david lynch", "francois truffaut"])
+    assert seeds == {1: "Lost Highway", 2: "Eraserhead", 4: "Blue Velvet", 6: "Day for Night"}
 
 
 def test_equal_fits_normalize_to_50():

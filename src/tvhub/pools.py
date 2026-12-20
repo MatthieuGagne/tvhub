@@ -26,9 +26,6 @@ PERSON_BOOST = 0.2
 BOTH_BONUS = 0.15
 TOP_KEYWORDS = 15
 
-# Per-process cache of favourite-director name -> TMDB person id (None when not found).
-_FAVOURITE_PERSON_IDS: dict[str, int | None] = {}
-
 Origin = Literal["for_you", "acclaimed", "both"]
 
 
@@ -69,11 +66,13 @@ def gather(
     cfg: RecommendConfig,
     today: date,
     excluded_tmdb: set[int],
-) -> tuple[dict[int, TmdbMovie], Counter[str]] | None:
-    """Gather candidates from seed recommendations, people and keywords.
+    love_seeds: Sequence[int],
+) -> tuple[dict[int, TmdbMovie], Counter[str], dict[int, int]] | None:
+    """Gather candidates from seed recommendations, people, loved films and keywords.
 
     Returns None when no TMDB call succeeded. Candidates in ``excluded_tmdb`` are
-    filtered out and counted under ``drops["excluded"]``.
+    filtered out and counted under ``drops["excluded"]``. The third value maps candidates
+    TMDB recommended from a ``love_seeds`` film to that film's TMDB id.
     """
     meta: dict[int, TmdbMovie] = {}
     excluded: set[int] = set()
@@ -121,28 +120,18 @@ def gather(
         for m in found:
             keep(m)
 
-    for name in cfg.favourite_directors:
-        if name in _FAVOURITE_PERSON_IDS:
-            pid = _FAVOURITE_PERSON_IDS[name]
-        else:
-            try:
-                pid = tmdb.search_person(name)
-            except TmdbError as e:
-                log.warning("TMDB person search %r skipped: %s", name, e)
-                continue
-            any_ok = True
-            _FAVOURITE_PERSON_IDS[name] = pid
-        if pid is None or pid in queried:
-            continue
-        queried.add(pid)
+    love_origin: dict[int, int] = {}
+    for sid in love_seeds:
         try:
-            found = tmdb.discover_with_person(pid, cfg.new_min_votes)
+            recommendations = tmdb.recommendations(sid)
         except TmdbError as e:
-            log.warning("TMDB person %s skipped: %s", pid, e)
+            log.warning("TMDB loved film %s recommendations skipped: %s", sid, e)
             continue
         any_ok = True
-        for m in found:
+        for m in recommendations:
             keep(m)
+            if m.tmdb_id in meta:
+                love_origin.setdefault(m.tmdb_id, sid)
 
     cutoff = _years_before(today, cfg.new_window_years).isoformat()
     top_keywords = sorted(
@@ -169,7 +158,7 @@ def gather(
 
     if not any_ok:
         return None
-    return meta, Counter({"excluded": len(excluded)})
+    return meta, Counter({"excluded": len(excluded)}), love_origin
 
 
 def _build(tmdb: Tmdb, seeds: Sequence[Any], excluded_tmdb: set[int], excluded_titles: set[str]) -> list[PoolCandidate]:

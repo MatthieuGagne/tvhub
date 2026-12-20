@@ -74,7 +74,7 @@ def test_gather_merges_sources_and_counts_exclusions():
     tmdb.by_person[7] = [TmdbMovie(4, "ByDir", 1995, 7.5, 9000)]
     tmdb.by_keyword[50] = [TmdbMovie(5, "ByKw", 2025, 7.0, 80, "2025-03-01")]
     w = Weights(directors={}, cast={}, keywords={50: 1.5, 51: -1.0}, decades={})
-    movies, drops = gather(tmdb, [{"tmdb_id": 1}], w, RecommendConfig(favourite_directors=()), date(2026, 12, 20), {3})
+    movies, drops, _ = gather(tmdb, [{"tmdb_id": 1}], w, RecommendConfig(favourite_directors=()), date(2026, 12, 20), {3}, {})
     assert set(movies) == {2, 4, 5}
     assert drops["excluded"] == 1
     assert all(c["keyword_id"] != 51 for c in tmdb.keyword_calls)   # negative keywords never queried
@@ -82,14 +82,14 @@ def test_gather_merges_sources_and_counts_exclusions():
 
 def test_gather_returns_none_when_tmdb_down():
     tmdb = StubTmdb(); tmdb.fail = True
-    assert gather(tmdb, [{"tmdb_id": 1}], Weights({}, {}, {}, {}), RecommendConfig(), date(2026, 12, 20), set()) is None
+    assert gather(tmdb, [{"tmdb_id": 1}], Weights({}, {}, {}, {}), RecommendConfig(), date(2026, 12, 20), set(), {}) is None
 
 
 def test_gather_queries_top_15_positive_keywords_for_gem_and_new_window():
     tmdb = StubTmdb()
     tmdb.movies[1] = TmdbDetails(1, "Seed", 1990, None, None, None)
     weights = Weights(keywords={**{i: float(i) for i in range(1, 18)}, 99: -5.0, 100: 0.0})
-    gather(tmdb, [{"tmdb_id": 1}], weights, RecommendConfig(favourite_directors=()), date(2026, 12, 20), set())
+    gather(tmdb, [{"tmdb_id": 1}], weights, RecommendConfig(favourite_directors=()), date(2026, 12, 20), set(), {})
     queried = {c["keyword_id"] for c in tmdb.keyword_calls}
     assert queried == set(range(3, 18))
     for kid in queried:
@@ -101,23 +101,19 @@ def test_gather_queries_top_15_positive_keywords_for_gem_and_new_window():
 def test_gather_new_window_cutoff_is_feb_29_safe():
     tmdb = StubTmdb()
     tmdb.movies[1] = TmdbDetails(1, "Seed", 1990, None, None, None)
-    gather(tmdb, [{"tmdb_id": 1}], Weights(keywords={50: 1.0}), RecommendConfig(favourite_directors=()), date(2028, 2, 29), set())
+    gather(tmdb, [{"tmdb_id": 1}], Weights(keywords={50: 1.0}), RecommendConfig(favourite_directors=()), date(2028, 2, 29), set(), {})
     assert any(c["released_after"] == "2026-02-28" for c in tmdb.keyword_calls)
 
 
-def test_gather_resolves_favourite_directors_and_caches_lookups():
-    name = "Cache Test Director Zq"
+def test_gather_tags_loved_film_recommendations_with_director_not_filmography():
     tmdb = StubTmdb()
-    tmdb.people[name] = 42
-    tmdb.by_person[42] = [TmdbMovie(6, "Fav", 2001, 6.0, 60)]
-    cfg = RecommendConfig(favourite_directors=(name,))
-    before = tmdb.calls.count("search_person")
-    movies, _ = gather(tmdb, [], Weights(), cfg, date(2026, 12, 20), set())
-    assert set(movies) == {6}
-    assert tmdb.calls.count("search_person") == before + 1
-    movies, _ = gather(tmdb, [], Weights(), cfg, date(2026, 12, 20), set())
-    assert set(movies) == {6}
-    assert tmdb.calls.count("search_person") == before + 1
+    tmdb.people["Fav Director"] = 42
+    tmdb.by_person[42] = [TmdbMovie(6, "Own Film", 2001, 6.0, 60)]
+    tmdb.recs[10] = [TmdbMovie(7, "Kindred", 1999), TmdbMovie(8, "Seen Kindred", 1998)]
+    cfg = RecommendConfig(favourite_directors=("Fav Director",))
+    movies, _, origin = gather(tmdb, [], Weights(), cfg, date(2026, 12, 20), {8}, [10])
+    assert set(movies) == {7}
+    assert origin == {7: 10}
 
 
 def test_gather_skips_failing_seed_and_keeps_others(caplog):
@@ -125,8 +121,8 @@ def test_gather_skips_failing_seed_and_keeps_others(caplog):
     tmdb.movies[1] = TmdbDetails(1, "Seed", 1990, None, None, None)
     tmdb.recs[1] = [TmdbMovie(2, "Rec", 1991)]
     with caplog.at_level("WARNING", logger="tvhub.pools"):
-        movies, _ = gather(
-            tmdb, [{"tmdb_id": 999}, {"tmdb_id": 1}], Weights(), RecommendConfig(favourite_directors=()), date(2026, 12, 20), set()
+        movies, _, _ = gather(
+            tmdb, [{"tmdb_id": 999}, {"tmdb_id": 1}], Weights(), RecommendConfig(favourite_directors=()), date(2026, 12, 20), set(), {}
         )
     assert set(movies) == {2}
     assert "999" in caplog.text

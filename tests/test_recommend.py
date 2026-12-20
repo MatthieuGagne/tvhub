@@ -354,6 +354,62 @@ def test_refresh_fills_slots_and_saves_score_parts(tmp_path: Path):
     assert all(v == 0 for v in stats["drops"].values())
 
 
+def test_unavailable_shortlist_falls_through_to_unranked_candidates(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    recs = [
+        add_movie(tmdb, 300 + i, f"Gem {i}", 1990 + i, votes=500, release_date=f"{1990 + i}-01-01")
+        for i in range(5)
+    ]
+    tmdb.recs[1] = recs
+    # Only the candidate past the 3-film shortlist is on a subscribed service.
+    shortlisted = {300, 301, 302}
+    jw = FakeJustWatch(jw_hits(*[
+        (m.tmdb_id, m.title, m.year, () if m.tmdb_id in shortlisted else (TUBI,)) for m in recs
+    ]))
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"new": [], "gem": [{"id": i, "reason": "r"} for i in sorted(shortlisted)], "classic": []}},
+    ])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw)
+    seed_film(tmp_path)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    [item] = result["items"]
+    assert item["title"] in {"Gem 3", "Gem 4"}
+    assert item["llm_rank_score"] == 0.0
+    assert batch_stats(result)["drops"]["unavailable"] == 3
+
+
+def test_loved_film_label_needs_two_shared_keywords_and_adds_no_boost(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(
+        1, "Lost Highway", 1997, votes=1000,
+        directors=((9, "Fav Director"),), keywords=((1, "noir"), (2, "identity"), (3, "jazz")),
+    )
+    recs = [
+        add_movie(tmdb, 301, "Close Kin", 1999, votes=500, release_date="1999-01-01",
+                  keywords=((1, "noir"), (2, "identity"))),
+        add_movie(tmdb, 302, "Loose Kin", 1998, votes=500, release_date="1998-01-01",
+                  keywords=((1, "noir"), (7, "beach"))),
+    ]
+    tmdb.recs[1] = recs
+    jw = FakeJustWatch(jw_hits(*[(m.tmdb_id, m.title, m.year, (TUBI,)) for m in recs]))
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"new": [], "gem": [{"id": 301, "reason": "a"}, {"id": 302, "reason": "b"}], "classic": []}},
+    ])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=("Fav Director",), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path, title="Lost Highway", year=1997)
+    items = {i["title"]: i for i in engine.refresh()["items"]}
+    assert items["Close Kin"]["reason"] == "Because you loved Lost Highway · a"
+    assert items["Loose Kin"]["reason"] == "b"
+    assert all(i["director_boost"] == 0.0 for i in items.values())
+
+
 def test_deepseek_down_still_builds_batch_with_note(tmp_path: Path):
     llm = FakeLLM([DeepSeekError("down"), DeepSeekError("down")])
     engine, _, _ = make_engine(tmp_path, llm)
@@ -431,29 +487,6 @@ def test_unavailable_pick_is_replaced_from_slot_shortlist(tmp_path: Path):
     stats = batch_stats(result)
     assert stats["drops"]["unavailable"] == 1
     assert stats["slots"] == {"new": 0, "gem": 1, "classic": 0}
-
-
-def test_availability_checks_stay_within_slot_shortlist(tmp_path: Path):
-    tmdb = StubTmdb()
-    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
-    recs = [
-        add_movie(tmdb, 301 + i, f"Gem {i}", 1995, votes=500 + i, release_date=f"199{i}-01-01")
-        for i in range(5)
-    ]
-    tmdb.recs[1] = recs
-    jw = FakeJustWatch(jw_hits(*[(m.tmdb_id, m.title, m.year, ()) for m in recs]))
-    llm = FakeLLM([
-        {"proposals": []},
-        {"ranking": {"gem": [{"id": m.tmdb_id, "reason": "gem"} for m in recs]}},
-    ])
-    cfg = RecommendConfig(
-        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30
-    )
-    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
-    seed_film(tmp_path)
-    with pytest.raises(ValueError, match="unavailable=3"):
-        engine.refresh()
-    assert len(jw.search_calls) == 3
 
 
 def test_justwatch_resolving_to_excluded_film_is_not_picked(tmp_path: Path):

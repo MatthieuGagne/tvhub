@@ -24,7 +24,7 @@ from .models import LogRequest, StreamOffer
 from .pools import SEED_LIMIT, gather
 from .resolver import offered_services, rule_for
 from .slots import SLOTS, Slot, classify, fill, slot_sizes
-from .taste import DiaryFilm, Weights, build_weights, director_boost, normalized_fits
+from .taste import DiaryFilm, build_weights, love_seeds, normalized_fits
 from .text import plain
 from .tmdb import Tmdb, TmdbError, TmdbMovie
 
@@ -95,6 +95,12 @@ def parse_ranking(data: dict, shortlist: dict[Slot, list[int]]) -> dict[Slot, li
     return out
 
 
+def _love_reason(candidate: "Candidate") -> "Candidate":
+    if candidate.love is None:
+        return candidate
+    return replace(candidate, reason=f"Because you loved {candidate.love} · {candidate.reason}")
+
+
 def rank_score(rank: int, n: int) -> float:
     if n <= 1:
         return 100.0
@@ -125,6 +131,8 @@ class Candidate:
     boost: float
     llm_rank: float | None
     reason: str
+    # Loved film by a favourite director that led TMDB to this candidate ("Because you loved X").
+    love: str | None = None
 
     @property
     def code_score(self) -> float:
@@ -148,6 +156,11 @@ META_WORKERS = 8
 DROP_REASONS: tuple[str, ...] = ("excluded", "unresolved", "unavailable", "below_floor", "duplicate")
 
 DEGRADED_NOTE = "AI ranking unavailable: ranked by taste only."
+# Availability checks stop after this many candidates per slot seat,
+# bounding JustWatch calls when most candidates are not on a subscribed service.
+RESERVE_FACTOR = 10
+# "Because you loved X" is shown only when the candidate shares this many TMDB keywords with X.
+LOVE_MIN_SHARED_KEYWORDS = 2
 
 
 def titles_match(a: str, b: str) -> bool:
@@ -336,14 +349,21 @@ class RecommendationEngine:
 
     def _run(self, batch_id: int) -> tuple[list[Pick], dict]:
         excluded_tmdb, excluded_titles = self._collect_exclusions()
-        weights = self._diary_weights()
+        diary_films = self._diary_films()
+        weights = build_weights(diary_films)
+        seeds_by_love = love_seeds(diary_films, self.config.favourite_directors)
         today = datetime.fromisoformat(self.now()).date()
         with self._db() as conn:
             seeds = library.seed_films(conn, SEED_LIMIT)
-        gathered = gather(self.tmdb, seeds, weights, self.config, today, excluded_tmdb)
+        gathered = gather(self.tmdb, seeds, weights, self.config, today, excluded_tmdb, list(seeds_by_love))
+        loved_keywords = {
+            f.meta.tmdb_id: {kid for kid, _ in f.meta.keywords}
+            for f in diary_films
+            if f.meta.tmdb_id in seeds_by_love
+        }
         if gathered is None:
             raise ValueError("TMDB unavailable: cannot build recommendations")
-        movies, gather_drops = gathered
+        movies, gather_drops, love_origin = gathered
         drops: Counter[str] = Counter({reason: 0 for reason in DROP_REASONS})
         drops.update(gather_drops)
 
@@ -432,15 +452,46 @@ class RecommendationEngine:
 
         if candidates:
             fits = normalized_fits([c.meta for c in candidates.values()], weights)
+
+            def loved(candidate: Candidate) -> str | None:
+                seed = love_origin.get(candidate.tmdb_id)
+                if seed is None:
+                    return None
+                shared = loved_keywords.get(seed, set()) & {kid for kid, _ in candidate.meta.keywords}
+                return seeds_by_love[seed] if len(shared) >= LOVE_MIN_SHARED_KEYWORDS else None
+
             candidates = {
-                tmdb_id: replace(
-                    candidate,
-                    taste=fits.get(tmdb_id, 0.0),
-                    boost=director_boost(candidate.meta, self.config.favourite_directors),
-                )
+                tmdb_id: replace(candidate, taste=fits.get(tmdb_id, 0.0), love=loved(candidate))
                 for tmdb_id, candidate in candidates.items()
             }
 
+        resolved_picks: dict[int, tuple[ResolvedFilm, tuple[str, ...]]] = {}
+        picked_tmdb_ids: set[int] = set()
+
+        def available(candidate: Candidate) -> bool:
+            resolved = resolve_pick(self.justwatch, candidate.title, candidate.year)
+            if resolved is None:
+                drops["unresolved"] += 1
+                return False
+            if resolved.tmdb_id in excluded_tmdb or plain(resolved.title) in excluded_titles:
+                drops["excluded"] += 1
+                return False
+            if resolved.tmdb_id in picked_tmdb_ids:
+                drops["duplicate"] += 1
+                return False
+            available_ids = tuple(sid for sid in resolved.available if sid in self.subscribed)
+            if not available_ids:
+                drops["unavailable"] += 1
+                return False
+            picked_tmdb_ids.add(resolved.tmdb_id)
+            resolved_picks[candidate.tmdb_id] = (
+                resolved,
+                tuple(rule_for(sid).name for sid in available_ids),
+            )
+            return True
+
+        # Availability is checked before ranking, in code-score order, so DeepSeek only ranks
+        # films on a subscribed service: up to 3x the slot size, checking at most RESERVE_FACTOR x.
         sizes = slot_sizes(self.config)
         shortlists: dict[Slot, list[Candidate]] = {}
         for slot in SLOTS:
@@ -448,7 +499,12 @@ class RecommendationEngine:
                 (c for c in candidates.values() if c.slot == slot),
                 key=lambda c: (-c.code_score, c.tmdb_id),
             )
-            shortlists[slot] = in_slot[: 3 * sizes[slot]]
+            shortlists[slot] = []
+            for c in in_slot[: RESERVE_FACTOR * sizes[slot]]:
+                if len(shortlists[slot]) >= 3 * sizes[slot]:
+                    break
+                if available(c):
+                    shortlists[slot].append(c)
         shortlist_ids = {slot: [c.tmdb_id for c in shortlists[slot]] for slot in SLOTS}
 
         rank_lines: dict[Slot, list[RankLine]] = {
@@ -502,37 +558,12 @@ class RecommendationEngine:
 
         ranked: dict[Slot, list[Candidate]] = {
             slot: sorted(
-                (candidates[tmdb_id] for tmdb_id in shortlist_ids[slot]),
+                (_love_reason(candidates[tmdb_id]) for tmdb_id in shortlist_ids[slot]),
                 key=lambda c: (-c.score, c.tmdb_id),
             )
             for slot in SLOTS
         }
-        resolved_picks: dict[int, tuple[ResolvedFilm, tuple[str, ...]]] = {}
-        picked_tmdb_ids: set[int] = set()
-
-        def available(candidate: Candidate) -> bool:
-            resolved = resolve_pick(self.justwatch, candidate.title, candidate.year)
-            if resolved is None:
-                drops["unresolved"] += 1
-                return False
-            if resolved.tmdb_id in excluded_tmdb or plain(resolved.title) in excluded_titles:
-                drops["excluded"] += 1
-                return False
-            if resolved.tmdb_id in picked_tmdb_ids:
-                drops["duplicate"] += 1
-                return False
-            available_ids = tuple(sid for sid in resolved.available if sid in self.subscribed)
-            if not available_ids:
-                drops["unavailable"] += 1
-                return False
-            picked_tmdb_ids.add(resolved.tmdb_id)
-            resolved_picks[candidate.tmdb_id] = (
-                resolved,
-                tuple(rule_for(sid).name for sid in available_ids),
-            )
-            return True
-
-        chosen = fill(ranked, sizes, lambda c: c.score, available)
+        chosen = fill(ranked, sizes, lambda c: c.score, lambda _c: True)
         chosen.sort(key=lambda c: (-c.score, c.tmdb_id))
         picks: list[Pick] = []
         for candidate in chosen:
@@ -586,7 +617,7 @@ class RecommendationEngine:
                 cached.update(fetched)
         return cached
 
-    def _diary_weights(self) -> Weights:
+    def _diary_films(self) -> list[DiaryFilm]:
         with self._db() as conn:
             rows = library.watched_films(conn)
         metas = self._fill_meta([row["tmdb_id"] for row in rows])
@@ -596,8 +627,10 @@ class RecommendationEngine:
             meta = metas.get(tmdb_id) if tmdb_id is not None else None
             if meta is None:
                 continue
-            films.append(DiaryFilm(meta=meta, rating=row["rating"], liked=bool(row["liked"])))
-        return build_weights(films)
+            films.append(
+                DiaryFilm(meta=meta, rating=row["rating"], liked=bool(row["liked"]), title=row["title"] or "")
+            )
+        return films
 
     @staticmethod
     def _code_reason(meta: library.FilmMeta) -> str:
@@ -664,8 +697,16 @@ class RecommendationEngine:
             names = ", ".join(str(f["title"]) for f in liked_films[:20])
             lines.append(f"Other liked films: {names}")
         lines.append(
-            "The user likes all kinds of movies and enjoys being surprised — mix sure fits "
-            "with bold/deep-cut feature films."
+            "Taste summary: rates generously (4 stars is typical; 3 is a mild letdown). Core love is "
+            "1970s-90s genre cinema with an auteur's hand: Carpenter, Cronenberg-adjacent body horror, "
+            "Lynch, the Coens, Scorsese, Tarantino, Kubrick, P.T. Anderson, Verhoeven, Miller. Equally at "
+            "home in severe art-house (Bergman, von Trier, Kieślowski) and landmark anime (Akira, Ghost in "
+            "the Shell, Evangelion). Loves gonzo splatter and practical effects (Braindead, Evil Dead II, "
+            "Battle Royale), muscular action with personality (Mad Max 2, Die Hard, First Blood, John Wick), "
+            "and sincere crowd-pleasers. Enjoys cheap schlock and B-movies without needing them to be good. "
+            "Lukewarm on late franchise sequels, sentimental fantasy, and slow, polished modern "
+            "'elevated' arthouse/horror (Aftersun, The Lighthouse, It Follows, Ad Astra). "
+            "Favour bold deep cuts with a distinctive director over safe famous titles."
         )
         return "\n".join(lines)
 
@@ -677,7 +718,7 @@ class RecommendationEngine:
         )
         user = (
             f"Taste profile:\n{profile}\n\n"
-            "Propose about 20 feature films for the Gem (lesser-known) and Classic (famous older) slots only. "
+            "Propose about 40 feature films for the Gem (lesser-known) and Classic (famous older) slots only. "
             "Exclude recent releases.\n"
             "Reply as {\"proposals\":[{\"title\":str,\"year\":int,\"reason\":str}]}."
         )

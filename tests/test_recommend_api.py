@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -6,12 +7,13 @@ from fastapi.testclient import TestClient
 from fake_roku import FakeRoku
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
+from tvhub import db, library
 from tvhub.api import create_app
 from tvhub.config import RecommendConfig
 from tvhub.core import Hub
 from tvhub.deepseek import DeepSeekClient
 from tvhub.letterboxd import Letterboxd
-from tvhub.models import SearchHit, StreamOffer
+from tvhub.models import LogRequest, SearchHit, StreamOffer
 from tvhub.roku import Roku
 from tvhub.tmdb import TmdbDetails, TmdbMovie
 
@@ -88,8 +90,28 @@ def make_tmdb() -> StubTmdb:
         movie = TmdbMovie(ident, title, year, avg, 600, details.release_date)
         tmdb.search_results[title] = [movie]
         if ident == 101:
-            tmdb.by_person[10] = [movie]
+            tmdb.recs[LOVED_TMDB_ID] = [movie]
+    tmdb.movies[LOVED_TMDB_ID] = TmdbDetails(
+        LOVED_TMDB_ID, "Loved", 1990, 100, "Dir", None,
+        directors=((10, "Test Director"),), release_date="1990-01-01", vote_count=600,
+    )
     return tmdb
+
+
+# A 5-star diary film by the favourite director: TMDB recommendations from it bring in Alpha.
+LOVED_TMDB_ID = 103
+
+
+def seed_loved_film(db_path: Path) -> None:
+    conn = db.connect(db_path)
+    try:
+        with conn:
+            film_id = library.find_or_create_film(conn, title="Loved", year=1990, tmdb_id=LOVED_TMDB_ID)
+            library.add_diary_entry(
+                conn, film_id, LogRequest(watched_date=date(2026, 12, 1), rating=5.0), origin="app"
+            )
+    finally:
+        conn.close()
 
 
 def make_client(tmp_path: Path, llm, logged: list[list[str]]) -> TestClient:
@@ -110,6 +132,7 @@ def make_client(tmp_path: Path, llm, logged: list[list[str]]) -> TestClient:
         letterboxd_sync=True,
     )
     hub.startup()
+    seed_loved_film(tmp_path / "t.db")
     logged.clear()
     return TestClient(create_app(hub))
 

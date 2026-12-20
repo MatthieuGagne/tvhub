@@ -22,7 +22,7 @@ country = "CA"
 # new_window_years = 2
 # new_min_votes = 50
 # gem_min_votes = 150
-# favourite_directors = ["Quentin Tarantino", "Martin Scorsese", "David Lynch", "John Carpenter", "Joel Coen", "Ethan Coen", "Brian De Palma", "Lana Wachowski", "Lilly Wachowski", "Paul Thomas Anderson"]
+# favourite_directors = ["Quentin Tarantino", "Martin Scorsese", "David Lynch", "John Carpenter", "Joel Coen", "Ethan Coen", "Brian De Palma", "Lana Wachowski", "Lilly Wachowski", "Paul Thomas Anderson", "Paul Verhoeven", "David Cronenberg", "Stanley Kubrick", "Francis Ford Coppola", "Ingmar Bergman", "William Friedkin", "Ridley Scott", "Sergio Leone", "George Miller", "Peter Jackson", "Park Chan-wook", "Alejandro Jodorowsky", "Robert Eggers"]
 # cooldown_days = 30
 # Shared database on Turso (optional). Without this section tvhub uses the
 # local SQLite file at db_path. With it, db_path holds a local replica and the

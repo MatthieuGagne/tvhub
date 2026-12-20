@@ -24,6 +24,19 @@ def test_missing_file_gives_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyP
         "Lana Wachowski",
         "Lilly Wachowski",
         "Paul Thomas Anderson",
+        "Paul Verhoeven",
+        "David Cronenberg",
+        "Stanley Kubrick",
+        "Francis Ford Coppola",
+        "Ingmar Bergman",
+        "William Friedkin",
+        "Ridley Scott",
+        "Sergio Leone",
+        "George Miller",
+        "Peter Jackson",
+        "Park Chan-wook",
+        "Alejandro Jodorowsky",
+        "Robert Eggers",
     )
     assert cfg.recommend.favourite_directors == DEFAULT_FAVOURITE_DIRECTORS
 
