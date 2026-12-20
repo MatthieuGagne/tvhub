@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, describe, type LogBody, type LogResult, type RecommendationItem, type Recommendations } from './api';
+  import { api, describe, type LogBody, type LogResult, type RecommendationItem, type RecommendationSlot, type Recommendations } from './api';
   import LogForm from './LogForm.svelte';
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
@@ -11,7 +11,15 @@
 
   let { onopen }: { onopen: (open: FilmOpen, origin: FilmOrigin) => void } = $props();
 
-  const SOURCE_LABEL = { llm: 'AI', tmdb: 'TMDB', letterboxd: 'Letterboxd', both: 'Both' } as const;
+  const SLOT_LABEL: Record<RecommendationSlot, string> = { new: 'New', gem: 'Gem', classic: 'Classic' };
+  function scoreLine(i: RecommendationItem): string {
+    const parts = [`${Math.round(i.score)}`];
+    if (i.taste_score !== null) parts.push(`taste ${Math.round(i.taste_score)}`);
+    if (i.director_boost) parts.push('+fav');
+    if (i.llm_rank_score !== null) parts.push(`AI ${Math.round(i.llm_rank_score)}`);
+    if (i.vote_average !== null) parts.push(`★${i.vote_average.toFixed(1)}`);
+    return parts.join(' · ');
+  }
   let data = $state<Recommendations | null>(recommendedCache.data);
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -112,7 +120,7 @@
     title={item.title}
     year={item.year}
     posterUrl={item.poster_url}
-    meta={[`${item.score}% match`, SOURCE_LABEL[item.source]]}
+    meta={[...(item.slot ? [SLOT_LABEL[item.slot]] : []), scoreLine(item)]}
     availability={item.available ? item.available.split(', ') : []}
     onclick={() => onopen(filmOpenFromRecommendation(item), { kind: 'recommended' })}
     menu={menuFor(item, inMaybeLater)}
@@ -141,7 +149,7 @@
     </p>
   </div>
 {:else}
-  {#each data.items as item (item.id)}
+  {#each [...data.items].sort((a, b) => b.score - a.score) as item (item.id)}
     {@render card(item, false)}
   {/each}
 {/if}

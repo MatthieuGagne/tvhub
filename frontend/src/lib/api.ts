@@ -137,6 +137,7 @@ export type DiaryEntry = {
 };
 
 export type RecommendationSource = 'llm' | 'tmdb' | 'letterboxd' | 'both';
+export type RecommendationSlot = 'new' | 'gem' | 'classic';
 export type RecommendationItem = {
   id: number;
   batch_id: number;
@@ -151,9 +152,20 @@ export type RecommendationItem = {
   pool_score: number | null;
   llm_confidence: number | null;
   reason: string;
+  slot: RecommendationSlot | null;
+  taste_score: number | null;
+  director_boost: number | null;
+  llm_rank_score: number | null;
+  vote_average: number | null;
+  vote_count: number | null;
   feedback: 'seen' | 'not_seen' | 'dismissed' | null;
   feedback_at: string | null;
   batch_created_at?: string;
+};
+export type RecommendationStats = {
+  drops: Record<string, number>;
+  slots: Record<RecommendationSlot, number>;
+  degraded: boolean;
 };
 export type RecommendationBatch = {
   id: number;
@@ -162,6 +174,7 @@ export type RecommendationBatch = {
   model: string | null;
   error: string | null;
   note: string | null;
+  stats: RecommendationStats | null;
 };
 export type Recommendations = {
   status: 'running' | 'ok' | 'failed' | null;

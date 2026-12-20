@@ -270,11 +270,14 @@ class RecommendationEngine:
         else:
             status = None
         last_error = attempt["error"] if attempt is not None and attempt["status"] == "failed" else None
+        batch = dict(ok) if ok else None
+        if batch is not None and batch["stats"] is not None:
+            batch["stats"] = json.loads(batch["stats"])
         return {
             "status": status,
             "error": last_error,
             "last_error": last_error,
-            "batch": dict(ok) if ok else None,
+            "batch": batch,
             "items": items,
             "maybe_later": maybe_later,
         }

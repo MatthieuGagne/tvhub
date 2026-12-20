@@ -136,6 +136,22 @@ def test_refresh_then_get_lists_resolved_items(tmp_path: Path) -> None:
     assert logged == []
 
 
+def test_recommendations_include_slots_and_stats(tmp_path: Path) -> None:
+    client = make_client(tmp_path, FakeLLM(RESPONSES), [])
+    client.post("/api/recommendations/refresh")
+    body = client.get("/api/recommendations").json()
+    alpha = body["items"][0]
+    assert alpha["slot"] == "gem"
+    assert alpha["taste_score"] is not None
+    assert alpha["llm_rank_score"] is not None
+    assert alpha["vote_average"] == 8.5
+    assert alpha["vote_count"] == 600
+    stats = body["batch"]["stats"]
+    assert isinstance(stats, dict)
+    assert isinstance(stats["drops"], dict)
+    assert stats["degraded"] is False
+
+
 def test_feedback_not_seen_moves_item_to_maybe_later(tmp_path: Path) -> None:
     client = make_client(tmp_path, FakeLLM(RESPONSES), [])
     client.post("/api/recommendations/refresh")

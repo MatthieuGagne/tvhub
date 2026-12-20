@@ -268,7 +268,9 @@ def seed_film(
 
 
 def batch_stats(result: dict) -> dict:
-    return json.loads(result["batch"]["stats"])
+    stats = result["batch"]["stats"]
+    assert isinstance(stats, dict)
+    return stats
 
 
 def test_resolve_pick_matches_year_and_returns_justwatch_fields():
