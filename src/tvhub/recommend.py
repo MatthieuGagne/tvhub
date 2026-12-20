@@ -712,12 +712,12 @@ class RecommendationEngine:
         expires_at = self._future(self.config.cooldown_days)
         rows: list[library.ItemRow] = []
         film_ids: list[int] = []
-        # Film lookups/updates need their ids and commit per pick, so the final transaction stays
-        # three statements (items, shown exclusions, ok status) regardless of batch size.
-        for position, pick in enumerate(picks):
-            candidate = pick.candidate
-            resolved: ResolvedFilm = pick.resolved
-            with self._db() as conn:
+        # Film lookups/updates need their ids and commit per pick on one connection (one Turso sync),
+        # so the final transaction stays three statements (items, shown exclusions, ok status).
+        with self._db() as conn:
+            for position, pick in enumerate(picks):
+                candidate = pick.candidate
+                resolved: ResolvedFilm = pick.resolved
                 film_id = library.find_or_create_film(
                     conn,
                     title=resolved.title,
@@ -729,28 +729,29 @@ class RecommendationEngine:
                 library.set_justwatch_match(conn, film_id, resolved.justwatch_id)
                 if resolved.poster_url is not None:
                     library.set_film_poster(conn, film_id, resolved.poster_url)
-            rows.append(
-                library.ItemRow(
-                    position=position,
-                    film_id=film_id,
-                    title=resolved.title,
-                    year=resolved.year,
-                    poster_url=resolved.poster_url,
-                    available=", ".join(pick.available) or None,
-                    source=candidate.source,
-                    score=candidate.score,
-                    pool_score=None,
-                    llm_confidence=None,
-                    reason=candidate.reason,
-                    slot=candidate.slot,
-                    taste_score=candidate.taste,
-                    director_boost=candidate.boost,
-                    llm_rank_score=candidate.llm_rank,
-                    vote_average=candidate.meta.vote_average,
-                    vote_count=candidate.meta.vote_count,
+                rows.append(
+                    library.ItemRow(
+                        position=position,
+                        film_id=film_id,
+                        title=resolved.title,
+                        year=resolved.year,
+                        poster_url=resolved.poster_url,
+                        available=", ".join(pick.available) or None,
+                        source=candidate.source,
+                        score=candidate.score,
+                        pool_score=None,
+                        llm_confidence=None,
+                        reason=candidate.reason,
+                        slot=candidate.slot,
+                        taste_score=candidate.taste,
+                        director_boost=candidate.boost,
+                        llm_rank_score=candidate.llm_rank,
+                        vote_average=candidate.meta.vote_average,
+                        vote_count=candidate.meta.vote_count,
+                    )
                 )
-            )
-            film_ids.append(film_id)
+                film_ids.append(film_id)
+                conn.commit()
         with self._db() as conn:
             library.add_recommendation_items(conn, batch_id, rows)
             library.upsert_recommendation_exclusions(conn, film_ids, "shown", now, expires_at)
