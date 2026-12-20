@@ -53,18 +53,6 @@ query($c: Country!, $l: Language!, $q: String!) {
   }
 }"""
 
-_POPULAR = """
-query($c: Country!, $l: Language!, $first: Int!, $offset: Int!) {
-  popularTitles(country: $c, first: $first, offset: $offset, filter: {objectTypes: [MOVIE]}) {
-    edges { node { id ... on Movie {
-      content(country: $c, language: $l) { title originalReleaseYear posterUrl externalIds { tmdbId } }
-      offers(country: $c, platform: WEB) {
-        monetizationType standardWebURL package { clearName technicalName }
-      }
-    } } }
-  }
-}"""
-
 _TITLE = """
 query($id: ID!, $c: Country!, $l: Language!) {
   node(id: $id) { ... on Movie {
@@ -165,32 +153,6 @@ class JustWatch:
                     justwatch_id=node["id"],
                 ),
                 node_offers,
-            ))
-        return hits
-
-    def popular(self, first: int = 100, offset: int = 0) -> list[tuple[SearchHit, tuple[StreamOffer, ...]]]:
-        """Popular movies with their playable offers (JustWatch caps one page at 100)."""
-        data = self._query(_POPULAR, {"c": self.country, "l": self.language, "first": first, "offset": offset})
-        nodes = [edge["node"] for edge in (data.get("popularTitles") or {}).get("edges", [])]
-        hits: list[tuple[SearchHit, tuple[StreamOffer, ...]]] = []
-        for node in nodes:
-            content = node.get("content") or {}
-            raw_tmdb = ((content.get("externalIds") or {}).get("tmdbId"))
-            if raw_tmdb in (None, ""):
-                continue
-            try:
-                tmdb_id = int(raw_tmdb)
-            except (TypeError, ValueError):
-                continue
-            hits.append((
-                SearchHit(
-                    title=content.get("title") or "",
-                    year=content.get("originalReleaseYear"),
-                    poster_url=build_poster_url(content.get("posterUrl")),
-                    tmdb_id=tmdb_id,
-                    justwatch_id=node["id"],
-                ),
-                tuple(_playable_offers(node.get("offers"))),
             ))
         return hits
 

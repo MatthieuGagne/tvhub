@@ -30,7 +30,7 @@ def _w(f: DiaryFilm) -> float | None:
 
 
 def _decade(meta: FilmMeta) -> int | None:
-    if not meta.release_date:
+    if not meta.release_date or not meta.release_date[:4].isdigit():
         return None
     return int(meta.release_date[:3]) * 10
 

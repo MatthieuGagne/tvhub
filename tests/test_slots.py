@@ -30,6 +30,7 @@ def test_slot_constants_and_sizes():
         ("1999-05-01", 9.0, 149, None),  # gem below vote floor
         ("1999-05-01", 4.0, 5000, "classic"),
         (None, 8.0, 100000, "classic"),  # unknown date counts as old
+        ("not-a-date", 7.0, 150, "gem"),  # malformed date counts as unknown (old)
     ],
 )
 def test_classify(release, avg, votes, expected):

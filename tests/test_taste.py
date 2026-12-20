@@ -60,3 +60,9 @@ def test_vote_average_never_influences_fit():
     high = FilmMeta(1, ((10, "A"),), (), (), (), "1990-01-01", 9.9, 999999)
     w = build_weights([DiaryFilm(m(1, directors=((10, "A"),)), 5.0, False)])
     assert raw_fit(low, w) == raw_fit(high, w)
+
+
+def test_malformed_release_date_yields_no_decade():
+    w = build_weights([DiaryFilm(m(1, release="abcd-01-01"), 5.0, False)])
+    assert w.decades == {}
+    assert raw_fit(m(2, release="20x4-01-01"), w) == 0.0

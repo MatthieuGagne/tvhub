@@ -23,7 +23,12 @@ def _years_before(day: date, years: int) -> date:
 
 
 def classify(meta: FilmMeta, today: date, cfg: RecommendConfig) -> Slot | None:
-    released = date.fromisoformat(meta.release_date) if meta.release_date else None
+    released: date | None = None
+    if meta.release_date:
+        try:
+            released = date.fromisoformat(meta.release_date)
+        except ValueError:
+            released = None
     cutoff = _years_before(today, cfg.new_window_years)
     if released is not None and released > cutoff:
         return "new" if meta.vote_count >= cfg.new_min_votes else None
