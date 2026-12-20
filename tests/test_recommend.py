@@ -1,5 +1,6 @@
 import json
 from collections import Counter
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from tvhub.recommend import (
     titles_match,
 )
 from tvhub.resolver import RULES
+from tvhub.taste import build_weights
 from tvhub.tmdb import TmdbDetails, TmdbMovie
 
 
@@ -927,3 +929,76 @@ def test_persist_batches_item_and_exclusion_inserts(tmp_path: Path, monkeypatch,
     assert item_inserts[0].count("?") == 19 * count
     assert len(exclusion_inserts) == 1
     assert exclusion_inserts[0].count("?") == 4 * count
+
+
+def _two_gems(tmdb: StubTmdb):
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    recs = [
+        add_movie(tmdb, 301, "Romcom", 1999, votes=500, release_date="1999-01-01"),
+        add_movie(tmdb, 302, "Thriller", 1998, votes=500, release_date="1998-01-01"),
+    ]
+    tmdb.movies[301] = replace(tmdb.movies[301], genres=("Romance",))
+    tmdb.movies[302] = replace(tmdb.movies[302], genres=("Thriller",))
+    tmdb.recs[1] = recs
+    return recs
+
+
+def test_not_my_genre_penalises_that_genre_in_later_batches(tmp_path: Path):
+    tmdb = StubTmdb()
+    recs = _two_gems(tmdb)
+    tmdb.movies[401] = make_details(401, "Old Romance", 1995, votes=500)
+    tmdb.movies[401] = replace(tmdb.movies[401], genres=("Romance",))
+    jw = FakeJustWatch(jw_hits(*[(m.tmdb_id, m.title, m.year, (TUBI,)) for m in recs]))
+    llm = FakeLLM([{"proposals": []}, DeepSeekError("down")])
+    cfg = RecommendConfig(slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30)
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    conn = db.connect(tmp_path / "r.db")
+    with conn:
+        batch = library.create_recommendation_batch(conn, "2026-12-10T00:00:00+00:00", "m")
+        film = library.find_or_create_film(conn, title="Old Romance", year=1995, tmdb_id=401)
+        library.add_recommendation_items(conn, batch, [library.ItemRow(
+            1, film, "Old Romance", 1995, None, None, "tmdb", 50.0, None, None, "", "gem",
+            50.0, 0.0, None, 7.0, 500, None)])
+        item = conn.execute("SELECT MAX(id) FROM recommendation_item").fetchone()[0]
+        library.set_recommendation_feedback(conn, item, "dismissed", "2026-12-20T12:00:00+00:00")
+        library.set_feedback_reason(conn, item, "genre")
+    conn.close()
+    items = {i["title"]: i for i in engine.refresh()["items"]}
+    assert items["Romcom"]["genre_penalty"] == 20.0
+    assert items["Thriller"]["genre_penalty"] == 0.0
+    assert items["Romcom"]["score"] < items["Thriller"]["score"]
+
+
+def test_abandoned_film_counts_against_its_features(tmp_path: Path):
+    engine, _, _ = make_engine(tmp_path, FakeLLM([]))  # setup_tmdb() has details for TMDB id 1
+    conn = db.connect(tmp_path / "r.db")
+    with conn:
+        film = library.find_or_create_film(conn, title="Seed", year=1990, tmdb_id=1)
+        library.add_diary_entry(conn, film, LogRequest(watched_date=date(2026, 12, 2), rating=5.0,
+                                                       tags=("abandoned",)), origin="app")
+    conn.close()
+    [quit_] = engine._diary_films()
+    assert quit_.abandoned is True
+    assert build_weights([quit_]).keywords  # every keyword of the film now weighs -3
+    assert set(build_weights([quit_]).keywords.values()) == {-3.0}
+
+
+def test_want_it_film_is_a_labelled_candidate_and_taste_input(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    wanted = add_movie(tmdb, 501, "Wanted", 1985, votes=900, release_date="1985-01-01")
+    tmdb.recs[1] = []
+    jw = FakeJustWatch(jw_hits((501, "Wanted", 1985, (TUBI,))))
+    llm = FakeLLM([{"proposals": []}, {"ranking": {"new": [], "gem": [{"id": 501, "reason": "fits"}], "classic": []}}])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw)
+    seed_film(tmp_path)
+    conn = db.connect(tmp_path / "r.db")
+    with conn:
+        film = library.find_or_create_film(conn, title="Wanted", year=1985, tmdb_id=501)
+        library.record_session_answer(conn, film, "want", "2026-12-01T00:00:00+00:00")
+    conn.close()
+    assert any(f.meta.tmdb_id == 501 and f.liked and f.rating is None for f in engine._diary_films())
+    [item] = engine.refresh()["items"]
+    assert item["title"] == wanted.title
+    assert item["reason"] == "On your Want list · fits"
