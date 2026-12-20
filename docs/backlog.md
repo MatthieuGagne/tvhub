@@ -35,7 +35,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #102 Seen sessions cleanups | Minor review findings from #93; nothing user-visible is broken | S | — |
 | #73 Remembered devices across networks | Only matters at the chalet | M | — |
 | #106 Wake: find the TV again after an IP change | Only hits if DHCP moves a sleeping TV; a DHCP reservation avoids it | S | — |
-| #74 YouTube search from the phone | Research first | M | — |
+| #74 YouTube search from the phone | Researched: Data API search + video deep link | M | — |
 | #12 Crave search fallback | The `Lit_` key approach is fragile | M | — |
 | #44 VF badge and rental fallback | Nice to have | M | — |
 | #32 Letterboxd sync status on the PC | PC only | M | — |
