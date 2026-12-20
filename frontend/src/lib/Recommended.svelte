@@ -6,11 +6,13 @@
   import FilmPanel from './FilmPanel.svelte';
   import type { MenuItem, PanelKind } from './filmCard';
   import { backCloses } from './backCloses.svelte';
+  import { filmOpenFromRecommendation, type FilmOpen, type FilmOrigin } from './filmOrigin';
+  import { recommendedCache } from './listCache.svelte';
 
-  let { onopen }: { onopen: (id: number) => void } = $props();
+  let { onopen }: { onopen: (open: FilmOpen, origin: FilmOrigin) => void } = $props();
 
   const SOURCE_LABEL = { llm: 'AI', tmdb: 'TMDB', letterboxd: 'Letterboxd', both: 'Both' } as const;
-  let data = $state<Recommendations | null>(null);
+  let data = $state<Recommendations | null>(recommendedCache.data);
   let error = $state<string | null>(null);
   let busy = $state(false);
   let logging = $state<RecommendationItem | null>(null);
@@ -29,19 +31,20 @@
 
   async function load() {
     data = await api.recommendations();
+    recommendedCache.data = data;
   }
 
   async function waitUntilDone() {
     for (let i = 0; i < 160; i++) {
-      data = await api.recommendations();
-      if (data.status !== 'running') return;
+      await load();
+      if (data?.status !== 'running') return;
       await new Promise((r) => setTimeout(r, 1500));
     }
   }
 
   onMount(async () => {
     try {
-      await load();
+      if (recommendedCache.data === null) await load();
       if (data?.status === 'running') await waitUntilDone();
     } catch (e) {
       error = describe(e);
@@ -111,7 +114,7 @@
     posterUrl={item.poster_url}
     meta={[`${item.score}% match`, SOURCE_LABEL[item.source]]}
     availability={item.available ? item.available.split(', ') : []}
-    onclick={() => onopen(item.film_id)}
+    onclick={() => onopen(filmOpenFromRecommendation(item), { kind: 'recommended' })}
     menu={menuFor(item, inMaybeLater)}
   >
     {#if item.reason}<p>{item.reason}</p>{/if}

@@ -5,11 +5,13 @@
   import FilmPanel from './FilmPanel.svelte';
   import type { PanelKind } from './filmCard';
   import { backCloses } from './backCloses.svelte';
+  import { filmOpenFromDiaryEntry, type FilmOpen, type FilmOrigin } from './filmOrigin';
+  import { diaryCache } from './listCache.svelte';
 
-  let { onopen }: { onopen: (filmId: number) => void } = $props();
+  let { onopen }: { onopen: (open: FilmOpen, origin: FilmOrigin) => void } = $props();
 
-  let entries = $state<DiaryEntry[] | null>(null);
-  let status = $state<LetterboxdStatus | null>(null);
+  let entries = $state<DiaryEntry[] | null>(diaryCache.entries);
+  let status = $state<LetterboxdStatus | null>(diaryCache.status);
   let error = $state<string | null>(null);
   let busy = $state(false);
   let panel = $state<{ entryId: number; kind: PanelKind } | null>(null);
@@ -23,13 +25,17 @@
       const [list, lb] = await Promise.all([api.diary(), api.letterboxdStatus()]);
       entries = list;
       status = lb;
+      diaryCache.entries = list;
+      diaryCache.status = lb;
       error = null;
     } catch (e) {
       error = describe(e);
     }
   }
 
-  onMount(load);
+  onMount(() => {
+    if (diaryCache.entries === null) void load();
+  });
 
   async function panelDone() {
     panel = null;
@@ -74,7 +80,7 @@
       year={entry.year}
       posterUrl={entry.poster_url}
       meta={[entry.watched_date, entry.rating !== null && `★ ${entry.rating}`, !!entry.rewatch && 'rewatch']}
-      onclick={() => onopen(entry.film_id)}
+      onclick={() => onopen(filmOpenFromDiaryEntry(entry), { kind: 'diary' })}
       menu={[
         { label: 'Add to playlist', action: () => (panel = { entryId: entry.id, kind: 'playlist' }) },
         { label: 'Log / rate', action: () => (panel = { entryId: entry.id, kind: 'log' }) },

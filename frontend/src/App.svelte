@@ -1,24 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import {
-    api,
-    describe,
-    MESSAGES,
-    setUnauthorizedHandler,
-    type FilmDetail,
-    type Plan,
-    type SearchHit,
-    type Session,
-    type TvState,
-  } from './lib/api';
+  import { api, describe, MESSAGES, setUnauthorizedHandler, type TvState } from './lib/api';
   import { loadSettings } from './lib/settings';
   import { isNative } from './lib/platform';
-  import { RokuControlDisabled, RokuUnreachable } from './lib/roku';
   import { tv, type TvStatus } from './lib/tv';
   import { captureVolumeKeys, listenVolumeKeys } from './lib/volumeKeys';
-  import AddToPlaylist from './lib/AddToPlaylist.svelte';
   import Diary from './lib/Diary.svelte';
-  import LogForm from './lib/LogForm.svelte';
+  import Lookup from './lib/Lookup.svelte';
   import NowPlayingMini from './lib/NowPlayingMini.svelte';
   import NowPlayingTab from './lib/NowPlayingTab.svelte';
   import { nowPlaying } from './lib/nowPlayingStore.svelte';
@@ -27,12 +15,11 @@
   import Remote from './lib/Remote.svelte';
   import Settings from './lib/Settings.svelte';
   import TouTv from './lib/TouTv.svelte';
-  import FilmCard from './lib/FilmCard.svelte';
-  import FilmPanel from './lib/FilmPanel.svelte';
-  import FilmInfo from './lib/FilmInfo.svelte';
-  import type { PanelKind } from './lib/filmCard';
   import { createNav, type Nav } from './lib/nav';
-  import { backCloses, useAppNav } from './lib/backCloses.svelte';
+  import { useAppNav } from './lib/backCloses.svelte';
+  import type { FilmOpen, FilmOrigin } from './lib/filmOrigin';
+  import { lookup, type LookupSnapshot } from './lib/lookupState.svelte';
+  import { clearListCaches } from './lib/listCache.svelte';
 
   type HeaderTv = TvState | TvStatus;
 
@@ -84,14 +71,7 @@
     }
   }
 
-  let ref = $state('');
-  let detail = $state<FilmDetail | null>(null);
-  let results = $state<SearchHit[] | null>(null);
-  let current = $state<Session | null>(null);
-  let logging = $state<Session | null>(null);
   let error = $state<string | null>(null);
-  let busy = $state(false);
-  let hitPanel = $state<{ tmdbId: number; filmId: number; kind: PanelKind } | null>(null);
   type View = 'playlists' | 'diary' | 'lookup' | 'toutv' | 'recommended' | 'nowplaying' | 'remote' | 'settings';
   // The first screen: Back from any tab returns here, and Back from here leaves the app.
   const START: View = 'lookup';
@@ -100,23 +80,18 @@
 
   type NavState = {
     view: View;
-    ref: string;
-    results: SearchHit[] | null;
-    detail: FilmDetail | null;
     playlist: number | null;
+    lookup: LookupSnapshot;
   };
 
   function snapshot(): NavState {
-    return $state.snapshot({ view, ref, results, detail, playlist }) as NavState;
+    return { view, playlist, lookup: lookup.snapshot() };
   }
 
   function applyNav(s: NavState) {
     view = s.view;
-    ref = s.ref;
-    results = s.results;
-    detail = s.detail;
     playlist = s.playlist ?? null;
-    hitPanel = null;
+    lookup.restore(s.lookup);
     error = null;
   }
 
@@ -130,15 +105,13 @@
     return true;
   };
 
-  backCloses(() => hitPanel !== null, () => (hitPanel = null));
-  backCloses(() => logging !== null, () => (logging = null));
-
   // Tabs sit one step above the first screen, so Back from any tab goes there; tapping the current tab
   // again returns to its top.
   async function go(next: View) {
     if (view === next && nav.depth() === (next === START ? 0 : 1)) return;
     nav.saveScroll();
     await nav.backToRoot();
+    clearListCaches();
     if (next === START) return;
     view = next;
     playlist = null;
@@ -185,104 +158,17 @@
     return () => void volume?.then((h) => h.remove());
   });
 
-  async function openFilm(target: number | string) {
+  // Opens the single film-detail screen as a history step: it renders at once from the list's data,
+  // refreshes in the background, and Back (button or system) returns to the origin list and scroll.
+  function openFilm(open: FilmOpen, origin: FilmOrigin | null) {
     nav.saveScroll();
-    ref = String(target);
     view = 'lookup';
     error = null;
-    busy = true;
-    results = null;
-    try {
-      detail = typeof target === 'number' ? await api.filmById(target) : await api.film(target);
-      void nav.push(snapshot());
-    } catch (e) {
-      error = describe(e);
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function lookup(event?: SubmitEvent) {
-    event?.preventDefault();
-    const q = ref.trim();
-    if (!q) return;
-    error = null;
-    busy = true;
-    try {
-      detail = null;
-      hitPanel = null;
-      results = (await api.search(q)).results;
-      void nav.replace(snapshot());
-    } catch (e) {
-      error = describe(e);
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function openHit(hit: SearchHit) {
-    nav.saveScroll();
-    error = null;
-    busy = true;
-    results = null;
-    hitPanel = null;
-    try {
-      detail = await api.film(`tmdb:${hit.tmdb_id}`, {
-        title: hit.title,
-        year: hit.year,
-        justwatch_id: hit.justwatch_id,
-      });
-      void nav.push(snapshot());
-    } catch (e) {
-      error = describe(e);
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function showHitPanel(hit: SearchHit, kind: PanelKind) {
-    error = null;
-    try {
-      const d = await api.film(`tmdb:${hit.tmdb_id}`, { title: hit.title, year: hit.year, justwatch_id: hit.justwatch_id });
-      hitPanel = { tmdbId: hit.tmdb_id, filmId: d.film.id, kind };
-    } catch (e) {
-      error = describe(e);
-    }
-  }
-
-  async function play(filmId: number, plan: Plan) {
-    error = null;
-    busy = true;
-    try {
-      await tv.play(filmId, plan, (s) => (current = s));
-    } catch (e) {
-      if (e instanceof RokuUnreachable) {
-        tvState = 'unreachable';
-        tvDown = true;
-      } else if (e instanceof RokuControlDisabled) {
-        tvState = 'control_disabled';
-        tvDown = true;
-      }
-      error = describe(e);
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function close(session: Session, status: 'unfinished' | 'not_watched') {
-    try {
-      await api.close(session.id, status);
-      if (current?.id === session.id) current = null;
-      await nowPlaying.refreshSessions();
-    } catch (e) {
-      error = describe(e);
-    }
-  }
-
-  async function logged() {
-    if (current?.id === logging?.id) current = null;
-    logging = null;
-    await nowPlaying.refreshSessions();
+    const key = lookup.openFilm(open, origin);
+    void nav.push(snapshot());
+    void lookup.refreshFilm(key).then(() => {
+      if (view === 'lookup' && lookup.film?.key === key) void nav.replace(snapshot());
+    });
   }
 </script>
 
@@ -299,16 +185,6 @@
 
   {#if error}<div class="card error">{error}</div>{:else if downMessage}<div class="card error">{downMessage}</div>{/if}
 
-  {#if logging}
-    {@const activeLog = logging}
-    <LogForm
-      title={activeLog.title}
-      defaultDate={new Date(activeLog.started_at).toLocaleDateString('en-CA')}
-      submit={(body) => api.log(activeLog.id, body)}
-      ondone={logged}
-    />
-  {/if}
-
   <nav class="row">
     <button class:primary={view === 'lookup'} onclick={() => go('lookup')}>Lookup</button>
     <button class:primary={view === 'playlists'} onclick={() => go('playlists')}>Playlists</button>
@@ -322,11 +198,11 @@
   {#if view !== 'nowplaying' && view !== 'settings'}<NowPlayingMini onopen={() => go('nowplaying')} />{/if}
 
   {#if view === 'nowplaying'}
-    <NowPlayingTab onopen={openFilm} />
+    <NowPlayingTab onopen={(open) => openFilm(open, { kind: 'nowplaying' })} />
   {:else if view === 'remote'}
     <Remote {tvDown} />
   {:else if view === 'settings'}
-    <Settings onSaved={() => { error = null; refresh(); }} />
+    <Settings onSaved={() => { error = null; clearListCaches(); refresh(); }} />
   {:else if view === 'playlists'}
     <Playlists {playlist} onopen={openFilm} onplaylist={openPlaylist} onclose={() => nav.back()} />
   {:else if view === 'recommended'}
@@ -336,92 +212,13 @@
   {:else if view === 'toutv'}
     <TouTv {tvDown} />
   {:else}
-  <form class="card" onsubmit={lookup}>
-    <div class="row">
-      <input class="grow" placeholder="Search films by title" bind:value={ref} required />
-      <button class="primary" type="submit" disabled={busy}>Find</button>
-    </div>
-  </form>
-
-  {#if results !== null}
-    {#if results.length === 0}
-      <div class="card"><p class="muted">No films found</p></div>
-    {:else}
-      <div class="list">
-        {#each results as hit (hit.tmdb_id)}
-          <FilmCard
-            title={hit.title}
-            year={hit.year}
-            posterUrl={hit.poster_url}
-            meta={[hit.seen && '✓ Seen', hit.rating !== null && `★ ${hit.rating}`, hit.liked && '♥']}
-            availability={hit.available}
-            disabled={busy}
-            onclick={() => openHit(hit)}
-            menu={[
-              { label: 'Add to playlist', action: () => showHitPanel(hit, 'playlist') },
-              { label: 'Log / rate', action: () => showHitPanel(hit, 'log') },
-            ]}
-          >
-            {#if hitPanel?.tmdbId === hit.tmdb_id}
-              <FilmPanel kind={hitPanel.kind} filmId={hitPanel.filmId} title={hit.title} ondone={() => (hitPanel = null)} />
-            {/if}
-          </FilmCard>
-        {/each}
-      </div>
-    {/if}
+    <Lookup
+      onback={() => void nav.back()}
+      onopenfilm={openFilm}
+      onupdate={() => void nav.replace(snapshot())}
+      ontvproblem={(state) => { tvState = state; tvDown = true; }}
+    />
   {/if}
-
-  {#if detail}
-    {@const filmId = detail.film.id}
-    {@const meta = [detail.film.year, detail.film.director, detail.film.runtime ? `${detail.film.runtime} min` : null].filter((part) => part !== null && part !== '').join(' · ')}
-    <div class="card">
-      <div class="film">
-        {#if detail.film.poster_url}<img src={detail.film.poster_url} alt="" />{:else}<div class="poster-placeholder" aria-hidden="true"></div>{/if}
-        <div>
-          <strong>{detail.film.title}</strong>
-          <div class="muted">{meta}</div>
-        </div>
-      </div>
-      {#key filmId}<FilmInfo {detail} />{/key}
-      {#if detail.where_to_watch.length}
-        <div>
-          <span class="muted">Where to watch</span>
-          <ul class="where">
-            {#each detail.where_to_watch as option (option.service_name)}
-              <li class:mine={option.subscribed}>{option.service_name}</li>
-            {/each}
-          </ul>
-        </div>
-      {/if}
-      {#if detail.plans.length === 0}
-        <p class="muted">Not streaming on your services.</p>
-      {:else}
-        {#each detail.plans as plan, i}
-          <button type="button" class:primary={i === 0} disabled={busy} onclick={() => play(filmId, plan)}>
-            {plan.kind === 'deep_link' ? 'Play' : 'Open'} on {plan.service_name}{plan.verified ? ' ✓' : ''}
-          </button>
-        {/each}
-      {/if}
-      {#key filmId}<AddToPlaylist {filmId} />{/key}
-    </div>
-  {/if}
-
-  {#if current}
-    <div class="card">
-      {#if current.launch_check === 'pending'}
-        <span>Starting {current.title}… checking the TV.</span>
-      {:else if current.launch_check === 'ok'}
-        <span>Playing {current.title} ✓</span>
-      {:else}
-        <span class="error">Didn't start? Try another option above, or start it with the remote.</span>
-      {/if}
-      <div class="row">
-        <button onclick={() => (logging = current)}>Finished: log it</button>
-        <button onclick={() => current && close(current, 'unfinished')}>Didn't finish</button>
-      </div>
-    </div>
-  {/if}
-{/if}
 
 <footer class="muted">
   <div class="tmdb">
