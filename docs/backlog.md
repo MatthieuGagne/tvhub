@@ -9,13 +9,14 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | **Now: bugs and quick fixes** ||||
 | #99 Search box behind the top bar; tab bar on the keyboard | Hurts every search since #81 | S | — |
 | #100 Saved app token kept out of the Settings input | The token leaks through the accessibility tree | S | — |
+| #103 Letterboxd sync doesn't store the Letterboxd entry ID | Every synced entry loses its link; the backlog to fix grows with each sync | S | — |
 | **Next: recommendations** ||||
 | #94 Recommendation engine v2 | Core feature: less obvious picks, a new/old mix, feedback that teaches | L | — |
 | **Next: navigation** ||||
 | #83 Settings screen; Close or Cancel on sheets and forms | Removes the dead ends | S/M | — |
 | #82 Now Playing bar and one TV status | The contradicting status is a bug; the bar goes with the bottom nav | M | — |
 | #29 Continue watching and the log prompt | Gives the new Home tab its content | M | — |
-| #71 Wake the TV from standby | Turning the TV on happens every day; the method was already tested on the real TV | M | — |
+| #71 Wake the TV from standby | Shipped in PR #104 (0.6.1); only the Wake-on-LAN path is still untested (the TV must be off long enough to stop answering ECP) | S | — |
 | **Then: quick UX wins** ||||
 | #86 Labels, empty screens, search box | Cheap | S | — |
 | #85 TOU.TV wording, posters, "Playing on TV" state | Cheap; includes a visible bug | S | — |
