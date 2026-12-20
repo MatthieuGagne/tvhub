@@ -1,0 +1,62 @@
+from tvhub.library import FilmMeta
+from tvhub.taste import DiaryFilm, build_weights, director_boost, normalized_fits, raw_fit
+
+
+def m(i, directors=(), cast=(), keywords=(), release="1990-01-01"):
+    return FilmMeta(i, directors, cast, keywords, (), release, 7.0, 1000)
+
+
+def test_loved_director_outranks_disliked_one():
+    w = build_weights([
+        DiaryFilm(m(1, directors=((10, "A"),)), 5.0, True),
+        DiaryFilm(m(2, directors=((20, "B"),)), 1.5, False),
+    ])
+    fits = normalized_fits([m(3, directors=((10, "A"),)), m(4, directors=((20, "B"),))], w)
+    assert fits[3] == 100.0 and fits[4] == 0.0
+
+
+def test_unrated_liked_counts_positive_and_unknown_features_score_zero():
+    w = build_weights([DiaryFilm(m(1, keywords=((5, "heist"),)), None, True)])
+    assert w.keywords[5] == 1.0
+    assert raw_fit(m(9, keywords=((6, "x"),), release=None), w) == 0.0
+
+
+def test_director_boost_matches_case_and_accents():
+    assert director_boost(m(1, directors=((1, "David Lynch"),)), ["david lynch"]) == 15.0
+    assert director_boost(m(1, directors=((1, "Ridley Scott"),)), ["David Lynch"]) == 0.0
+
+
+def test_director_boost_strips_accents():
+    assert director_boost(m(1, directors=((1, "François Truffaut"),)), ["francois truffaut"]) == 15.0
+
+
+def test_equal_fits_normalize_to_50():
+    assert normalized_fits([m(1), m(2)], build_weights([])) == {1: 50.0, 2: 50.0}
+
+
+def test_rating_and_liked_weights():
+    w = build_weights([
+        DiaryFilm(m(1, keywords=((1, "a"),)), 4.0, False),
+        DiaryFilm(m(2, keywords=((1, "a"),)), 4.0, True),
+    ])
+    assert w.keywords[1] == 1.25
+
+
+def test_unrated_unliked_contributes_nothing():
+    w = build_weights([DiaryFilm(m(1, keywords=((1, "a"),)), None, False)])
+    assert w.keywords == {}
+
+
+def test_cast_uses_top_five_and_score_uses_top_three():
+    cast = tuple((i, f"C{i}") for i in range(1, 8))
+    w = build_weights([DiaryFilm(m(1, cast=cast), 5.0, False)])
+    assert set(w.cast) == {1, 2, 3, 4, 5}
+    target = m(2, cast=tuple((i, f"C{i}") for i in range(1, 6)), release=None)
+    assert raw_fit(target, w) == 0.2 * 2.0
+
+
+def test_vote_average_never_influences_fit():
+    low = FilmMeta(1, ((10, "A"),), (), (), (), "1990-01-01", 1.0, 1)
+    high = FilmMeta(1, ((10, "A"),), (), (), (), "1990-01-01", 9.9, 999999)
+    w = build_weights([DiaryFilm(m(1, directors=((10, "A"),)), 5.0, False)])
+    assert raw_fit(low, w) == raw_fit(high, w)
