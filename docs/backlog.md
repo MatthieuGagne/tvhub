@@ -6,6 +6,9 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
+| **Now: bugs and quick fixes** ||||
+| #99 Search box behind the top bar; tab bar on the keyboard | Hurts every search since #81 | S | — |
+| #100 Saved app token kept out of the Settings input | The token leaks through the accessibility tree | S | — |
 | **Next: recommendations** ||||
 | #93 Seen sessions skill | Rates already-seen films 15 at a time: removes the obvious picks and gives the engine low ratings it never gets | S/M | — |
 | #94 Recommendation engine v2 | Core feature: less obvious picks, a new/old mix, feedback that teaches | L | — |
