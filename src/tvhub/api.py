@@ -197,12 +197,16 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.playlist(playlist_id)
 
     @app.post("/api/playlists/{playlist_id}/films")
-    def add_to_playlist(playlist_id: int, body: AddFilmBody) -> dict:
-        return hub.add_to_playlist(playlist_id, body.film_id)
+    def add_to_playlist(playlist_id: int, body: AddFilmBody, background: BackgroundTasks) -> dict:
+        result = hub.add_to_playlist(playlist_id, body.film_id)
+        background.add_task(hub.sync_letterboxd_quietly)
+        return result
 
     @app.delete("/api/playlists/{playlist_id}/films/{film_id}")
-    def remove_from_playlist(playlist_id: int, film_id: int) -> dict:
-        return hub.remove_from_playlist(playlist_id, film_id)
+    def remove_from_playlist(playlist_id: int, film_id: int, background: BackgroundTasks) -> dict:
+        result = hub.remove_from_playlist(playlist_id, film_id)
+        background.add_task(hub.sync_letterboxd_quietly)
+        return result
 
     @app.get("/api/diary")
     def diary() -> list[dict]:

@@ -52,6 +52,8 @@ class Runner:
         self.calls.append(args)
         if args[0] == "film":
             return FILM_JSON
+        if args[0] == "whoami":
+            return '{"username": "tester"}'
         if args[0] == "web":
             return PAGE_HTML
         if args[0] == "log":
@@ -186,9 +188,10 @@ def test_search_shows_library_tmdb_poster_over_justwatch(tmp_path: Path) -> None
 
 def test_film_detail_uses_cache_and_stored_justwatch_id(env) -> None:
     hub, _, runner, _ = env
+    calls_before = len(runner.calls)
     hub.film_detail(TMDB_REF)
     hub.film_detail(TMDB_REF)
-    assert runner.calls == []
+    assert runner.calls[calls_before:] == []
     assert hub.justwatch.find_calls == [("Night of the Living Dead", 1968, 10331)]
     assert hub.justwatch.title_calls == ["tm1", "tm1"]
 
@@ -489,8 +492,19 @@ def test_sync_letterboxd_reports_failures_then_posts(env) -> None:
     assert "session expired" in report["failed"][0]["error"]
     assert hub.letterboxd_status()["counts"]["failed"] == 1
     runner.fail_log = False
-    assert hub.sync_letterboxd() == {"synced": 1, "failed": []}
-    assert hub.sync_letterboxd() == {"synced": 0, "failed": []}
+    empty_watchlist = {"added": 0, "removed": 0, "failed": [], "unsynced": [], "error": None}
+    assert hub.sync_letterboxd() == {"synced": 1, "failed": [], "watchlist": empty_watchlist}
+    assert hub.sync_letterboxd() == {"synced": 0, "failed": [], "watchlist": empty_watchlist}
+
+
+def test_sync_letterboxd_mirrors_watchlist(env) -> None:
+    hub, *_ = env
+    fid = seed_slug(hub)
+    with hub._db() as conn:
+        playlist_id = library.local_playlist_id(conn, library.WATCHLIST)
+        library.add_playlist_entry(conn, playlist_id, fid, hub.now())
+    report = hub.sync_letterboxd()
+    assert report["watchlist"]["added"] == 1
 
 
 def test_startup_does_not_raise_when_pending_post_fails(tmp_path: Path) -> None:

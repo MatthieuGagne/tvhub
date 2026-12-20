@@ -26,6 +26,8 @@ def runner_factory(logged: list[list[str]]):
                 return f'<meta property="og:url" content="https://letterboxd.com/film/{slug}/">'
             tmdb = {"alpha": 101, "beta": 102}.get(path.strip("/").split("/")[-1], 0)
             return f'<body data-tmdb-id="{tmdb}">'
+        if args[0] == "whoami":
+            return '{"username": "tester"}'
         if args[0] == "log":
             return json.dumps({"id": "logged"})
         raise AssertionError(f"unexpected lbd call: {args}")
@@ -94,6 +96,7 @@ def make_client(tmp_path: Path, llm, logged: list[list[str]]) -> TestClient:
         letterboxd_sync=True,
     )
     hub.startup()
+    logged.clear()
     return TestClient(create_app(hub))
 
 

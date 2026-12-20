@@ -11,7 +11,7 @@ from .text import plain
 from .tmdb import GENRES, TmdbError
 
 STATUSES = ("seen", "abandoned", "vague", "not_seen", "want")
-WANT_PLAYLIST = "From seen sessions"
+WANT_PLAYLIST = library.WATCHLIST
 CANDIDATE_MIN_VOTES = 1000
 DISCOVER_PAGES = 5
 

@@ -32,6 +32,8 @@ def seed_slug(hub: Hub) -> int:
 def runner(args: list[str]) -> str:
     if args[0] == "film":
         return (FIXTURES / "lbd_film_notld.json").read_text(encoding="utf-8")
+    if args[0] == "whoami":
+        return '{"username": "tester"}'
     if args[0] == "web":
         return '<body data-tmdb-id="10331">'
     return ""
@@ -465,7 +467,7 @@ def test_add_film_to_playlist(setup, tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "t.db")
     with conn:
         heat = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
-        pid = conn.execute("INSERT INTO playlist (name, source) VALUES ('Watchlist', 'letterboxd')").lastrowid
+        pid = library.local_playlist_id(conn, library.WATCHLIST)
         conn.execute(
             "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, 0, ?)",
             (pid, heat, "2026-01-01T00:00:00+00:00"),
@@ -754,6 +756,29 @@ def test_log_then_background_sync(tmp_path: Path) -> None:
     assert status["enabled"] is True
     assert status["counts"]["synced"] == 1
     assert any(args[0] == "log" for args in calls)
+
+
+def test_playlist_edit_runs_watchlist_sync(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def run(args: list[str]) -> str:
+        calls.append(args)
+        return runner(args)
+
+    client = make_sync_client(tmp_path, run, letterboxd_sync=True)
+    pid = next(p["id"] for p in client.get("/api/playlists").json() if p["name"] == "Watchlist")
+    fid = film_id(client)
+
+    def watchlist_reads() -> list[list[str]]:
+        return [a for a in calls if a[:3] == ["web", "get", "/tester/watchlist/page/1/"]]
+
+    calls.clear()
+    assert client.post(f"/api/playlists/{pid}/films", json={"film_id": fid}).json() == {"added": True}
+    assert watchlist_reads()
+    assert ["web", "watchlist", "add", f"https://letterboxd.com/film/{SLUG}/"] in calls
+    calls.clear()
+    assert client.delete(f"/api/playlists/{pid}/films/{fid}").status_code == 200
+    assert watchlist_reads()
 
 
 def test_sync_disabled_returns_409_and_posts_nothing(tmp_path: Path) -> None:

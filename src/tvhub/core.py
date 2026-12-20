@@ -102,6 +102,17 @@ def utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _watchlist_dict(report) -> dict | None:
+    w = report.watchlist
+    if w is None:
+        return None
+    return {
+        "added": len(w.added), "removed": len(w.removed),
+        "failed": [{"film": f, "error": e} for f, e in w.failed],
+        "unsynced": w.unsynced, "error": w.error,
+    }
+
+
 class Hub:
     def __init__(
         self,
@@ -511,7 +522,11 @@ class Hub:
         if self.lb_sync is None:
             raise SyncDisabled("Letterboxd sync is off on this device")
         report = self.lb_sync.run()
-        return {"synced": report.synced, "failed": [{"id": i, "error": e} for i, e in report.failed]}
+        return {
+            "synced": report.synced,
+            "failed": [{"id": i, "error": e} for i, e in report.failed],
+            "watchlist": _watchlist_dict(report),
+        }
 
     def sync_letterboxd_quietly(self) -> None:
         if self.lb_sync is None:
@@ -523,6 +538,12 @@ class Hub:
             return
         if report.synced or report.failed:
             log.info("Letterboxd sync: %d copied, %d failed", report.synced, len(report.failed))
+        w = report.watchlist
+        if w is not None:
+            if w.added or w.removed or w.failed:
+                log.info("watchlist: +%d -%d, %d failed", len(w.added), len(w.removed), len(w.failed))
+            if w.error:
+                log.warning("watchlist: %s", w.error)
 
     def letterboxd_status(self) -> dict:
         with self._db() as conn:

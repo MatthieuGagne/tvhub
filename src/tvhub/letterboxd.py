@@ -12,6 +12,7 @@ from .models import LogRequest
 Runner = Callable[[list[str]], str]
 LBD_TIMEOUT_S = 60
 _TMDB_SLUG_RE = re.compile(r'<meta property="og:url" content="https://letterboxd\.com/film/([a-z0-9-]+)/"')
+_ITEM_SLUG_RE = re.compile(r'data-item-slug="([a-z0-9-]+)"')
 
 
 class LbdError(Exception):
@@ -31,6 +32,10 @@ class LbdNotFound(LbdError):
 
 def film_url(slug: str) -> str:
     return f"https://letterboxd.com/film/{slug}/"
+
+
+def parse_watchlist_html(page: str) -> list[str]:
+    return list(dict.fromkeys(_ITEM_SLUG_RE.findall(page)))
 
 
 def subprocess_runner(exe: str = "lbd") -> Runner:
@@ -87,6 +92,22 @@ class Letterboxd:
 
     def web_get(self, path: str) -> str:
         return self._run(["web", "get", path, "--format", "raw"])
+
+    def watchlist(self, username: str) -> list[str]:
+        slugs: list[str] = []
+        page = 1
+        while True:
+            found = parse_watchlist_html(self.web_get(f"/{username}/watchlist/page/{page}/"))
+            if not found:
+                return slugs
+            slugs.extend(found)
+            page += 1
+
+    def watchlist_add(self, slug: str) -> None:
+        self._run(["web", "watchlist", "add", film_url(slug)])
+
+    def watchlist_remove(self, slug: str) -> None:
+        self._run(["web", "watchlist", "remove", film_url(slug)])
 
     def log(self, slug: str, req: LogRequest, *, dry_run: bool = False) -> str:
         args = ["log", film_url(slug), "--date", req.watched_date.isoformat()]

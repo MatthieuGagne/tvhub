@@ -38,7 +38,7 @@ def legacy(path: Path) -> sqlite3.Connection:
 def test_migrates_legacy_database(tmp_path: Path) -> None:
     legacy(tmp_path / "t.db").close()
     conn = db.connect(tmp_path / "t.db")
-    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 1
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 2
     conn.execute("INSERT INTO film (title, fetched_at) VALUES ('No slug', ?)", (STUB,))  # slug now optional
     diary = {r["id"]: r for r in conn.execute("SELECT * FROM diary_entry")}
     assert (diary[10]["lb_sync_state"], diary[10]["lb_synced_at"]) == ("synced", "2026-01-02")
@@ -63,7 +63,7 @@ def test_migrates_legacy_database(tmp_path: Path) -> None:
 
 def test_fresh_database_gets_current_schema(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "new.db")
-    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 1
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 2
     conn.execute("INSERT INTO film (title, fetched_at) VALUES ('x', ?)", (STUB,))
 
 
@@ -73,6 +73,123 @@ def test_migration_is_idempotent(tmp_path: Path) -> None:
     db._schema_ready.clear()
     conn = db.connect(tmp_path / "t.db")
     assert conn.execute("SELECT COUNT(*) FROM schema_version").fetchone()[0] == 1
+
+
+def v1_db(path: Path) -> sqlite3.Connection:
+    """A v1 database: current schema, version row 1, the three to-watch playlists."""
+    conn = db.connect(path)
+    conn.execute("UPDATE schema_version SET version = 1")
+    conn.execute("DELETE FROM playlist")
+    films = {}
+    for name in ("a", "b", "c", "d", "e", "f"):
+        films[name] = conn.execute(
+            "INSERT INTO film (title, fetched_at) VALUES (?, ?)", (name, STUB)
+        ).lastrowid
+    conn.execute("INSERT INTO playlist (id, name, source, source_url) VALUES (1, 'Watchlist', 'letterboxd', 'https://letterboxd.com/u/watchlist/')")
+    conn.execute("INSERT INTO playlist (id, name, source, source_url) VALUES (2, 'À voir', 'letterboxd', 'https://boxd.it/x')")
+    conn.execute("INSERT INTO playlist (id, name, source) VALUES (6, 'From seen sessions', 'local')")
+    conn.execute("INSERT INTO playlist (id, name, source) VALUES (7, 'Other', 'local')")
+    rows = [
+        (1, films["a"], 0),
+        (2, films["b"], 0), (2, films["a"], 1), (2, films["c"], 2), (2, films["d"], 3),
+        (6, films["e"], 0), (6, films["b"], 1),
+        (7, films["f"], 0),
+    ]
+    conn.executemany(
+        "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, ?, ?)",
+        [(p, f, pos, STUB) for p, f, pos in rows],
+    )
+    conn.execute("INSERT INTO diary_entry (film_id, watched_date, origin) VALUES (?, '2026-01-01', 'app')", (films["c"],))
+    conn.execute("INSERT INTO seen_session_answer (film_id, status, answered_at) VALUES (?, 'seen', ?)", (films["d"], STUB))
+    conn.commit()
+    conn.close()
+    db._schema_ready.clear()
+    return films
+
+
+def titles(conn, name: str) -> list[str]:
+    return [r[0] for r in conn.execute(
+        """SELECT f.title FROM playlist_entry e JOIN film f ON f.id = e.film_id
+           JOIN playlist p ON p.id = e.playlist_id WHERE p.name = ? ORDER BY e.position""", (name,))]
+
+
+def test_v2_merges_to_watch_lists(tmp_path: Path) -> None:
+    v1_db(tmp_path / "t.db")
+    conn = db.connect(tmp_path / "t.db")
+    assert titles(conn, "Watchlist") == ["a", "b", "e"]
+    assert [r[0] for r in conn.execute("SELECT name FROM playlist ORDER BY id")] == ["Watchlist", "Other"]
+    assert titles(conn, "Other") == ["f"]
+    wl = conn.execute("SELECT * FROM playlist WHERE name = 'Watchlist'").fetchone()
+    assert (wl["source"], wl["source_url"], wl["remove_when_watched"]) == ("local", None, 1)
+    positions = [r[0] for r in conn.execute(
+        "SELECT position FROM playlist_entry WHERE playlist_id = ? ORDER BY position", (wl["id"],))]
+    assert positions == [0, 1, 2]
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 2
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_v2_is_idempotent(tmp_path: Path) -> None:
+    v1_db(tmp_path / "t.db")
+    db.connect(tmp_path / "t.db").close()
+    db._schema_ready.clear()
+    conn = db.connect(tmp_path / "t.db")
+    assert titles(conn, "Watchlist") == ["a", "b", "e"]
+
+
+def test_v2_creates_watchlist_when_missing(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "new.db")
+    rows = conn.execute("SELECT name, source, remove_when_watched FROM playlist").fetchall()
+    assert [tuple(r) for r in rows] == [("Watchlist", "local", 1)]
+
+
+def test_v2_keeps_abandoned_film_in_watchlist(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "t.db")
+    conn.execute("UPDATE schema_version SET version = 1")
+    conn.execute("DELETE FROM playlist")
+    film = conn.execute(
+        "INSERT INTO film (title, fetched_at) VALUES ('abandoned', ?)", (STUB,)
+    ).lastrowid
+    conn.execute("INSERT INTO playlist (id, name, source) VALUES (2, 'À voir', 'letterboxd')")
+    conn.execute(
+        "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (2, ?, 0, ?)",
+        (film, STUB),
+    )
+    conn.execute(
+        "INSERT INTO diary_entry (film_id, watched_date, origin, tags) VALUES (?, '2026-01-01', 'app', 'noir,abandoned')",
+        (film,),
+    )
+    conn.commit()
+    conn.close()
+    db._schema_ready.clear()
+    conn = db.connect(tmp_path / "t.db")
+    assert titles(conn, "Watchlist") == ["abandoned"]
+    assert [r[0] for r in conn.execute("SELECT name FROM playlist")] == ["Watchlist"]
+
+
+def test_v2_merges_extra_watchlist_playlists(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "t.db")
+    conn.execute("UPDATE schema_version SET version = 1")
+    conn.execute("DELETE FROM playlist")
+    films = {}
+    for name in ("a", "b", "c"):
+        films[name] = conn.execute(
+            "INSERT INTO film (title, fetched_at) VALUES (?, ?)", (name, STUB)
+        ).lastrowid
+    conn.execute("INSERT INTO playlist (id, name, source, source_url) VALUES (1, 'Watchlist', 'letterboxd', 'https://boxd.it/1')")
+    conn.execute("INSERT INTO playlist (id, name, source, source_url) VALUES (2, 'Watchlist', 'letterboxd', 'https://boxd.it/2')")
+    conn.execute("INSERT INTO playlist (id, name, source) VALUES (3, 'À voir', 'letterboxd')")
+    conn.executemany(
+        "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, 0, ?)",
+        [(1, films["a"], STUB), (2, films["b"], STUB), (3, films["c"], STUB)],
+    )
+    conn.commit()
+    conn.close()
+    db._schema_ready.clear()
+    conn = db.connect(tmp_path / "t.db")
+    assert titles(conn, "Watchlist") == ["a", "b", "c"]
+    assert [r[0] for r in conn.execute("SELECT name FROM playlist")] == ["Watchlist"]
+    wl = conn.execute("SELECT * FROM playlist WHERE name = 'Watchlist'").fetchone()
+    assert (wl["source"], wl["source_url"], wl["remove_when_watched"]) == ("local", None, 1)
 
 
 def test_refuses_duplicate_tmdb_ids(tmp_path: Path) -> None:

@@ -12,6 +12,8 @@ log = logging.getLogger(__name__)
 
 STUB_FETCHED_AT = "1970-01-01T00:00:00+00:00"
 
+WATCHLIST = "Watchlist"
+
 _TOUTV_COLUMNS = "kind, slug, key, title, info, tier"
 
 _SESSION_SELECT = (
@@ -151,6 +153,15 @@ def playlist_entries(conn: sqlite3.Connection, playlist_id: int) -> list[sqlite3
     ).fetchall()
 
 
+def watchlist_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        """SELECT f.id AS film_id, f.title, f.tmdb_id, f.letterboxd_slug
+           FROM playlist_entry e JOIN playlist p ON p.id = e.playlist_id JOIN film f ON f.id = e.film_id
+           WHERE p.source = 'local' AND p.name = ? ORDER BY e.position""",
+        (WATCHLIST,),
+    ).fetchall()
+
+
 def local_playlist_id(conn: sqlite3.Connection, name: str) -> int:
     """The id of the local playlist called `name`, creating it on first use."""
     row = conn.execute(
@@ -186,6 +197,14 @@ def remove_playlist_entry(conn: sqlite3.Connection, playlist_id: int, film_id: i
         (playlist_id, row["position"]),
     )
     return True
+
+
+def remove_watched_from_playlists(conn: sqlite3.Connection, film_id: int) -> int:
+    """Take a watched film out of every playlist that drops watched films."""
+    ids = [r["id"] for r in conn.execute(
+        """SELECT p.id FROM playlist p JOIN playlist_entry e ON e.playlist_id = p.id
+           WHERE p.remove_when_watched = 1 AND e.film_id = ?""", (film_id,))]
+    return sum(remove_playlist_entry(conn, pid, film_id) for pid in ids)
 
 
 def list_diary(conn: sqlite3.Connection) -> list[sqlite3.Row]:
@@ -406,6 +425,8 @@ def add_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, ori
             req.review, ",".join(req.tags) or None, origin,
         ),
     )
+    if "abandoned" not in req.tags:
+        remove_watched_from_playlists(conn, film_id)
     return cur.lastrowid
 
 
