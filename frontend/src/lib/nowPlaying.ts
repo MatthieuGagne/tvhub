@@ -6,9 +6,10 @@ export type TvNow = NowPlaying;
 export type NowView = {
   tv: TvNow | null;
   open: Session | null;
-  resume: Session | null;
   /** The open session is what the TV shows. */
   matched: boolean;
+  /** The open session is ≥ 90% through: "Finished" is preselected, never auto-logged. */
+  nearFinished: boolean;
   /** The matched stream is far shorter than the film: an ad is playing. */
   ad: boolean;
   /** The TV reports media from an active app: playing, paused or buffering. */
@@ -49,14 +50,31 @@ export function deriveNow(
   return {
     tv,
     open,
-    resume: sessions?.resume ?? null,
     matched,
     ad,
+    nearFinished: isNearFinished(open, tv, matched),
     media: tv !== null && tv.app !== null && Object.hasOwn(STATE_LABEL, tv.state),
     remaining_s,
     ends_at: remaining_s !== null && tv?.state === 'play' && !ad ? new Date(nowMs + remaining_s * 1000) : null,
     can_attach: !matched && app !== null && subscribed.includes(app.id),
   };
+}
+
+/** The open session is ≥ 90% through; Prime reports no duration, so the film's runtime stands in. */
+export function isNearFinished(session: Session | null, tv: TvNow | null, matched: boolean): boolean {
+  if (session === null) return false;
+  const runtime_s = session.runtime ? session.runtime * 60 : null;
+  let pos: number | null;
+  let dur: number | null;
+  if (matched && tv?.position_s != null) {
+    pos = tv.position_s;
+    dur = tv.duration_s ?? runtime_s;
+  } else {
+    pos = session.last_position_s;
+    dur = session.duration_s ?? runtime_s;
+  }
+  if (pos === null || dur === null || dur <= 0) return false;
+  return pos >= 0.9 * dur;
 }
 
 /** Whether a matched session's position should be written back now. */

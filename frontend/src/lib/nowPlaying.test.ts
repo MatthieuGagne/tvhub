@@ -34,13 +34,13 @@ const PRIME = { id: '13', name: 'Prime Video' };
 
 describe('deriveNow', () => {
   it('matches the open session on the active channel', () => {
-    const v = deriveNow(tvNow(), { open: session(), resume: null }, ['41468'], NOW);
+    const v = deriveNow(tvNow(), { open: session(), continue_watching: [] }, ['41468'], NOW);
     expect(v.matched).toBe(true);
     expect(v.can_attach).toBe(false);
   });
 
   it('does not match a session started on another app, and offers attach there', () => {
-    const v = deriveNow(tvNow({ app: PRIME }), { open: session(), resume: null }, ['41468', '13'], NOW);
+    const v = deriveNow(tvNow({ app: PRIME }), { open: session(), continue_watching: [] }, ['41468', '13'], NOW);
     expect(v.matched).toBe(false);
     expect(v.can_attach).toBe(true);
   });
@@ -76,27 +76,50 @@ describe('deriveNow', () => {
   });
 
   it('has no media without an active app even while buffering', () => {
-    const resume = session({ id: 2, status: 'unfinished' });
     const v = deriveNow(
       tvNow({ app: null, state: 'buffer', position_s: null, duration_s: 15 }),
-      { open: null, resume },
+      { open: null, continue_watching: [] },
       [],
       NOW,
     );
     expect(v.media).toBe(false);
-    expect(v.resume).toBe(resume);
   });
 
-  it('passes the resumable session through', () => {
-    const resume = session({ id: 2, status: 'unfinished' });
-    expect(deriveNow(null, { open: null, resume }, [], NOW).resume).toBe(resume);
+  it('preselects Finished once the session is 90% through', () => {
+    const open = session({ last_position_s: 5400, duration_s: 6000 });
+    expect(deriveNow(null, { open, continue_watching: [] }, [], NOW).nearFinished).toBe(true);
+    expect(
+      deriveNow(null, { open: session({ last_position_s: 5399, duration_s: 6000 }), continue_watching: [] }, [], NOW)
+        .nearFinished,
+    ).toBe(false);
+  });
+
+  it('falls back to the film runtime when the TV reports no duration', () => {
+    const open = session({ last_position_s: 5400, duration_s: null, runtime: 100 }); // 6000 s film
+    expect(deriveNow(null, { open, continue_watching: [] }, [], NOW).nearFinished).toBe(true);
+  });
+
+  it('preselects nothing without a position or any duration', () => {
+    const none = session({ last_position_s: null, duration_s: null, runtime: null });
+    expect(deriveNow(null, { open: none, continue_watching: [] }, [], NOW).nearFinished).toBe(false);
+    expect(
+      deriveNow(null, { open: session({ last_position_s: 100, duration_s: null, runtime: null }), continue_watching: [] }, [], NOW)
+        .nearFinished,
+    ).toBe(false);
+  });
+
+  it('reads the live TV position for a matched session', () => {
+    const open = session({ last_position_s: 100, duration_s: 6000, channel_id: '41468' });
+    const v = deriveNow(tvNow({ position_s: 5900, duration_s: 6000 }), { open, continue_watching: [] }, ['41468'], NOW);
+    expect(v.matched).toBe(true);
+    expect(v.nearFinished).toBe(true);
   });
 });
 
 describe('ads', () => {
   const tubi = { id: '41468', name: 'Tubi' };
   const film = session({ channel_id: '41468', runtime: 91 });
-  const sessions = { open: film, resume: null };
+  const sessions = { open: film, continue_watching: [] };
 
   it('a matched short stream is an ad', () => {
     const v = deriveNow({ app: tubi, state: 'play', position_s: 2, duration_s: 22 }, sessions, ['41468'], NOW);
@@ -113,7 +136,7 @@ describe('ads', () => {
 
   it('unknown runtime never flags an ad', () => {
     const open = session({ channel_id: '41468', runtime: null });
-    const v = deriveNow({ app: tubi, state: 'play', position_s: 2, duration_s: 22 }, { open, resume: null }, ['41468'], NOW);
+    const v = deriveNow({ app: tubi, state: 'play', position_s: 2, duration_s: 22 }, { open, continue_watching: [] }, ['41468'], NOW);
     expect(v.ad).toBe(false);
   });
 
@@ -125,7 +148,7 @@ describe('ads', () => {
 
 describe('statusLabel', () => {
   const label = (tv: TvNow | null, standby = false) =>
-    statusLabel(deriveNow(tv, { open: session(), resume: null }, [], NOW), standby);
+    statusLabel(deriveNow(tv, { open: session(), continue_watching: [] }, [], NOW), standby);
 
   it('reads Open for an app that is open but not playing, even with a session open', () => {
     expect(label(tvNow({ state: 'stop', position_s: null, duration_s: null }))).toBe('Open');
@@ -146,7 +169,7 @@ describe('statusLabel', () => {
   });
 
   it('reads Ad for a matched short stream', () => {
-    const v = deriveNow(tvNow({ duration_s: 60 }), { open: session({ runtime: 120 }), resume: null }, [], NOW);
+    const v = deriveNow(tvNow({ duration_s: 60 }), { open: session({ runtime: 120 }), continue_watching: [] }, [], NOW);
     expect(statusLabel(v, false)).toBe('Ad');
   });
 });

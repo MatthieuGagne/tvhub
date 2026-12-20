@@ -418,19 +418,19 @@ def test_close_session(env) -> None:
         hub.close(999, "not_watched")
 
 
-def test_current_sessions_open_and_resume(env) -> None:
+def test_current_sessions_open_and_continue_watching(env) -> None:
     hub, *_ = env
-    assert hub.current_sessions() == {"open": None, "resume": None}
+    assert hub.current_sessions() == {"open": None, "continue_watching": []}
     session_id, _ = hub.play(film_id(hub), "tubi", "open")
     current = hub.current_sessions()
-    assert current["resume"] is None
+    assert current["continue_watching"] == []
     assert (current["open"]["id"], current["open"]["year"], current["open"]["channel_id"]) == (session_id, 1968, "41468")
     with hub._db() as conn:
         runtime = library.get_film(conn, film_id(hub))["runtime"]
     assert "runtime" in current["open"]
     assert current["open"]["runtime"] == runtime
     hub.close(session_id, "unfinished")
-    assert hub.current_sessions() == {"open": None, "resume": hub.session(session_id)}
+    assert hub.current_sessions() == {"open": None, "continue_watching": [hub.session(session_id)]}
 
 
 def test_attach_creates_open_session_and_closes_previous(env) -> None:
@@ -480,6 +480,21 @@ def test_log_saves_to_diary_and_finishes_session(env) -> None:
     assert (s["status"], s["diary_entry_id"]) == ("finished", result["diary_entry_id"])
     with pytest.raises(Conflict):
         hub.log(session_id, LogRequest(date(2026, 12, 16)))
+
+
+def test_log_closes_earlier_unfinished_sessions(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    # A film left unfinished, then played again and finished.
+    earlier, _ = hub.play(fid, "tubi", "open")
+    hub.close(earlier, "unfinished")
+    later, _ = hub.play(fid, "tubi", "open")
+    result = hub.log(later, LogRequest(date(2026, 12, 16)))
+    assert hub.session(earlier)["status"] == "finished"
+    assert hub.session(earlier)["diary_entry_id"] is None  # one entry, only on the logged session
+    assert hub.session(later)["diary_entry_id"] == result["diary_entry_id"]
+    assert hub.current_sessions()["continue_watching"] == []
+    assert len(hub.diary()) == 1
 
 
 def test_sync_letterboxd_reports_failures_then_posts(env) -> None:

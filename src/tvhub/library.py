@@ -465,12 +465,14 @@ def latest_open_session(conn: sqlite3.Connection) -> sqlite3.Row | None:
     ).fetchone()
 
 
-def resumable_session(conn: sqlite3.Connection) -> sqlite3.Row | None:
-    """The most recently started closed session, when it was left unfinished."""
-    row = conn.execute(
-        f"{_SESSION_SELECT} WHERE s.status != 'playing' ORDER BY s.started_at DESC, s.id DESC LIMIT 1"
-    ).fetchone()
-    return row if row is not None and row["status"] == "unfinished" else None
+def unfinished_sessions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """One row per film whose latest session is unfinished, most recent first."""
+    return conn.execute(
+        f"{_SESSION_SELECT} WHERE s.status = 'unfinished' AND s.id = ("
+        "SELECT s2.id FROM play_session s2 WHERE s2.film_id = s.film_id "
+        "ORDER BY s2.started_at DESC, s2.id DESC LIMIT 1) "
+        "ORDER BY s.started_at DESC, s.id DESC"
+    ).fetchall()
 
 
 def set_launch_check(conn: sqlite3.Connection, session_id: int, result: str) -> None:
@@ -497,6 +499,18 @@ def close_session(
 
 def close_open_sessions(conn: sqlite3.Connection, status: str, now: str) -> None:
     conn.execute("UPDATE play_session SET status = ?, ended_at = ? WHERE status = 'playing'", (status, now))
+
+
+def close_unfinished_sessions(
+    conn: sqlite3.Connection, film_id: int, now: str, except_id: int | None = None
+) -> int:
+    """Close every unfinished session of the film except `except_id`; they are finished now."""
+    cur = conn.execute(
+        "UPDATE play_session SET status = 'finished', ended_at = ? "
+        "WHERE film_id = ? AND status = 'unfinished' AND id != ?",
+        (now, film_id, except_id),
+    )
+    return cur.rowcount
 
 
 def add_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str) -> int:

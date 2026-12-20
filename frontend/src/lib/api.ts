@@ -84,7 +84,7 @@ export type Session = {
   channel_id: string | null;
 };
 
-export type CurrentSessions = { open: Session | null; resume: Session | null };
+export type CurrentSessions = { open: Session | null; continue_watching: Session[] };
 
 export type TvState = 'connected' | 'unreachable' | 'control_disabled' | 'remote';
 export type PostLaunch = { key: string; settle_s: number; attempts: number; retry_s: number };
