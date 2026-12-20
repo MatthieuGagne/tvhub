@@ -39,18 +39,21 @@ def request_from_row(row) -> LogRequest:
     )
 
 
+def _short_link(lid: str) -> str:
+    """Entry ids are stored as boxd.it short links, the form the Letterboxd import uses."""
+    return f"https://boxd.it/{lid}"
+
+
 def _entry_id(output: str) -> str | None:
+    """`lbd log` prints the API response: {"logEntry": {"id": "<viewing LID>", ...}}."""
     try:
         data = json.loads(output)
     except ValueError:
         return None
-    if not isinstance(data, dict):
-        return None
-    entry = data.get("logEntry")
+    entry = data.get("logEntry") if isinstance(data, dict) else None
     if isinstance(entry, dict) and entry.get("id") is not None:
-        return str(entry["id"])
-    value = data.get("id")
-    return str(value) if value is not None else None
+        return _short_link(str(entry["id"]))
+    return None
 
 
 @dataclass(frozen=True)
@@ -125,7 +128,7 @@ def parse_diary_html(page: str) -> list[DiaryEntry]:
                 slug=html.unescape(slug_match.group(1)),
                 watched_date=f"{year:04d}-{month:02d}-{day:02d}",
                 rating=_row_rating(row),
-                entry_id=entry_id,
+                entry_id=_short_link(entry_id),
             )
         )
     return entries

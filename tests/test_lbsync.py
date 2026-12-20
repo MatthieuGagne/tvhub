@@ -80,7 +80,7 @@ def test_posts_pending_and_resolves_slug(setup) -> None:
     connect, lb, sync, (e1, e2) = setup
     report = sync.run()
     assert lb.posted == [("alien", date(2026, 12, 1))]
-    assert (state(connect, e1)["lb_sync_state"], state(connect, e1)["lb_entry_id"]) == ("synced", "lb-1")
+    assert (state(connect, e1)["lb_sync_state"], state(connect, e1)["lb_entry_id"]) == ("synced", "https://boxd.it/lb-1")
     assert state(connect, e2)["lb_sync_state"] == "failed"
     assert "not on Letterboxd" in state(connect, e2)["lb_error"]
     assert report.synced == 1 and [f[0] for f in report.failed] == [e2]
@@ -203,18 +203,18 @@ def test_edit_during_post_stays_dirty(setup) -> None:
 
 def test_entry_id_parses_lbd_log_fixture() -> None:
     output = (FIXTURES / "lb_log_entry.json").read_text(encoding="utf-8")
-    assert _entry_id(output) == "fqHMA7"
+    assert _entry_id(output) == "https://boxd.it/fqHMA7"
 
 
 def test_parse_diary_html_reads_viewing_lids() -> None:
     entries = parse_diary_html((FIXTURES / "lb_diary_page_1.html").read_text(encoding="utf-8"))
     assert [(e.slug, e.watched_date, e.rating, e.entry_id) for e in entries] == [
-        ("alien", "2026-12-01", 5.0, "hU2EAH"),
-        ("orphan", "2026-12-02", None, "orphanlid"),
-        ("stalker", "2026-12-04", 3.0, "stalker1"),
-        ("stalker", "2026-12-04", 2.0, "stalker2"),
-        ("tie", "2026-12-06", 4.5, "tie45"),
-        ("tie", "2026-12-06", 3.5, "tie35"),
+        ("alien", "2026-12-01", 5.0, "https://boxd.it/hU2EAH"),
+        ("orphan", "2026-12-02", None, "https://boxd.it/orphanlid"),
+        ("stalker", "2026-12-04", 3.0, "https://boxd.it/stalker1"),
+        ("stalker", "2026-12-04", 2.0, "https://boxd.it/stalker2"),
+        ("tie", "2026-12-06", 4.5, "https://boxd.it/tie45"),
+        ("tie", "2026-12-06", 3.5, "https://boxd.it/tie35"),
     ]
 
 
@@ -262,9 +262,9 @@ def test_backfill_entry_ids_matches_by_film_date_and_paginates(tmp_path: Path) -
     assert set(report.unmatched) == {entries["unmatched"]}
     assert set(report.ambiguous) == {entries["ambig"]}
     assert lb.page_calls == ["/tester/films/diary/", "/tester/films/diary/page/2/"]
-    assert state(connect, entries["alien"])["lb_entry_id"] == "hU2EAH"
-    assert state(connect, entries["tie"])["lb_entry_id"] == "tie45"
-    assert state(connect, entries["heat"])["lb_entry_id"] == "paGe2id"
+    assert state(connect, entries["alien"])["lb_entry_id"] == "https://boxd.it/hU2EAH"
+    assert state(connect, entries["tie"])["lb_entry_id"] == "https://boxd.it/tie45"
+    assert state(connect, entries["heat"])["lb_entry_id"] == "https://boxd.it/paGe2id"
     assert state(connect, entries["ambig"])["lb_entry_id"] is None
     assert state(connect, entries["unmatched"])["lb_entry_id"] is None
     assert state(connect, entries["pending"])["lb_entry_id"] is None
@@ -293,4 +293,4 @@ def test_backfill_entry_ids_stops_when_all_matched_and_dry_run(tmp_path: Path) -
     assert state(connect, entry_id)["lb_entry_id"] is None
 
     assert sync.backfill_entry_ids().updated == 1
-    assert state(connect, entry_id)["lb_entry_id"] == "hU2EAH"
+    assert state(connect, entry_id)["lb_entry_id"] == "https://boxd.it/hU2EAH"
