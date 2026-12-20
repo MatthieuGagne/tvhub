@@ -253,3 +253,30 @@ def test_replace_toutv_titles_replaces_reordered_and_changed_catalog(conn) -> No
     assert [tuple(r) for r in rows] == [
         (t.kind, t.slug, t.key, t.title, t.info, t.tier, LATER) for t in changed
     ]
+
+
+def test_upsert_recommendation_exclusions_batches_and_keeps_stronger_kinds(conn) -> None:
+    with conn:
+        films = [
+            library.find_or_create_film(conn, title=f"Film {i}", year=2000, tmdb_id=i)
+            for i in range(4)
+        ]
+        library.upsert_recommendation_exclusion(conn, films[0], "seen", NOW, None)
+        library.upsert_recommendation_exclusion(conn, films[1], "dismissed", NOW, None)
+        library.upsert_recommendation_exclusion(conn, films[2], "shown", NOW, LATER)
+    spy = _StatementSpy(conn)
+    with conn:
+        library.upsert_recommendation_exclusions(spy, films, "shown", LATER, LATER)
+    assert len(spy.writes) == 1
+    rows = conn.execute(
+        "SELECT film_id, kind, created_at, expires_at FROM recommendation_exclusion"
+    ).fetchall()
+    by_film = {r["film_id"]: r for r in rows}
+    assert (by_film[films[0]]["kind"], by_film[films[0]]["created_at"]) == ("seen", NOW)
+    assert (by_film[films[1]]["kind"], by_film[films[1]]["created_at"]) == ("dismissed", NOW)
+    assert (
+        by_film[films[2]]["kind"],
+        by_film[films[2]]["created_at"],
+        by_film[films[2]]["expires_at"],
+    ) == ("shown", LATER, LATER)
+    assert (by_film[films[3]]["kind"], by_film[films[3]]["expires_at"]) == ("shown", LATER)

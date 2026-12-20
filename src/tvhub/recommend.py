@@ -255,10 +255,12 @@ class RecommendationEngine:
 
     def latest(self) -> dict:
         with self._db() as conn:
-            self._fail_interrupted(conn)
+            running = library.latest_recommendation_batch(conn, "running")
+            if running is not None:
+                self._fail_interrupted(conn)
+                running = library.latest_recommendation_batch(conn, "running")
             ok = library.latest_recommendation_batch(conn, "ok")
             attempt = library.latest_recommendation_batch(conn)
-            running = library.latest_recommendation_batch(conn, "running")
             items = [dict(r) for r in library.recommendation_items(conn, ok["id"])] if ok else []
             maybe_later = [dict(r) for r in library.maybe_later_items(conn, self.now())]
         if running is not None:
@@ -314,7 +316,7 @@ class RecommendationEngine:
         stats: dict | None = None
         try:
             picks, stats = self._run(batch_id)
-            self._persist(batch_id, picks)
+            self._persist(batch_id, picks, stats)
         except Exception as e:
             log.warning("recommendation refresh %d failed: %s", batch_id, e)
             failed_stats = stats if stats is not None else self._last_stats
@@ -328,11 +330,6 @@ class RecommendationEngine:
                     stats=json.dumps(failed_stats) if failed_stats is not None else None,
                 )
             raise
-        else:
-            with self._db() as conn:
-                library.finish_recommendation_batch(
-                    conn, batch_id, "ok", note=self._note, stats=json.dumps(stats)
-                )
 
     def _run(self, batch_id: int) -> tuple[list[Pick], dict]:
         excluded_tmdb, excluded_titles = self._collect_exclusions()
@@ -508,6 +505,7 @@ class RecommendationEngine:
             for slot in SLOTS
         }
         resolved_picks: dict[int, tuple[ResolvedFilm, tuple[str, ...]]] = {}
+        picked_tmdb_ids: set[int] = set()
 
         def available(candidate: Candidate) -> bool:
             resolved = resolve_pick(self.justwatch, candidate.title, candidate.year)
@@ -517,10 +515,14 @@ class RecommendationEngine:
             if resolved.tmdb_id in excluded_tmdb or plain(resolved.title) in excluded_titles:
                 drops["excluded"] += 1
                 return False
+            if resolved.tmdb_id in picked_tmdb_ids:
+                drops["duplicate"] += 1
+                return False
             available_ids = tuple(sid for sid in resolved.available if sid in self.subscribed)
             if not available_ids:
                 drops["unavailable"] += 1
                 return False
+            picked_tmdb_ids.add(resolved.tmdb_id)
             resolved_picks[candidate.tmdb_id] = (
                 resolved,
                 tuple(rule_for(sid).name for sid in available_ids),
@@ -705,9 +707,11 @@ class RecommendationEngine:
         ids = {slot: [line.tmdb_id for line in shortlist.get(slot, [])] for slot in SLOTS}
         return parse_ranking(data, ids)
 
-    def _persist(self, batch_id: int, picks: Sequence[Pick]) -> None:
+    def _persist(self, batch_id: int, picks: Sequence[Pick], stats: dict) -> None:
         now = self.now()
         expires_at = self._future(self.config.cooldown_days)
+        rows: list[library.ItemRow] = []
+        film_ids: list[int] = []
         with self._db() as conn:
             for position, pick in enumerate(picks):
                 candidate = pick.candidate
@@ -723,30 +727,30 @@ class RecommendationEngine:
                 library.set_justwatch_match(conn, film_id, resolved.justwatch_id)
                 if resolved.poster_url is not None:
                     library.set_film_poster(conn, film_id, resolved.poster_url)
-                available = ", ".join(pick.available) or None
-                library.add_recommendation_item(
-                    conn,
-                    batch_id,
-                    position,
-                    film_id,
-                    resolved.title,
-                    resolved.year,
-                    resolved.poster_url,
-                    available,
-                    candidate.source,
-                    candidate.score,
-                    None,
-                    None,
-                    candidate.reason,
-                    slot=candidate.slot,
-                    taste_score=candidate.taste,
-                    director_boost=candidate.boost,
-                    llm_rank_score=candidate.llm_rank,
-                    vote_average=candidate.meta.vote_average,
-                    vote_count=candidate.meta.vote_count,
+                rows.append(
+                    library.ItemRow(
+                        position=position,
+                        film_id=film_id,
+                        title=resolved.title,
+                        year=resolved.year,
+                        poster_url=resolved.poster_url,
+                        available=", ".join(pick.available) or None,
+                        source=candidate.source,
+                        score=candidate.score,
+                        pool_score=None,
+                        llm_confidence=None,
+                        reason=candidate.reason,
+                        slot=candidate.slot,
+                        taste_score=candidate.taste,
+                        director_boost=candidate.boost,
+                        llm_rank_score=candidate.llm_rank,
+                        vote_average=candidate.meta.vote_average,
+                        vote_count=candidate.meta.vote_count,
+                    )
                 )
-                library.upsert_recommendation_exclusion(conn, film_id, "shown", now, expires_at)
-                # One transaction per pick: Turso rolls back an interactive transaction that stays
-                # open too long, and a whole batch is ~90 remote round trips. Readers only show
-                # items of batches marked "ok", so a partial failed batch stays invisible.
-                conn.commit()
+                film_ids.append(film_id)
+            library.add_recommendation_items(conn, batch_id, rows)
+            library.upsert_recommendation_exclusions(conn, film_ids, "shown", now, expires_at)
+            library.finish_recommendation_batch(
+                conn, batch_id, "ok", note=self._note, stats=json.dumps(stats)
+            )

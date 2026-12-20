@@ -757,3 +757,132 @@ def test_interrupted_refresh_is_failed_after_timeout(tmp_path: Path):
     assert latest["status"] == "failed"
     assert "interrupted" in latest["last_error"]
     assert engine.start_refresh() != stuck
+
+
+def test_failed_refresh_writes_no_shown_exclusions(tmp_path: Path, monkeypatch):
+    tmdb = setup_tmdb()
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"gem": [{"id": 101, "reason": "a"}, {"id": 102, "reason": "b"}]}},
+    ])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, config=cfg)
+    seed_film(tmp_path)
+    real = library.set_justwatch_match
+    calls = 0
+
+    def flaky(conn, film_id, justwatch_id):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("persist boom")
+        return real(conn, film_id, justwatch_id)
+
+    monkeypatch.setattr(library, "set_justwatch_match", flaky)
+    with pytest.raises(RuntimeError, match="persist boom"):
+        engine.refresh()
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        items = conn.execute("SELECT COUNT(*) AS n FROM recommendation_item").fetchone()["n"]
+        shown = conn.execute(
+            "SELECT COUNT(*) AS n FROM recommendation_exclusion WHERE kind = 'shown'"
+        ).fetchone()["n"]
+        batch = library.latest_recommendation_batch(conn)
+    finally:
+        conn.close()
+    assert items == 0
+    assert shown == 0
+    assert batch["status"] == "failed"
+    assert "persist boom" in batch["error"]
+
+
+def test_latest_does_not_write_without_running_batch(tmp_path: Path, monkeypatch):
+    engine, _, _ = make_engine(tmp_path, FakeLLM([]))
+    called = []
+    monkeypatch.setattr(
+        library, "fail_stale_recommendation_batches", lambda *a: called.append(a) or 0
+    )
+    engine.latest()
+    assert called == []
+
+
+def test_candidates_resolving_to_same_justwatch_film_are_deduplicated(tmp_path: Path):
+    tmdb = setup_tmdb()
+    jw = FakeJustWatch({
+        "alpha": (SearchHit("Alpha", 2000, None, 101, "tm-1"), (TUBI,)),
+        "beta": (SearchHit("Beta", 2001, None, 101, "tm-1"), (TUBI,)),
+    })
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"gem": [{"id": 101, "reason": "a"}, {"id": 102, "reason": "b"}]}},
+    ])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    assert [i["title"] for i in result["items"]] == ["Alpha"]
+    assert batch_stats(result)["drops"]["duplicate"] == 1
+
+
+class _ConnectionSpy:
+    def __init__(self, inner) -> None:
+        self._inner = inner
+        self.statements: list[str] = []
+
+    def execute(self, sql, params=()):
+        self.statements.append(sql)
+        return self._inner.execute(sql, params)
+
+    def __enter__(self):
+        self._inner.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        return self._inner.__exit__(*exc)
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+def test_persist_batches_item_and_exclusion_inserts(tmp_path: Path, monkeypatch):
+    tmdb = setup_tmdb()
+    gamma = add_movie(tmdb, 301, "Gamma", 1998, votes=600, release_date="1998-01-01")
+    tmdb.recs[1].append(gamma)
+    jw = FakeJustWatch(default_hits() | jw_hits((301, "Gamma", 1998, (TUBI,))))
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"gem": [
+            {"id": 101, "reason": "a"},
+            {"id": 102, "reason": "b"},
+            {"id": 301, "reason": "c"},
+        ]}},
+    ])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=3, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    spies: list[_ConnectionSpy] = []
+    real_connect = db.connect
+
+    def spy_connect(*args, **kwargs):
+        spy = _ConnectionSpy(real_connect(*args, **kwargs))
+        spies.append(spy)
+        return spy
+
+    monkeypatch.setattr(db, "connect", spy_connect)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    assert len(result["items"]) == 3
+    statements = [sql for spy in spies for sql in spy.statements]
+    item_inserts = [sql for sql in statements if "INSERT INTO recommendation_item" in sql]
+    exclusion_inserts = [sql for sql in statements if "INSERT INTO recommendation_exclusion" in sql]
+    assert len(item_inserts) == 1
+    assert item_inserts[0].count("?") == 18 * 3
+    assert len(exclusion_inserts) == 1
+    assert exclusion_inserts[0].count("?") == 4 * 3
