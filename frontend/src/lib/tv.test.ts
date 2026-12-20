@@ -18,6 +18,9 @@ vi.mock('./mdns', () => mdnsMock);
 const launchMock = vi.hoisted(() => ({ runAction: vi.fn(), verify: vi.fn() }));
 vi.mock('./launch', () => launchMock);
 
+const wolMock = vi.hoisted(() => ({ sendWake: vi.fn() }));
+vi.mock('./wol', () => wolMock);
+
 import { describe as describeError } from './api';
 import { tv } from './tv';
 
@@ -66,6 +69,7 @@ beforeEach(() => {
   httpMock.get.mockRejectedValue(new Error('network'));
   httpMock.post.mockRejectedValue(new Error('network'));
   httpMock.getDataUrl.mockResolvedValue('data:image/png;base64,AAA');
+  wolMock.sendWake.mockResolvedValue(undefined);
   discoverMock.mockResolvedValue([]);
   launchMock.runAction.mockResolvedValue(undefined);
   launchMock.verify.mockResolvedValue({ ok: true, position_s: 1, duration_s: 2 });
@@ -231,6 +235,66 @@ describe('tv façade (native)', () => {
   it('choose stores the TV in settings', () => {
     tv.choose({ ip: '192.168.1.66', name: 'Sharp Roku TV' });
     expect(loadSettings()).toMatchObject({ tvIp: '192.168.1.66', tvName: 'Sharp Roku TV' });
+  });
+
+  const DEVICE_INFO =
+    '<device-info><network-type>wifi</network-type><wifi-mac>d8:31:34:aa:bb:cc</wifi-mac><user-device-name>Salon</user-device-name></device-info>';
+
+  it('status is standby when a remembered TV stops answering', async () => {
+    setTv();
+    httpMock.get.mockResolvedValueOnce({ status: 200, text: DEVICE_INFO });
+    expect(await tv.status()).toBe('connected');
+    httpMock.get.mockRejectedValue(new Error('timeout'));
+    expect(await tv.status()).toBe('standby');
+  });
+
+  it('status stays unreachable when the MAC was never seen', async () => {
+    setTv();
+    expect(await tv.status()).toBe('unreachable');
+  });
+
+  it('wake sends WoL, waits for device-info, then PowerOn', async () => {
+    vi.useFakeTimers();
+    try {
+      setTv();
+      httpMock.get.mockResolvedValueOnce({ status: 200, text: DEVICE_INFO });
+      await tv.status();
+      httpMock.get.mockReset();
+      httpMock.get
+        .mockRejectedValueOnce(new Error('timeout'))
+        .mockRejectedValueOnce(new Error('timeout'))
+        .mockResolvedValue({ status: 200, text: DEVICE_INFO });
+      httpMock.post.mockResolvedValue({ status: 200, text: '' });
+      const woke = tv.wake();
+      await vi.advanceTimersByTimeAsync(5000);
+      await woke;
+      expect(wolMock.sendWake).toHaveBeenCalledWith('d8:31:34:aa:bb:cc', '192.168.1.66');
+      expect(httpMock.post).toHaveBeenCalledWith('http://192.168.1.66:8060/keypress/PowerOn', expect.any(Number));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('wake gives up after 15 s without sending PowerOn', async () => {
+    vi.useFakeTimers();
+    try {
+      setTv();
+      httpMock.get.mockResolvedValueOnce({ status: 200, text: DEVICE_INFO });
+      await tv.status();
+      httpMock.get.mockRejectedValue(new Error('timeout'));
+      const woke = expect(tv.wake()).rejects.toBeInstanceOf(RokuUnreachable);
+      await vi.advanceTimersByTimeAsync(20_000);
+      await woke;
+      expect(httpMock.post).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('wake refuses without a remembered MAC', async () => {
+    setTv();
+    await expect(tv.wake()).rejects.toBeInstanceOf(RokuUnreachable);
+    expect(wolMock.sendWake).not.toHaveBeenCalled();
   });
 });
 

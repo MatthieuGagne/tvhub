@@ -8,6 +8,7 @@ import {
   type TouTvKind,
   type TvState,
 } from './api';
+import { deviceAt, rememberDevice } from './devices';
 import { discover, type FoundTv } from './discovery';
 import { runAction, verify } from './launch';
 import { zeroconfMdns } from './mdns';
@@ -21,11 +22,14 @@ import {
   RokuUnreachable,
 } from './roku';
 import { loadSettings, saveSettings } from './settings';
+import { sendWake } from './wol';
 
-export type TvStatus = 'connected' | 'unreachable' | 'control_disabled' | 'not_set';
+export type TvStatus = 'connected' | 'standby' | 'unreachable' | 'control_disabled' | 'not_set';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const POLL_MS = 2000;
+const WAKE_TIMEOUT_MS = 15_000; // the real TV answered ~8 s after WoL (#71)
+const WAKE_POLL_MS = 1000;
 
 function roku(): RokuClient {
   const { tvIp } = loadSettings();
@@ -84,12 +88,13 @@ function mapBrowserStatus(state: TvState): TvStatus {
 async function nativeStatus(): Promise<TvStatus> {
   if (!loadSettings().tvIp) return 'not_set';
   try {
-    await withTv((r) => r.deviceInfo());
+    const info = await withTv((r) => r.deviceInfo());
+    rememberDevice(loadSettings().tvIp as string, info); // withTv may have moved tvIp
     return 'connected';
   } catch (e) {
     if (e instanceof RokuControlDisabled) return 'control_disabled';
-    if (e instanceof RokuError) return 'unreachable';
-    return 'unreachable';
+    const { tvIp } = loadSettings();
+    return tvIp && deviceAt(tvIp) ? 'standby' : 'unreachable';
   }
 }
 
@@ -171,5 +176,24 @@ export const tv = {
 
   choose(found: FoundTv): void {
     saveSettings({ tvIp: found.ip, tvName: found.name });
+  },
+
+  /** Android app: Wake-on-LAN, wait for ECP to answer, then turn the screen on (#71). */
+  async wake(): Promise<void> {
+    const { tvIp } = loadSettings();
+    const device = tvIp ? deviceAt(tvIp) : undefined;
+    if (!tvIp || !device) throw new RokuUnreachable('TV MAC unknown: connect to the TV once while it is on');
+    await sendWake(device.mac, tvIp);
+    const r = roku();
+    for (const end = Date.now() + WAKE_TIMEOUT_MS; Date.now() < end; await sleep(WAKE_POLL_MS)) {
+      try {
+        await r.deviceInfo();
+        await r.keypress('PowerOn');
+        return;
+      } catch (e) {
+        if (!(e instanceof RokuUnreachable)) throw e;
+      }
+    }
+    throw new RokuUnreachable('TV did not wake up');
   },
 };

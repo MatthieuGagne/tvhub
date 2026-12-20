@@ -27,6 +27,7 @@
 
   const TV_LABEL: Record<HeaderTv, string> = {
     connected: 'TV connected',
+    standby: 'TV in standby',
     unreachable: 'TV unreachable',
     control_disabled: 'TV control disabled',
     remote: '',
