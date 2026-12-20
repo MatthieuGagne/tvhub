@@ -6,13 +6,14 @@ description: Use when the user wants a "seen session" or to rate films they've s
 # Seen session
 
 ## Overview
-Run a "seen session" with the user: pick 15 varied films they have not logged or answered yet, present them in three `ask` forms of 5, and record each answer with `tvhub films answer`. Seen and abandoned answers are dated today and sync to Letterboxd automatically via the app.
+Run a "seen session" with the user: pick 15 varied films they have not logged or answered yet, present them in three `ask` forms of 5, record each answer with `tvhub films answer`, and then run the Letterboxd sync so the seen and abandoned diary entries are copied over.
 
 ## Rules
 - Run every command from the repo root (`C:/Code/tvhub`) with `uv run tvhub ...`.
 - Never read the database, `config.toml`, credentials or tokens.
 - Never run `lbd` directly.
 - The user's liked flag is `--liked`.
+- Seen/abandoned entries are dated today and need `uv run tvhub letterboxd sync` to reach Letterboxd; there is no automatic sync for CLI writes.
 
 ## Steps
 
@@ -46,10 +47,10 @@ Compact example form for one film:
   <fieldset>
     <legend>Jaws (1975) — Steven Spielberg</legend>
     <label><input type="radio" name="answer_578" value="seen"> Seen</label>
-    <label><input type="radio" name="answer_578" value="abandoned"> Seen stopped/hated it</label>
-    <label><input type="radio" name="answer_578" value="vague"> Seen don't remember well</label>
+    <label><input type="radio" name="answer_578" value="abandoned"> Seen, stopped / hated it</label>
+    <label><input type="radio" name="answer_578" value="vague"> Seen, don't remember well</label>
     <label><input type="radio" name="answer_578" value="not_seen"> Not seen</label>
-    <label><input type="radio" name="answer_578" value="want"> Not seen want it</label>
+    <label><input type="radio" name="answer_578" value="want"> Not seen, want it</label>
     <label><input type="radio" name="answer_578" value="skip" checked> Skip</label>
     Rating:
     <select name="rating_578">
@@ -73,19 +74,26 @@ Compact example form for one film:
 
 ### 4. Record each answer
 The form returns JSON `{name: value}`, e.g. `{"answer_578": "seen", "rating_578": "4", "review_578": "Great", "liked_578": "true"}`. For each film:
-- `skip` → make no call.
-- `seen` → `uv run tvhub films answer <tmdb_id> seen --rating <R> [--review "<TEXT>"] [--liked]`. A rating is required: if `rating_<tmdb_id>` is empty, re-ask that film (a small `ask` form or follow-up question) before recording.
-- `abandoned` → `uv run tvhub films answer <tmdb_id> abandoned [--rating <R>] [--review "<TEXT>"] [--liked]` (rating optional; "Seen stopped/hated it").
-- `vague` → `uv run tvhub films answer <tmdb_id> vague` ("Seen don't remember well").
-- `not_seen` → `uv run tvhub films answer <tmdb_id> not_seen`.
-- `want` → `uv run tvhub films answer <tmdb_id> want` ("Not seen want it"; added to a playlist).
+- `skip` (Skip) → make no call.
+- `seen` (Seen) → `uv run tvhub films answer <tmdb_id> seen --rating <R> [--review "<TEXT>"] [--liked]`. A rating is required: if `rating_<tmdb_id>` is empty, re-ask that film (a small `ask` form or follow-up question) before recording.
+- `abandoned` (Seen, stopped / hated it) → `uv run tvhub films answer <tmdb_id> abandoned [--rating <R>] [--review "<TEXT>"] [--liked]` (rating optional).
+- `vague` (Seen, don't remember well) → `uv run tvhub films answer <tmdb_id> vague`.
+- `not_seen` (Not seen) → `uv run tvhub films answer <tmdb_id> not_seen`.
+- `want` (Not seen, want it) → `uv run tvhub films answer <tmdb_id> want` (added to a playlist).
 - If the answer came back via "Other" text, treat it as a review note (attach to that film's selected answer) or re-ask the film.
 
 Ratings must be 0.5–5.0 in steps of 0.5. Pass `--review` only when non-empty, `--liked` only when the checkbox was checked. Each command prints a JSON object; on an error, report it and retry that film once with corrected input.
+
+### 4b. Sync to Letterboxd
+`tvhub films answer` only leaves seen/abandoned diary entries pending; the sync does not run automatically for CLI writes. After recording each form's answers (and once more before the summary if anything was recorded since the last sync), run:
+```bash
+uv run tvhub letterboxd sync
+```
+It prints a line like `copied N, failed M`. Report the result to the user, including any failures (do not hide them). This is tvhub's own sync command — still never run `lbd` directly.
 
 ### 5. Summarise
 After all three forms, end with a single summary line in this form:
 
 `8 seen (avg 4.1), 3 want, 2 not seen, 2 skipped`
 
-`seen` is the count of `seen` answers and the average of their ratings (one decimal place). Include `abandoned` and `vague` counts if any were recorded, in the same style (e.g. `1 abandoned, 1 vague`). Mention that seen/abandoned entries sync to Letterboxd automatically.
+`seen` is the count of `seen` answers and the average of their ratings (one decimal place). Include `abandoned` and `vague` counts if any were recorded, in the same style (e.g. `1 abandoned, 1 vague`). Mention the Letterboxd sync result (copied/failed counts) from step 4b.
