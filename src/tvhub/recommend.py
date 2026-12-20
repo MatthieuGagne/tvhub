@@ -470,7 +470,7 @@ class RecommendationEngine:
             if meta is None:
                 drops["unresolved"] += 1
                 continue
-            slot = classify(meta, today, self.config)
+            slot = classify(meta, today, self.config, floor=tmdb_id not in wants)
             if slot is None:
                 drops["below_floor"] += 1
                 continue

@@ -1030,6 +1030,30 @@ def test_want_playlist_film_is_labelled_with_its_playlist(tmp_path: Path):
     assert item["reason"] == "From Fantasia picks · fits"
 
 
+def test_want_playlist_film_below_vote_floor_is_still_a_candidate(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    add_movie(tmdb, 503, "Obscure Cut", 1988, votes=20, release_date="1988-01-01")
+    tmdb.recs[1] = []
+    jw = FakeJustWatch(jw_hits((503, "Obscure Cut", 1988, (TUBI,))))
+    llm = FakeLLM([{"proposals": []}, {"ranking": {"new": [], "gem": [{"id": 503, "reason": "fits"}], "classic": []}}])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        want_playlists=("Fantasia picks",),
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    conn = db.connect(tmp_path / "r.db")
+    with conn:
+        film = library.find_or_create_film(conn, title="Obscure Cut", year=1988, tmdb_id=503)
+        library.add_playlist_entry(conn, library.local_playlist_id(conn, "Fantasia picks"), film, "2026-12-01T00:00:00+00:00")
+    conn.close()
+    result = engine.refresh()
+    [item] = result["items"]
+    assert (item["title"], item["slot"]) == ("Obscure Cut", "gem")
+    assert result["batch"]["stats"]["drops"]["below_floor"] == 0
+
+
 def test_want_it_film_is_not_a_love_seed(tmp_path: Path):
     tmdb = StubTmdb()
     tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000, directors=((10, "Other"),))

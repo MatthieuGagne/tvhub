@@ -37,6 +37,12 @@ def test_classify(release, avg, votes, expected):
     assert classify(meta(release, avg, votes), TODAY, CFG) == expected
 
 
+def test_classify_without_floor_keeps_obscure_films_in_their_slot():
+    assert classify(meta("2025-01-10", 7.0, 3), TODAY, CFG, floor=False) == "new"
+    assert classify(meta("1999-05-01", 7.0, 0), TODAY, CFG, floor=False) == "gem"
+    assert classify(meta("1999-05-01", 7.0, 5000), TODAY, CFG, floor=False) == "classic"
+
+
 def test_classify_on_leap_day_uses_feb_28_cutoff():
     today = date(2028, 2, 29)
     assert classify(meta("2026-03-01", 7.0, 50), today, CFG) == "new"
