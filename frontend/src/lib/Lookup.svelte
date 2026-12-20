@@ -9,7 +9,6 @@
   import { metaLine } from './filmCard';
   import { filmOpenFromHit, originLabel, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import { lookup } from './lookupState.svelte';
-  import { backCloses } from './backCloses.svelte';
   import { nowPlaying } from './nowPlayingStore.svelte';
   import { tv } from './tv';
   import { RokuControlDisabled, RokuUnreachable } from './roku';
@@ -25,15 +24,6 @@
     onupdate: () => void;
     ontvproblem: (state: 'unreachable' | 'control_disabled') => void;
   } = $props();
-
-  backCloses(
-    () => lookup.hitPanel !== null,
-    () => (lookup.hitPanel = null),
-  );
-  backCloses(
-    () => lookup.logging !== null,
-    () => (lookup.logging = null),
-  );
 
   const backLabel = $derived(originLabel(lookup.film?.origin));
 
@@ -117,6 +107,7 @@
     defaultDate={new Date(activeLog.started_at).toLocaleDateString('en-CA')}
     submit={(body) => api.log(activeLog.id, body)}
     ondone={logged}
+    onclose={() => (lookup.logging = null)}
   />
 {/if}
 
@@ -190,7 +181,7 @@
           ]}
         >
           {#if lookup.hitPanel?.tmdbId === hit.tmdb_id}
-            <FilmPanel kind={lookup.hitPanel.kind} filmId={lookup.hitPanel.filmId} title={hit.title} ondone={() => (lookup.hitPanel = null)} />
+            <FilmPanel kind={lookup.hitPanel.kind} filmId={lookup.hitPanel.filmId} title={hit.title} ondone={() => (lookup.hitPanel = null)} onclose={() => (lookup.hitPanel = null)} />
           {/if}
         </FilmCard>
       {/each}

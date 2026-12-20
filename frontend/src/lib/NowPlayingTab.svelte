@@ -18,7 +18,6 @@
   let searching = $state(false);
   let query = $state('');
   let hits = $state<SearchHit[] | null>(null);
-  backCloses(() => logging !== null, () => (logging = null));
   backCloses(() => searching, () => ((searching = false), (hits = null)));
 
   const v = $derived(nowPlaying.view);
@@ -118,6 +117,7 @@
     defaultDate={new Date(target.started_at).toLocaleDateString('en-CA')}
     submit={(body) => api.log(target.id, body)}
     ondone={logged}
+    onclose={() => (logging = null)}
   />
 {/if}
 

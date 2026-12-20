@@ -127,6 +127,12 @@
     await nav.replace(snapshot());
   }
 
+  // The gear toggles Settings; it is its own screen, so closing it is Back.
+  function toggleSettings() {
+    if (view === 'settings') void nav.back();
+    else openSettings();
+  }
+
   function openSettings() {
     if (view === 'settings') return;
     nav.saveScroll();
@@ -172,10 +178,13 @@
 
 <header class="topbar" bind:this={topbar}>
   <div class="topbar-inner">
-    <h1>{title}</h1>
+    <div class="row title">
+      {#if view === 'settings'}<button type="button" class="gear" aria-label="Back" onclick={() => void nav.back()}>←</button>{/if}
+      <h1>{title}</h1>
+    </div>
     <div class="row">
       {#if tvState && tvState !== 'remote'}<span><span class="dot {tvState}"></span>{TV_LABEL[tvState]}</span>{/if}
-      <button type="button" class="gear" aria-label="Settings" onclick={openSettings}>⚙</button>
+      <button type="button" class="gear" aria-label="Settings" aria-pressed={view === 'settings'} onclick={toggleSettings}>⚙</button>
     </div>
   </div>
 </header>
@@ -223,9 +232,9 @@
 </footer>
 </main>
 
-<div class="bottom-dock" hidden={keyboard.open}>
+<div class="bottom-dock" hidden={keyboard.open || view === 'settings'}>
   <div class="dock-inner">
-    {#if view !== 'nowplaying' && view !== 'settings'}<NowPlayingMini onopen={() => go('nowplaying')} />{/if}
+    {#if view !== 'nowplaying'}<NowPlayingMini onopen={() => go('nowplaying')} />{/if}
     <BottomNav active={activeTab} onselect={(tab) => go(tab.view)} />
   </div>
 </div>
@@ -235,6 +244,7 @@
   .topbar-inner { max-width: 672px; margin: 0 auto; height: 3.25rem; padding: 0 calc(1rem + env(safe-area-inset-right)) 0 calc(1rem + env(safe-area-inset-left)); display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
   .topbar-inner h1 { font-size: 1.25rem; margin: 0; flex-shrink: 0; }
   .topbar-inner .row { flex-wrap: nowrap; justify-content: flex-end; gap: 0.25rem; min-width: 0; }
+  .topbar-inner .row.title { flex-shrink: 0; }
   .topbar-inner .row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 0.9rem; }
   .gear { border: 0; background: none; padding: 0; min-height: 44px; min-width: 44px; font-size: 1.2rem; flex-shrink: 0; }
   .bottom-dock[hidden] { display: none; }

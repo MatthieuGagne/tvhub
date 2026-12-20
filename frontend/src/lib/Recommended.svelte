@@ -5,7 +5,6 @@
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
   import { SLOT_LABEL, scoreLine, type MenuItem, type PanelKind } from './filmCard';
-  import { backCloses } from './backCloses.svelte';
   import { filmOpenFromRecommendation, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import { recommendedCache } from './listCache.svelte';
 
@@ -16,8 +15,6 @@
   let busy = $state(false);
   let logging = $state<RecommendationItem | null>(null);
   let panel = $state<{ itemId: number; kind: PanelKind } | null>(null);
-  backCloses(() => logging !== null, () => (logging = null));
-  backCloses(() => panel !== null, () => (panel = null));
 
   function menuFor(item: RecommendationItem, inMaybeLater: boolean): MenuItem[] {
     const items: MenuItem[] = [{ label: 'Add to playlist', action: () => (panel = { itemId: item.id, kind: 'playlist' }) }];
@@ -119,10 +116,10 @@
   >
     {#if item.reason}<p>{item.reason}</p>{/if}
     {#if logging?.id === item.id}
-      <LogForm title={item.title} defaultDate={today()} submit={submitLog} ondone={logged} />
+      <LogForm title={item.title} defaultDate={today()} submit={submitLog} ondone={logged} onclose={() => (logging = null)} />
     {/if}
     {#if panel?.itemId === item.id}
-      <FilmPanel kind={panel.kind} filmId={item.film_id} title={item.title} ondone={() => (panel = null)} />
+      <FilmPanel kind={panel.kind} filmId={item.film_id} title={item.title} ondone={() => (panel = null)} onclose={() => (panel = null)} />
     {/if}
     {#snippet actions()}
       <button class="primary" onclick={() => (logging = item)}>Seen: rate it</button>

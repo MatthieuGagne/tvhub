@@ -4,7 +4,6 @@
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
   import type { PanelKind } from './filmCard';
-  import { backCloses } from './backCloses.svelte';
   import { filmOpenFromFilm, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import { playlistDetailCache, playlistsCache } from './listCache.svelte';
 
@@ -34,8 +33,6 @@
         ? fetched
         : (playlistDetailCache.details[playlist] ?? null),
   );
-
-  backCloses(() => panel !== null, () => (panel = null));
 
   async function load() {
     try {
@@ -113,7 +110,7 @@
           ]}
         >
           {#if panel?.filmId === entry.id}
-            <FilmPanel kind={panel.kind} filmId={entry.id} title={entry.title} ondone={() => (panel = null)} />
+            <FilmPanel kind={panel.kind} filmId={entry.id} title={entry.title} ondone={() => (panel = null)} onclose={() => (panel = null)} />
           {/if}
         </FilmCard>
       {/each}
