@@ -10,11 +10,9 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #93 Seen sessions skill | Rates already-seen films 15 at a time: removes the obvious picks and gives the engine low ratings it never gets | S/M | — |
 | #94 Recommendation engine v2 | Core feature: less obvious picks, a new/old mix, feedback that teaches | L | — |
 | **Next: navigation** ||||
-| #81 Fixed bottom navigation bar | The biggest improvement to looks and ease of use | M | — |
-| #80 Film keeps a link back to where it came from | Fixes the "where was I?" problem; Back already returns to the origin since #79 | M | — |
 | #83 Settings screen; Close or Cancel on sheets and forms | Removes the dead ends | S/M | — |
-| #82 Now Playing bar and one TV status | The contradicting status is a bug; the bar goes with the bottom nav | M | #81 |
-| #29 Continue watching and the log prompt | Gives the new Home tab its content | M | #81 |
+| #82 Now Playing bar and one TV status | The contradicting status is a bug; the bar goes with the bottom nav | M | — |
+| #29 Continue watching and the log prompt | Gives the new Home tab its content | M | — |
 | #71 Wake the TV from standby | Turning the TV on happens every day; the method was already tested on the real TV | M | — |
 | **Then: quick UX wins** ||||
 | #86 Labels, empty screens, search box | Cheap | S | — |
@@ -29,7 +27,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #84 Playlist header, search, Diary grouping | 114-film playlists can't be searched | M | #3 |
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
 | #47 TOU.TV availability via TMDB | Better data before search is merged | S/M | — |
-| #89 One search for TMDB and TOU.TV | Removes the TOU.TV tab | L | #81, #47 |
+| #89 One search for TMDB and TOU.TV | Removes the TOU.TV tab | L | #47 |
 | #4 Choose services in Settings | Removes the two `services` lists in the config files | M | — |
 | #64 Availability on playlist cards | Needs per-film storage and a background refresh | L | — |
 | **Later** ||||
