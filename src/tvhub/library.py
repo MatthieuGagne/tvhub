@@ -1,8 +1,11 @@
 """SQLite queries. No business rules; callers own transactions (`with conn:`)."""
 
+import json
 import logging
 import sqlite3
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from typing import NamedTuple
 
 from .models import Link, LogRequest, ServiceState, TouTvKind, TouTvTitle
 from .resolver import ServiceRule
@@ -89,6 +92,85 @@ def update_film_details(conn: sqlite3.Connection, film_id: int, details: "TmdbDe
         "UPDATE film SET title = ?, year = ?, runtime = ?, director = ?, poster_url = ?, fetched_at = ? WHERE id = ?",
         (details.title, details.year, details.runtime, details.director, details.poster_url, now, film_id),
     )
+
+
+@dataclass(frozen=True)
+class FilmMeta:
+    tmdb_id: int
+    directors: tuple[tuple[int, str], ...]
+    cast: tuple[tuple[int, str], ...]
+    keywords: tuple[tuple[int, str], ...]
+    genres: tuple[str, ...]
+    release_date: str | None
+    vote_average: float
+    vote_count: int
+
+    @classmethod
+    def from_details(cls, d: "TmdbDetails") -> "FilmMeta":
+        return cls(
+            d.tmdb_id, d.directors, d.cast, d.keywords, d.genres, d.release_date, d.vote_average, d.vote_count
+        )
+
+
+_TMDB_META_CHUNK_ROWS = 100
+
+_UPSERT_TMDB_META = """INSERT INTO tmdb_meta (tmdb_id, directors, cast_members, keywords, genres, release_date,
+                         vote_average, vote_count, fetched_at) VALUES {rows}
+    ON CONFLICT(tmdb_id) DO UPDATE SET directors=excluded.directors, cast_members=excluded.cast_members,
+      keywords=excluded.keywords, genres=excluded.genres, release_date=excluded.release_date,
+      vote_average=excluded.vote_average, vote_count=excluded.vote_count, fetched_at=excluded.fetched_at"""
+
+
+def put_tmdb_meta(conn: sqlite3.Connection, metas: Sequence[FilmMeta], now: str) -> None:
+    """Upsert cached metadata in chunked multi-row statements (one round trip per chunk on Turso)."""
+    rows = [
+        (
+            m.tmdb_id,
+            json.dumps(m.directors),
+            json.dumps(m.cast),
+            json.dumps(m.keywords),
+            json.dumps(m.genres),
+            m.release_date,
+            m.vote_average,
+            m.vote_count,
+            now,
+        )
+        for m in metas
+    ]
+    for start in range(0, len(rows), _TMDB_META_CHUNK_ROWS):
+        chunk = rows[start : start + _TMDB_META_CHUNK_ROWS]
+        placeholders = ", ".join(["(" + ", ".join(["?"] * 9) + ")"] * len(chunk))
+        conn.execute(
+            _UPSERT_TMDB_META.format(rows=placeholders),
+            [value for row in chunk for value in row],
+        )
+
+
+def _json_pairs(value: str) -> tuple[tuple[int, str], ...]:
+    return tuple((int(i), str(n)) for i, n in json.loads(value))
+
+
+def get_tmdb_meta(conn: sqlite3.Connection, ids: Iterable[int], fresh_after: str) -> dict[int, FilmMeta]:
+    ids = list(ids)
+    out: dict[int, FilmMeta] = {}
+    for start in range(0, len(ids), 500):
+        chunk = ids[start:start + 500]
+        rows = conn.execute(
+            f"SELECT * FROM tmdb_meta WHERE fetched_at > ? AND tmdb_id IN ({','.join('?' * len(chunk))})",
+            (fresh_after, *chunk),
+        ).fetchall()
+        for r in rows:
+            out[r["tmdb_id"]] = FilmMeta(
+                r["tmdb_id"],
+                _json_pairs(r["directors"]),
+                _json_pairs(r["cast_members"]),
+                _json_pairs(r["keywords"]),
+                tuple(json.loads(r["genres"])),
+                r["release_date"],
+                r["vote_average"],
+                r["vote_count"],
+            )
+    return out
 
 
 def latest_diary_entry(conn: sqlite3.Connection, film_id: int) -> sqlite3.Row | None:
@@ -576,10 +658,11 @@ def finish_recommendation_batch(
     status: str,
     error: str | None = None,
     note: str | None = None,
+    stats: str | None = None,
 ) -> None:
     conn.execute(
-        "UPDATE recommendation_batch SET status = ?, error = ?, note = ? WHERE id = ?",
-        (status, error, note, batch_id),
+        "UPDATE recommendation_batch SET status = ?, error = ?, note = ?, stats = ? WHERE id = ?",
+        (status, error, note, stats, batch_id),
     )
 
 
@@ -606,32 +689,46 @@ def latest_recommendation_batch(
     ).fetchone()
 
 
-def add_recommendation_item(
-    conn: sqlite3.Connection,
-    batch_id: int,
-    position: int,
-    film_id: int,
-    title: str,
-    year: int | None,
-    poster_url: str | None,
-    available: str | None,
-    source: str,
-    score: float,
-    pool_score: float | None,
-    llm_confidence: float | None,
-    reason: str,
-) -> int:
-    cur = conn.execute(
-        """INSERT INTO recommendation_item
-           (batch_id, position, film_id, title, year, poster_url, available,
-            source, score, pool_score, llm_confidence, reason)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (
-            batch_id, position, film_id, title, year, poster_url, available,
-            source, score, pool_score, llm_confidence, reason,
-        ),
-    )
-    return cur.lastrowid
+class ItemRow(NamedTuple):
+    position: int
+    film_id: int
+    title: str
+    year: int | None
+    poster_url: str | None
+    available: str | None
+    source: str
+    score: float
+    pool_score: float | None
+    llm_confidence: float | None
+    reason: str
+    slot: str | None
+    taste_score: float | None
+    director_boost: float | None
+    llm_rank_score: float | None
+    vote_average: float | None
+    vote_count: int | None
+
+
+_RECOMMENDATION_ITEM_CHUNK_ROWS = 100
+
+_INSERT_RECOMMENDATION_ITEM = """INSERT INTO recommendation_item
+    (batch_id, position, film_id, title, year, poster_url, available,
+     source, score, pool_score, llm_confidence, reason,
+     slot, taste_score, director_boost, llm_rank_score, vote_average, vote_count)
+    VALUES {rows}"""
+
+
+def add_recommendation_items(
+    conn: sqlite3.Connection, batch_id: int, rows: Sequence[ItemRow]
+) -> None:
+    """Insert a batch's items in chunked multi-row statements (one round trip per chunk on Turso)."""
+    for start in range(0, len(rows), _RECOMMENDATION_ITEM_CHUNK_ROWS):
+        chunk = rows[start : start + _RECOMMENDATION_ITEM_CHUNK_ROWS]
+        placeholders = ", ".join(["(" + ", ".join(["?"] * 18) + ")"] * len(chunk))
+        conn.execute(
+            _INSERT_RECOMMENDATION_ITEM.format(rows=placeholders),
+            [value for row in chunk for value in (batch_id, *row)],
+        )
 
 
 def recommendation_items(conn: sqlite3.Connection, batch_id: int) -> list[sqlite3.Row]:
@@ -657,6 +754,42 @@ def set_recommendation_feedback(
     )
 
 
+_RECOMMENDATION_EXCLUSION_CHUNK_ROWS = 100
+
+_UPSERT_RECOMMENDATION_EXCLUSION = """INSERT INTO recommendation_exclusion (film_id, kind, created_at, expires_at)
+    VALUES {rows}
+    ON CONFLICT(film_id) DO UPDATE SET
+      kind = excluded.kind, created_at = excluded.created_at, expires_at = excluded.expires_at
+    WHERE excluded.kind != 'shown'
+       OR recommendation_exclusion.kind NOT IN ('seen', 'dismissed', 'not_seen')
+       OR (recommendation_exclusion.kind = 'not_seen'
+           AND recommendation_exclusion.expires_at IS NOT NULL
+           AND recommendation_exclusion.expires_at <= excluded.created_at)"""
+
+
+def upsert_recommendation_exclusions(
+    conn: sqlite3.Connection,
+    film_ids: Iterable[int],
+    kind: str,
+    now: str,
+    expires_at: str | None = None,
+) -> None:
+    """Upsert exclusions in chunked multi-row statements.
+
+    A 'shown' refresh entry never overwrites an existing seen/dismissed row, or an active
+    (unexpired) not_seen row; it may replace an expired not_seen row. Explicit feedback kinds
+    always overwrite.
+    """
+    ids = list(dict.fromkeys(film_ids))
+    for start in range(0, len(ids), _RECOMMENDATION_EXCLUSION_CHUNK_ROWS):
+        chunk = ids[start : start + _RECOMMENDATION_EXCLUSION_CHUNK_ROWS]
+        placeholders = ", ".join(["(" + ", ".join(["?"] * 4) + ")"] * len(chunk))
+        conn.execute(
+            _UPSERT_RECOMMENDATION_EXCLUSION.format(rows=placeholders),
+            [value for film_id in chunk for value in (film_id, kind, now, expires_at)],
+        )
+
+
 def upsert_recommendation_exclusion(
     conn: sqlite3.Connection,
     film_id: int,
@@ -664,13 +797,7 @@ def upsert_recommendation_exclusion(
     now: str,
     expires_at: str | None = None,
 ) -> None:
-    conn.execute(
-        """INSERT INTO recommendation_exclusion (film_id, kind, created_at, expires_at)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT(film_id) DO UPDATE SET
-             kind = excluded.kind, created_at = excluded.created_at, expires_at = excluded.expires_at""",
-        (film_id, kind, now, expires_at),
-    )
+    upsert_recommendation_exclusions(conn, (film_id,), kind, now, expires_at)
 
 
 _UPSERT_SEEN_FILM = """INSERT INTO seen_film (film_id, source, added_at) VALUES (?, ?, ?)

@@ -4,14 +4,13 @@
   import LogForm from './LogForm.svelte';
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
-  import type { MenuItem, PanelKind } from './filmCard';
+  import { SLOT_LABEL, scoreLine, type MenuItem, type PanelKind } from './filmCard';
   import { backCloses } from './backCloses.svelte';
   import { filmOpenFromRecommendation, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import { recommendedCache } from './listCache.svelte';
 
   let { onopen }: { onopen: (open: FilmOpen, origin: FilmOrigin) => void } = $props();
 
-  const SOURCE_LABEL = { llm: 'AI', tmdb: 'TMDB', letterboxd: 'Letterboxd', both: 'Both' } as const;
   let data = $state<Recommendations | null>(recommendedCache.data);
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -112,7 +111,8 @@
     title={item.title}
     year={item.year}
     posterUrl={item.poster_url}
-    meta={[`${item.score}% match`, SOURCE_LABEL[item.source]]}
+    tag={item.slot ? SLOT_LABEL[item.slot] : null}
+    meta={[scoreLine(item)]}
     availability={item.available ? item.available.split(', ') : []}
     onclick={() => onopen(filmOpenFromRecommendation(item), { kind: 'recommended' })}
     menu={menuFor(item, inMaybeLater)}
@@ -141,7 +141,7 @@
     </p>
   </div>
 {:else}
-  {#each data.items as item (item.id)}
+  {#each [...data.items].sort((a, b) => b.score - a.score) as item (item.id)}
     {@render card(item, false)}
   {/each}
 {/if}

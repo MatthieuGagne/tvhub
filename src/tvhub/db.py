@@ -101,7 +101,8 @@ CREATE TABLE IF NOT EXISTS recommendation_batch (
     status TEXT NOT NULL CHECK (status IN ('running', 'ok', 'failed')),
     model TEXT,
     error TEXT,
-    note TEXT
+    note TEXT,
+    stats TEXT
 );
 CREATE TABLE IF NOT EXISTS recommendation_item (
     id INTEGER PRIMARY KEY,
@@ -118,7 +119,13 @@ CREATE TABLE IF NOT EXISTS recommendation_item (
     llm_confidence REAL,
     reason TEXT NOT NULL DEFAULT '',
     feedback TEXT CHECK (feedback IN ('seen', 'not_seen', 'dismissed')),
-    feedback_at TEXT
+    feedback_at TEXT,
+    slot TEXT CHECK (slot IN ('new', 'gem', 'classic')),
+    taste_score REAL,
+    director_boost REAL,
+    llm_rank_score REAL,
+    vote_average REAL,
+    vote_count INTEGER
 );
 CREATE TABLE IF NOT EXISTS recommendation_exclusion (
     film_id INTEGER PRIMARY KEY REFERENCES film(id),
@@ -136,13 +143,43 @@ CREATE TABLE IF NOT EXISTS seen_session_answer (
     status TEXT NOT NULL CHECK (status IN ('seen', 'abandoned', 'vague', 'not_seen', 'want')),
     answered_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tmdb_meta (
+    tmdb_id INTEGER PRIMARY KEY,
+    directors TEXT NOT NULL,
+    cast_members TEXT NOT NULL,
+    keywords TEXT NOT NULL,
+    genres TEXT NOT NULL,
+    release_date TEXT,
+    vote_average REAL NOT NULL,
+    vote_count INTEGER NOT NULL,
+    fetched_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _MERGED_INTO_WATCHLIST = ("À voir", "From seen sessions")
+
+_V3_COLUMNS = (
+    ("recommendation_item", "slot", "TEXT CHECK (slot IN ('new', 'gem', 'classic'))"),
+    ("recommendation_item", "taste_score", "REAL"),
+    ("recommendation_item", "director_boost", "REAL"),
+    ("recommendation_item", "llm_rank_score", "REAL"),
+    ("recommendation_item", "vote_average", "REAL"),
+    ("recommendation_item", "vote_count", "INTEGER"),
+    ("recommendation_batch", "stats", "TEXT"),
+)
+
+
+def migrate_v3(conn: Any) -> None:
+    """Add recommendation engine v2 item columns and batch stats (issue #94)."""
+    for table, column, decl in _V3_COLUMNS:
+        existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+    conn.execute("UPDATE schema_version SET version = 3")
 
 
 class MigrationError(Exception):
@@ -359,8 +396,11 @@ def init_schema(conn: Any) -> None:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
     conn.execute("INSERT INTO schema_version (version) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM schema_version)")
-    if conn.execute("SELECT version FROM schema_version").fetchone()[0] < SCHEMA_VERSION:
+    version = conn.execute("SELECT version FROM schema_version").fetchone()[0]
+    if version < 2:
         migrate_v2(conn)
+    if version < 3:
+        migrate_v3(conn)
     conn.commit()
 
 

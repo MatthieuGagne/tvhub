@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from tvhub import db, library
+from tvhub.library import FilmMeta
 from tvhub.models import Link, LogRequest, TouTvTitle
 from tvhub.resolver import RULES
 
@@ -18,6 +19,41 @@ def conn(tmp_path: Path):
         library.sync_services(c, RULES, ["tubi"])
     yield c
     c.close()
+
+
+def test_tmdb_meta_round_trip(conn) -> None:
+    metas = [
+        FilmMeta(1, ((10, "Dir"),), ((20, "Actor"),), ((9, "heist"),), ("Crime", "Drama"), "1995-12-15", 7.9, 1234),
+        FilmMeta(2, (), (), (), ("Horror",), None, 0.0, 0),
+    ]
+    with conn:
+        library.put_tmdb_meta(conn, metas, NOW)
+    assert library.get_tmdb_meta(conn, [1, 2], "2026-12-16T19:00:00+00:00") == {1: metas[0], 2: metas[1]}
+    assert library.get_tmdb_meta(conn, [1, 2], LATER) == {}
+
+
+def test_tmdb_meta_upsert_replaces_every_field(conn) -> None:
+    original = FilmMeta(1, ((10, "Dir"),), ((20, "Actor"),), ((9, "heist"),), ("Crime",), "1995-12-15", 7.9, 1234)
+    updated = FilmMeta(
+        1, ((11, "New Dir"),), ((21, "New Actor"),), ((10, "robbery"),), ("Thriller", "Drama"), "1996-01-02", 8.1, 2000
+    )
+    with conn:
+        library.put_tmdb_meta(conn, [original], NOW)
+    with conn:
+        library.put_tmdb_meta(conn, [updated], LATER)
+    assert library.get_tmdb_meta(conn, [1], NOW) == {1: updated}
+
+
+def test_put_tmdb_meta_batches_rows_into_one_statement(conn) -> None:
+    metas = [FilmMeta(i, (), (), (), (), None, 0.0, 0) for i in range(3)]
+    spy = _StatementSpy(conn)
+    with conn:
+        library.put_tmdb_meta(spy, metas, NOW)
+    assert len(spy.writes) == 1
+    assert spy.writes[0].count("?") == 27
+    with conn:
+        library.put_tmdb_meta(spy, [], NOW)
+    assert len(spy.writes) == 1
 
 
 def test_set_justwatch_match_keeps_existing_owner(conn) -> None:
@@ -244,3 +280,51 @@ def test_abandoned_entry_keeps_film_in_watchlist(tmp_path) -> None:
         assert [r["id"] for r in library.playlist_entries(conn, wl)] == [film]
     finally:
         conn.close()
+def test_upsert_recommendation_exclusions_batches_and_shown_never_downgrades(conn) -> None:
+    active_expiry = "2027-01-01T00:00:00+00:00"
+    expired_expiry = "2026-12-01T00:00:00+00:00"
+    with conn:
+        films = [
+            library.find_or_create_film(conn, title=f"Film {i}", year=2000, tmdb_id=i)
+            for i in range(6)
+        ]
+        library.upsert_recommendation_exclusion(conn, films[0], "seen", NOW, None)
+        library.upsert_recommendation_exclusion(conn, films[1], "dismissed", NOW, None)
+        library.upsert_recommendation_exclusion(conn, films[2], "not_seen", NOW, active_expiry)
+        library.upsert_recommendation_exclusion(conn, films[3], "not_seen", NOW, expired_expiry)
+        library.upsert_recommendation_exclusion(conn, films[4], "shown", NOW, LATER)
+    spy = _StatementSpy(conn)
+    with conn:
+        library.upsert_recommendation_exclusions(spy, films, "shown", LATER, LATER)
+    assert len(spy.writes) == 1
+    rows = conn.execute(
+        "SELECT film_id, kind, created_at, expires_at FROM recommendation_exclusion"
+    ).fetchall()
+    by_film = {r["film_id"]: r for r in rows}
+    assert (by_film[films[0]]["kind"], by_film[films[0]]["created_at"]) == ("seen", NOW)
+    assert (by_film[films[1]]["kind"], by_film[films[1]]["created_at"]) == ("dismissed", NOW)
+    assert (
+        by_film[films[2]]["kind"],
+        by_film[films[2]]["created_at"],
+        by_film[films[2]]["expires_at"],
+    ) == ("not_seen", NOW, active_expiry)
+    assert (
+        by_film[films[3]]["kind"],
+        by_film[films[3]]["created_at"],
+        by_film[films[3]]["expires_at"],
+    ) == ("shown", LATER, LATER)
+    assert (
+        by_film[films[4]]["kind"],
+        by_film[films[4]]["created_at"],
+        by_film[films[4]]["expires_at"],
+    ) == ("shown", LATER, LATER)
+    assert (by_film[films[5]]["kind"], by_film[films[5]]["expires_at"]) == ("shown", LATER)
+
+    explicit_at = "2027-01-01T00:00:00+00:00"
+    with conn:
+        library.upsert_recommendation_exclusions(conn, [films[0]], "not_seen", explicit_at, LATER)
+    row = conn.execute(
+        "SELECT kind, created_at, expires_at FROM recommendation_exclusion WHERE film_id = ?",
+        (films[0],),
+    ).fetchone()
+    assert (row["kind"], row["created_at"], row["expires_at"]) == ("not_seen", explicit_at, LATER)

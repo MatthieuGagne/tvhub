@@ -15,9 +15,14 @@ country = "CA"
 # (environment variable, or a .env file next to where the server is started).
 # [recommend]
 # model = "deepseek-chat"
-# batch_size = 15
-# llm_share = 0.6
-# surprise_share = 0.33
+# slot_new = 4
+# slot_gem = 8
+# slot_classic = 3
+# fame_votes = 5000
+# new_window_years = 2
+# new_min_votes = 50
+# gem_min_votes = 150
+# favourite_directors = ["Quentin Tarantino", "Martin Scorsese", "David Lynch", "John Carpenter", "Joel Coen", "Ethan Coen", "Brian De Palma", "Lana Wachowski", "Lilly Wachowski", "Paul Thomas Anderson"]
 # cooldown_days = 30
 # Shared database on Turso (optional). Without this section tvhub uses the
 # local SQLite file at db_path. With it, db_path holds a local replica and the

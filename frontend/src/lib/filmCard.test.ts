@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { availabilityBadge, initials, metaLine } from './filmCard';
+import { SLOT_LABEL, availabilityBadge, initials, metaLine, scoreLine } from './filmCard';
 
 describe('initials', () => {
   it('takes the first letter of the first two words', () => {
@@ -36,5 +36,38 @@ describe('availabilityBadge', () => {
   });
   it('lists services when available', () => {
     expect(availabilityBadge(['Tubi', 'Disney+'])).toEqual({ text: 'Tubi · Disney+', ok: true });
+  });
+});
+
+describe('scoreLine', () => {
+  const base = {
+    score: 87.4,
+    taste_score: 73.6,
+    director_boost: 15,
+    llm_rank_score: 99.6,
+    vote_average: 7.8,
+  };
+  it('renders the full line', () => {
+    expect(scoreLine(base)).toBe('87 · taste 74 · +fav · AI 100 · ★7.8');
+  });
+  it('omits the AI part in degraded batches', () => {
+    expect(scoreLine({ ...base, llm_rank_score: null })).toBe('87 · taste 74 · +fav · ★7.8');
+  });
+  it('renders just the score for legacy items', () => {
+    expect(
+      scoreLine({
+        score: 87,
+        taste_score: null,
+        director_boost: null,
+        llm_rank_score: null,
+        vote_average: null,
+      }),
+    ).toBe('87');
+  });
+});
+
+describe('SLOT_LABEL', () => {
+  it('labels each slot', () => {
+    expect(SLOT_LABEL).toEqual({ new: 'New', gem: 'Gem', classic: 'Classic' });
   });
 });

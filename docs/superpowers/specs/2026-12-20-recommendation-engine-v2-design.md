@@ -91,7 +91,7 @@ New table `tmdb_meta` keyed by `tmdb_id`: `directors` (JSON `[[id,name]]`), `cas
 ## 9. API and UI
 
 - `GET /api/recommendations` items gain `slot`, `taste_score`, `director_boost`, `llm_rank_score`, `vote_average`, `vote_count`; the batch gains `stats`.
-- Recommended tab: one list sorted by score; each card shows a `New` / `Gem` / `Classic` badge and a score line: `87 · taste 74 · AI #2 · ★7.8` (AI part omitted in degraded batches; `+fav` when the director boost applied).
+- Recommended tab: one list sorted by score; each card shows a `New` / `Gem` / `Classic` badge (rendered as the card tag) and a score line: `87 · taste 74 · AI 100 · ★7.8`. The AI part is DeepSeek's in-slot rank score (0–100); it is omitted in degraded batches; `+fav` appears when the director boost applied.
 
 ## 10. Testing (slice 1)
 

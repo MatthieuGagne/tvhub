@@ -1,5 +1,9 @@
+from datetime import date
+
 from stub_tmdb import StubTmdb
-from tvhub.pools import build_pool
+from tvhub.config import RecommendConfig
+from tvhub.pools import build_pool, gather
+from tvhub.taste import Weights
 from tvhub.text import plain
 from tvhub.tmdb import TmdbDetails, TmdbMovie
 
@@ -61,3 +65,68 @@ def test_failing_seed_is_skipped(caplog) -> None:
 def test_all_seeds_failing_gives_none_pool() -> None:
     t = setup()
     assert build_pool(t, [seed(999, "Stale")], set(), set()) is None
+
+
+def test_gather_merges_sources_and_counts_exclusions():
+    tmdb = StubTmdb()
+    tmdb.movies[1] = TmdbDetails(1, "Seed", 1990, None, None, None, directors=((7, "Dir"),))
+    tmdb.recs[1] = [TmdbMovie(2, "Rec", 1991), TmdbMovie(3, "Seen", 1992)]
+    tmdb.by_person[7] = [TmdbMovie(4, "ByDir", 1995, 7.5, 9000)]
+    tmdb.by_keyword[50] = [TmdbMovie(5, "ByKw", 2025, 7.0, 80, "2025-03-01")]
+    w = Weights(directors={}, cast={}, keywords={50: 1.5, 51: -1.0}, decades={})
+    movies, drops = gather(tmdb, [{"tmdb_id": 1}], w, RecommendConfig(favourite_directors=()), date(2026, 12, 20), {3})
+    assert set(movies) == {2, 4, 5}
+    assert drops["excluded"] == 1
+    assert all(c["keyword_id"] != 51 for c in tmdb.keyword_calls)   # negative keywords never queried
+
+
+def test_gather_returns_none_when_tmdb_down():
+    tmdb = StubTmdb(); tmdb.fail = True
+    assert gather(tmdb, [{"tmdb_id": 1}], Weights({}, {}, {}, {}), RecommendConfig(), date(2026, 12, 20), set()) is None
+
+
+def test_gather_queries_top_15_positive_keywords_for_gem_and_new_window():
+    tmdb = StubTmdb()
+    tmdb.movies[1] = TmdbDetails(1, "Seed", 1990, None, None, None)
+    weights = Weights(keywords={**{i: float(i) for i in range(1, 18)}, 99: -5.0, 100: 0.0})
+    gather(tmdb, [{"tmdb_id": 1}], weights, RecommendConfig(favourite_directors=()), date(2026, 12, 20), set())
+    queried = {c["keyword_id"] for c in tmdb.keyword_calls}
+    assert queried == set(range(3, 18))
+    for kid in queried:
+        calls = [c for c in tmdb.keyword_calls if c["keyword_id"] == kid]
+        assert {"keyword_id": kid, "min_votes": 150, "released_after": None} in calls
+        assert {"keyword_id": kid, "min_votes": 50, "released_after": "2024-12-20"} in calls
+
+
+def test_gather_new_window_cutoff_is_feb_29_safe():
+    tmdb = StubTmdb()
+    tmdb.movies[1] = TmdbDetails(1, "Seed", 1990, None, None, None)
+    gather(tmdb, [{"tmdb_id": 1}], Weights(keywords={50: 1.0}), RecommendConfig(favourite_directors=()), date(2028, 2, 29), set())
+    assert any(c["released_after"] == "2026-02-28" for c in tmdb.keyword_calls)
+
+
+def test_gather_resolves_favourite_directors_and_caches_lookups():
+    name = "Cache Test Director Zq"
+    tmdb = StubTmdb()
+    tmdb.people[name] = 42
+    tmdb.by_person[42] = [TmdbMovie(6, "Fav", 2001, 6.0, 60)]
+    cfg = RecommendConfig(favourite_directors=(name,))
+    before = tmdb.calls.count("search_person")
+    movies, _ = gather(tmdb, [], Weights(), cfg, date(2026, 12, 20), set())
+    assert set(movies) == {6}
+    assert tmdb.calls.count("search_person") == before + 1
+    movies, _ = gather(tmdb, [], Weights(), cfg, date(2026, 12, 20), set())
+    assert set(movies) == {6}
+    assert tmdb.calls.count("search_person") == before + 1
+
+
+def test_gather_skips_failing_seed_and_keeps_others(caplog):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = TmdbDetails(1, "Seed", 1990, None, None, None)
+    tmdb.recs[1] = [TmdbMovie(2, "Rec", 1991)]
+    with caplog.at_level("WARNING", logger="tvhub.pools"):
+        movies, _ = gather(
+            tmdb, [{"tmdb_id": 999}, {"tmdb_id": 1}], Weights(), RecommendConfig(favourite_directors=()), date(2026, 12, 20), set()
+        )
+    assert set(movies) == {2}
+    assert "999" in caplog.text

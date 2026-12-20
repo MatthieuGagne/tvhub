@@ -78,6 +78,7 @@ class TmdbMovie:
     year: int | None
     vote_average: float = 0.0
     vote_count: int = 0
+    release_date: str | None = None
 
 
 @dataclass(frozen=True)
@@ -94,6 +95,10 @@ class TmdbDetails:
     overview: str | None = None
     trailer_key: str | None = None
     genres: tuple[str, ...] = ()
+    keywords: tuple[tuple[int, str], ...] = ()
+    release_date: str | None = None
+    vote_average: float = 0.0
+    vote_count: int = 0
 
 
 def poster_url(poster_path: str | None) -> str | None:
@@ -123,6 +128,7 @@ def _movie(raw: dict[str, Any]) -> TmdbMovie:
         year=_year(raw.get("release_date")),
         vote_average=float(raw.get("vote_average") or 0.0),
         vote_count=int(raw.get("vote_count") or 0),
+        release_date=raw.get("release_date") or None,
     )
 
 
@@ -163,12 +169,15 @@ class Tmdb:
     def details(self, tmdb_id: int) -> TmdbDetails:
         raw = self._get(
             f"/movie/{tmdb_id}",
-            append_to_response="credits,videos",
+            append_to_response="credits,videos,keywords",
             include_video_language=",".join(TRAILER_LANGUAGES),
         )
         credits = raw.get("credits") or {}
         directors = tuple((int(p["id"]), str(p["name"])) for p in credits.get("crew", []) if p.get("job") == "Director")
         cast = tuple((int(p["id"]), str(p["name"])) for p in credits.get("cast", [])[:CAST_LIMIT])
+        keywords = tuple(
+            (int(k["id"]), str(k["name"])) for k in (raw.get("keywords") or {}).get("keywords", [])
+        )
         collection = raw.get("belongs_to_collection") or {}
         return TmdbDetails(
             tmdb_id=int(raw["id"]),
@@ -183,6 +192,10 @@ class Tmdb:
             overview=raw.get("overview") or None,
             trailer_key=trailer_key((raw.get("videos") or {}).get("results", [])),
             genres=tuple(str(g["name"]) for g in raw.get("genres") or () if g.get("name")),
+            keywords=keywords,
+            release_date=raw.get("release_date") or None,
+            vote_average=float(raw.get("vote_average") or 0.0),
+            vote_count=int(raw.get("vote_count") or 0),
         )
 
     def recommendations(self, tmdb_id: int) -> list[TmdbMovie]:
@@ -193,8 +206,20 @@ class Tmdb:
 
     def discover_with_person(self, person_id: int, min_votes: int) -> list[TmdbMovie]:
         return self._movies(
-            "/discover/movie", with_people=person_id, sort_by="vote_average.desc", **{"vote_count.gte": min_votes}
+            "/discover/movie", with_people=person_id, sort_by="popularity.desc", **{"vote_count.gte": min_votes}
         )
+
+    def discover_with_keyword(
+        self, keyword_id: int, *, min_votes: int, released_after: str | None = None
+    ) -> list[TmdbMovie]:
+        params: dict[str, Any] = {
+            "with_keywords": keyword_id,
+            "sort_by": "popularity.desc",
+            "vote_count.gte": min_votes,
+        }
+        if released_after is not None:
+            params["primary_release_date.gte"] = released_after
+        return self._movies("/discover/movie", **params)
 
     def discover(
         self,

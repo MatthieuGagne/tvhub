@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+import json
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -11,11 +12,13 @@ from tvhub.config import RecommendConfig
 from tvhub.deepseek import DeepSeekError
 from tvhub.models import LogRequest, SearchHit, StreamOffer
 from tvhub.recommend import (
+    Candidate,
+    RankLine,
     RecommendationEngine,
-    ScoredPick,
+    parse_proposals,
+    parse_ranking,
+    rank_score,
     resolve_pick,
-    score_item,
-    select_final,
     titles_match,
 )
 from tvhub.resolver import RULES
@@ -29,37 +32,63 @@ def test_titles_match_normalizes_punctuation_case_and_and():
     assert not titles_match("The Witch", "The Vvitch")
 
 
-def test_score_item_combines_both_signals():
-    assert score_item(llm_confidence=88, pool_rank=None, pool_size=None, both=False) == 88
-    assert score_item(llm_confidence=None, pool_rank=1, pool_size=10, both=False) == 100
-    assert score_item(llm_confidence=None, pool_rank=5, pool_size=9, both=False) == 50
-    assert score_item(llm_confidence=None, pool_rank=None, pool_size=None, both=False) == 0
-    assert score_item(llm_confidence=88, pool_rank=1, pool_size=10, both=False) == 92.2
-    assert score_item(llm_confidence=100, pool_rank=1, pool_size=10, both=True) == 100
+def test_parse_ranking_ignores_unknown_and_cross_slot_ids():
+    data = {"ranking": {"gem": [{"id": 5, "reason": "a"}, {"id": 99, "reason": "b"}, {"id": 5, "reason": "c"}],
+                        "classic": [{"id": 6, "reason": "d"}]}}
+    out = parse_ranking(data, {"new": [], "gem": [5], "classic": [7]})
+    assert out == {"new": [], "gem": [(5, "a")], "classic": []}
 
 
-def _pick(title: str, score: float, source: str) -> ScoredPick:
-    return ScoredPick(title=title, year=2000, score=score, source=source, reason="why")
+def test_parse_ranking_tolerates_bad_entries_and_digit_ids():
+    data = {"ranking": {"new": [
+        "not a dict",
+        {"id": 3, "reason": "r"},
+        {"id": "4", "reason": "s"},
+        {"id": True},
+        {"id": "x"},
+        {"reason": "no id"},
+    ]}}
+    out = parse_ranking(data, {"new": [3, 4], "gem": [], "classic": []})
+    assert out == {"new": [(3, "r"), (4, "s")], "gem": [], "classic": []}
+    assert parse_ranking({}, {"new": [3], "gem": [], "classic": []}) == {
+        "new": [], "gem": [], "classic": [],
+    }
 
 
-def test_select_final_caps_llm_share_and_keeps_order():
-    picks = [
-        _pick("L1", 99, "llm"),
-        _pick("L2", 98, "llm"),
-        _pick("L3", 97, "llm"),
-        _pick("L4", 96, "llm"),
-        _pick("B1", 70, "tmdb"),
-        _pick("B2", 60, "tmdb"),
-    ]
-    out = select_final(picks, batch_size=5, llm_share=0.6)
-    assert [p.title for p in out] == ["L1", "L2", "L3", "B1", "B2"]
+def test_parse_proposals_strips_year_suffix():
+    assert parse_proposals({"proposals": [{"title": "Thief (1981)", "reason": "r"}]}) == [("Thief", 1981, "r")]
 
 
-def test_select_final_fills_shortage_with_overflow_llm():
-    picks = [_pick(f"L{i}", 100 - i, "llm") for i in range(6)] + [_pick("B", 10, "tmdb")]
-    out = select_final(picks, batch_size=5, llm_share=0.6)
-    assert len(out) == 5
-    assert [p.title for p in out] == ["L0", "L1", "L2", "L3", "B"]
+def test_parse_proposals_skips_bad_entries_and_defaults_reason():
+    data = {"proposals": [
+        "not a dict",
+        {"title": "  "},
+        {"title": "Thief", "year": "1981"},
+        {"title": "Heat", "year": 1995, "reason": "  crime epic  "},
+    ]}
+    assert parse_proposals(data) == [("Thief", 1981, ""), ("Heat", 1995, "crime epic")]
+
+
+def test_parse_proposals_missing_list_raises():
+    with pytest.raises(DeepSeekError):
+        parse_proposals({})
+    with pytest.raises(DeepSeekError):
+        parse_proposals({"proposals": "nope"})
+
+
+def test_rank_score_bounds():
+    assert (rank_score(1, 4), rank_score(4, 4), rank_score(1, 1)) == (100.0, 0.0, 100.0)
+    assert rank_score(2, 4) == pytest.approx(100.0 * (1 - 1 / 3))
+
+
+def test_candidate_code_score_clamps_and_blends_rank():
+    meta = library.FilmMeta(1, (), (), (), (), "1990-01-01", 7.0, 500)
+    ranked = Candidate(1, "A", 1990, meta, "gem", "tmdb", 80.0, 15.0, 60.0, "r")
+    assert ranked.code_score == 95.0
+    assert ranked.score == 77.5
+    clamped = Candidate(1, "A", 1990, meta, "gem", "tmdb", 95.0, 15.0, None, "")
+    assert clamped.code_score == 100.0
+    assert clamped.score == 100.0
 
 
 TUBI = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1")
@@ -72,20 +101,15 @@ class FakeJustWatch(StubJustWatch):
     def __init__(
         self,
         hits: dict[str, tuple[SearchHit, tuple[StreamOffer, ...]]] | None = None,
-        popular_list: list[tuple[SearchHit, tuple[StreamOffer, ...]]] | None = None,
     ) -> None:
         super().__init__()
         self.hits = dict(hits or {})
-        self.popular_list = list(popular_list or [])
         self.search_calls = []
 
     def search(self, query: str):
         self.search_calls.append(query)
         key = query.casefold()
         return [self.hits[key]] if key in self.hits else []
-
-    def popular(self, first: int = 100, offset: int = 0):
-        return list(self.popular_list)
 
 
 class FakeLLM:
@@ -104,19 +128,85 @@ class FakeLLM:
         return item
 
 
+SEED_DIRECTORS = ((10, "Dir"),)
+SEED_CAST = ((20, "Actor"),)
+SEED_KEYWORDS = ((50, "crime"), (51, "drama"), (52, "extra"))
+
+
+def make_details(
+    tmdb_id: int,
+    title: str,
+    year: int | None,
+    *,
+    votes: int = 600,
+    avg: float = 7.5,
+    directors: tuple[tuple[int, str], ...] = SEED_DIRECTORS,
+    cast: tuple[tuple[int, str], ...] = SEED_CAST,
+    keywords: tuple[tuple[int, str], ...] = SEED_KEYWORDS,
+    release_date: str | None = None,
+) -> TmdbDetails:
+    return TmdbDetails(
+        tmdb_id,
+        title,
+        year,
+        100,
+        directors[0][1] if directors else None,
+        None,
+        directors=directors,
+        cast=cast,
+        keywords=keywords,
+        release_date=release_date or (f"{year}-01-01" if year is not None else None),
+        vote_average=avg,
+        vote_count=votes,
+    )
+
+
+def add_movie(
+    tmdb: StubTmdb,
+    tmdb_id: int,
+    title: str,
+    year: int | None,
+    *,
+    votes: int = 600,
+    release_date: str | None = None,
+    **kwargs,
+) -> TmdbMovie:
+    details = make_details(
+        tmdb_id, title, year, votes=votes, release_date=release_date, **kwargs
+    )
+    tmdb.movies[tmdb_id] = details
+    return TmdbMovie(tmdb_id, title, year, details.vote_average, votes, details.release_date)
+
+
 def setup_tmdb(*, include_watched: bool = False) -> StubTmdb:
     tmdb = StubTmdb()
-    tmdb.movies[1] = TmdbDetails(
-        1, "Seed", 1990, 100, "Dir", None, ((10, "Dir"),), ((20, "Actor"),),
-    )
-    recs = [
-        TmdbMovie(101, "Alpha", 2000, 8.5, 600),
-        TmdbMovie(102, "Beta", 2001, 7.5, 600),
-    ]
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    alpha = add_movie(tmdb, 101, "Alpha", 2000, votes=600, avg=8.5)
+    beta = add_movie(tmdb, 102, "Beta", 2001, votes=600, avg=7.5)
+    tmdb.search_results["Alpha"] = [alpha]
+    tmdb.search_results["Beta"] = [beta]
+    recs = [alpha, beta]
     if include_watched:
         recs.append(TmdbMovie(103, "Watched", 1999, 8.2, 600))
     tmdb.recs[1] = recs
     return tmdb
+
+
+def jw_hits(
+    *specs: tuple[int, str, int | None, tuple[StreamOffer, ...]]
+) -> dict[str, tuple[SearchHit, tuple[StreamOffer, ...]]]:
+    out = {}
+    for tmdb_id, title, year, offers in specs:
+        out[title.casefold()] = (SearchHit(title, year, None, tmdb_id, f"tm-{tmdb_id}"), offers)
+    return out
+
+
+def default_hits() -> dict[str, tuple[SearchHit, tuple[StreamOffer, ...]]]:
+    return jw_hits(
+        (101, "Alpha", 2000, (TUBI,)),
+        (102, "Beta", 2001, (TUBI,)),
+        (103, "Watched", 1999, (TUBI,)),
+    )
 
 
 def make_engine(
@@ -125,21 +215,22 @@ def make_engine(
     *,
     tmdb: StubTmdb | None = None,
     justwatch: FakeJustWatch | None = None,
+    config: RecommendConfig | None = None,
 ):
     tm = tmdb if tmdb is not None else setup_tmdb()
-    jw = justwatch or FakeJustWatch({
-        "alpha": (HIT, (TUBI,)),
-        "beta": (BETA_HIT, (TUBI,)),
-        "watched": (WATCHED_HIT, (TUBI,)),
-    })
+    jw = justwatch or FakeJustWatch(default_hits())
+    cfg = config or RecommendConfig(
+        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
     engine = RecommendationEngine(
         tmp_path / "r.db",
         jw,
         tm,
         llm,
-        RecommendConfig(batch_size=2, llm_share=0.5, cooldown_days=30),
+        cfg,
         subscribed=["tubi"],
     )
+    engine.now = lambda: "2026-12-20T12:00:00+00:00"
     conn = db.connect(tmp_path / "r.db")
     try:
         with conn:
@@ -176,6 +267,12 @@ def seed_film(
         conn.close()
 
 
+def batch_stats(result: dict) -> dict:
+    stats = result["batch"]["stats"]
+    assert isinstance(stats, dict)
+    return stats
+
+
 def test_resolve_pick_matches_year_and_returns_justwatch_fields():
     jw = FakeJustWatch({"alpha": (HIT, (TUBI,))})
     resolved = resolve_pick(jw, "Alpha", 2000)
@@ -202,89 +299,292 @@ def test_engine_has_no_letterboxd_attribute(tmp_path: Path):
     assert not hasattr(engine, "letterboxd")
 
 
-def test_pool_to_batch_marks_tmdb_source_and_matches_film_tmdb_id(tmp_path: Path):
+def test_refresh_fills_slots_and_saves_score_parts(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    recs = [
+        add_movie(tmdb, 201, "Fresh One", 2025, votes=120, release_date="2025-02-01"),
+        add_movie(tmdb, 202, "Fresh Two", 2025, votes=300, release_date="2025-06-01"),
+        add_movie(tmdb, 301, "Hidden Gem", 1999, votes=500, release_date="1999-05-01"),
+        add_movie(tmdb, 302, "Second Gem", 1998, votes=700, release_date="1998-04-01"),
+        add_movie(tmdb, 303, "Third Gem", 2001, votes=800, release_date="2001-01-01"),
+        add_movie(tmdb, 401, "Old Classic", 1975, votes=9000, release_date="1975-01-01"),
+        add_movie(tmdb, 402, "Another Classic", 1960, votes=6000, release_date="1960-01-01"),
+    ]
+    tmdb.recs[1] = recs
+    jw = FakeJustWatch(jw_hits(*[(m.tmdb_id, m.title, m.year, (TUBI,)) for m in recs]))
     llm = FakeLLM([
         {"proposals": []},
-        {"picks": [{"title": "Beta", "year": 2001, "score": 55, "source": "tmdb", "reason": "pool match"}]},
+        {"ranking": {
+            "new": [{"id": 201, "reason": "fresh pick"}, {"id": 202, "reason": "second"}],
+            "gem": [
+                {"id": 301, "reason": "gem one"},
+                {"id": 302, "reason": "gem two"},
+                {"id": 303, "reason": "gem three"},
+            ],
+            "classic": [{"id": 401, "reason": "classic one"}, {"id": 402, "reason": "second"}],
+        }},
     ])
+    cfg = RecommendConfig(
+        slot_new=1, slot_gem=2, slot_classic=1, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    items = result["items"]
+    assert Counter(i["slot"] for i in items) == {"new": 1, "gem": 2, "classic": 1}
+    assert [i["title"] for i in items] == ["Hidden Gem", "Second Gem", "Fresh One", "Old Classic"]
+    assert [i["score"] for i in items] == [100.0, 75.0, 50.0, 50.0]
+    assert {i["title"]: i["vote_count"] for i in items} == {
+        "Fresh One": 120, "Hidden Gem": 500, "Old Classic": 9000, "Second Gem": 700,
+    }
+    for item in items:
+        assert item["taste_score"] is not None
+        assert item["director_boost"] == 0.0
+        assert item["llm_rank_score"] is not None
+        assert item["vote_average"] is not None
+    assert {i["title"]: i["llm_rank_score"] for i in items} == {
+        "Fresh One": 100.0, "Hidden Gem": 100.0, "Second Gem": 50.0, "Old Classic": 100.0,
+    }
+    stats = batch_stats(result)
+    assert stats["slots"] == {"new": 1, "gem": 2, "classic": 1}
+    assert stats["degraded"] is False
+    assert set(stats["drops"]) == {"excluded", "unresolved", "unavailable", "below_floor", "duplicate"}
+    assert all(v == 0 for v in stats["drops"].values())
+
+
+def test_deepseek_down_still_builds_batch_with_note(tmp_path: Path):
+    llm = FakeLLM([DeepSeekError("down"), DeepSeekError("down")])
     engine, _, _ = make_engine(tmp_path, llm)
     seed_film(tmp_path)
     result = engine.refresh()
     assert result["batch"]["status"] == "ok"
-    assert [i["title"] for i in result["items"]] == ["Beta"]
-    item = result["items"][0]
-    assert item["source"] == "tmdb"
+    assert result["batch"]["note"] == "AI ranking unavailable: ranked by taste only."
+    assert result["items"]
+    assert all(i["llm_rank_score"] is None for i in result["items"])
+    assert all(i["reason"].startswith("Directed by Dir · crime, drama") for i in result["items"])
+    assert batch_stats(result)["degraded"] is True
+
+
+def test_zero_picks_fails_with_drop_counts(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    recs = [
+        add_movie(tmdb, 301, "Gem A", 1999, votes=500, release_date="1999-01-01"),
+        add_movie(tmdb, 302, "Gem B", 2000, votes=600, release_date="2000-01-01"),
+    ]
+    tmdb.recs[1] = recs
+    jw = FakeJustWatch(jw_hits(
+        (301, "Gem A", 1999, ()),
+        (302, "Gem B", 2000, ()),
+    ))
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"gem": [{"id": 301, "reason": "a"}, {"id": 302, "reason": "b"}]}},
+    ])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    with pytest.raises(ValueError) as exc:
+        engine.refresh()
+    assert "no recommendations could be resolved (" in str(exc.value)
+    assert "unavailable=2" in str(exc.value)
+    latest = engine.latest()
+    assert latest["status"] == "failed"
+    assert "unavailable=2" in latest["error"]
     conn = db.connect(tmp_path / "r.db")
-    row = conn.execute("SELECT tmdb_id FROM film WHERE id = ?", (item["film_id"],)).fetchone()
+    row = conn.execute(
+        "SELECT stats FROM recommendation_batch WHERE status = 'failed' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
     conn.close()
-    assert row["tmdb_id"] == 102
+    failed_stats = json.loads(row["stats"])
+    assert failed_stats["drops"]["unavailable"] == 2
 
 
-def test_pick_title_with_echoed_year_suffix_still_resolves(tmp_path: Path):
+def test_unavailable_pick_is_replaced_from_slot_shortlist(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    recs = [
+        add_movie(tmdb, 301, "Best Gem", 1999, votes=500, release_date="1999-01-01"),
+        add_movie(tmdb, 302, "Backup Gem", 2000, votes=600, release_date="2000-01-01"),
+    ]
+    tmdb.recs[1] = recs
+    jw = FakeJustWatch(jw_hits(
+        (301, "Best Gem", 1999, ()),
+        (302, "Backup Gem", 2000, (TUBI,)),
+    ))
     llm = FakeLLM([
         {"proposals": []},
-        {"picks": [{"title": "Beta (2001)", "year": 2001, "score": 55, "source": "tmdb", "reason": "pool match"}]},
+        {"ranking": {"gem": [{"id": 301, "reason": "best"}, {"id": 302, "reason": "backup"}]}},
     ])
-    engine, _, _ = make_engine(tmp_path, llm)
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path)
     result = engine.refresh()
     assert result["batch"]["status"] == "ok"
-    assert [i["title"] for i in result["items"]] == ["Beta"]
+    assert [i["title"] for i in result["items"]] == ["Backup Gem"]
+    stats = batch_stats(result)
+    assert stats["drops"]["unavailable"] == 1
+    assert stats["slots"] == {"new": 0, "gem": 1, "classic": 0}
 
 
-def test_tmdb_down_completes_from_llm_and_justwatch_with_note(tmp_path: Path):
-    tmdb = setup_tmdb()
+def test_availability_checks_stay_within_slot_shortlist(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    recs = [
+        add_movie(tmdb, 301 + i, f"Gem {i}", 1995, votes=500 + i, release_date=f"199{i}-01-01")
+        for i in range(5)
+    ]
+    tmdb.recs[1] = recs
+    jw = FakeJustWatch(jw_hits(*[(m.tmdb_id, m.title, m.year, ()) for m in recs]))
     llm = FakeLLM([
-        {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
-        {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "llm", "reason": "fits"}]},
+        {"proposals": []},
+        {"ranking": {"gem": [{"id": m.tmdb_id, "reason": "gem"} for m in recs]}},
     ])
-    engine, _, jw = make_engine(tmp_path, llm, tmdb=tmdb)
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path)
-    tmdb.fail = True
+    with pytest.raises(ValueError, match="unavailable=3"):
+        engine.refresh()
+    assert len(jw.search_calls) == 3
+
+
+def test_justwatch_resolving_to_excluded_film_is_not_picked(tmp_path: Path):
+    tmdb = setup_tmdb()
+    jw = FakeJustWatch(jw_hits(
+        (103, "Alpha", 2000, (TUBI,)),
+        (102, "Beta", 2001, (TUBI,)),
+    ))
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"gem": [{"id": 101, "reason": "fits"}, {"id": 102, "reason": "other"}]}},
+    ])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw)
+    seed_film(tmp_path)
+    seed_film(tmp_path, 103, "Other", 1999, None, seen=True)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    assert [i["title"] for i in result["items"]] == ["Beta"]
+    assert batch_stats(result)["drops"]["excluded"] == 1
+
+
+def test_candidate_missing_metadata_counts_as_unresolved(tmp_path: Path):
+    tmdb = setup_tmdb()
+    tmdb.recs[1].append(TmdbMovie(999, "Ghost", 2000, 7.0, 600))
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"gem": [{"id": 101, "reason": "fits"}]}},
+    ])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb)
+    seed_film(tmp_path)
     result = engine.refresh()
     assert result["batch"]["status"] == "ok"
     assert [i["title"] for i in result["items"]] == ["Alpha"]
-    assert result["items"][0]["source"] == "llm"
-    assert result["batch"]["note"] == "TMDB unavailable: built from AI proposals and streaming titles only."
-    assert jw.search_calls
+    assert batch_stats(result)["drops"]["unresolved"] == 1
 
 
-def test_tmdb_down_without_seeds_sets_note(tmp_path: Path):
-    tmdb = setup_tmdb()
-    tmdb.fail = True
+def test_prompts_carry_no_exclusion_list(tmp_path: Path):
     llm = FakeLLM([
-        {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
-        {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "llm", "reason": "fits"}]},
+        {"proposals": [{"title": "Alpha", "year": 2000, "reason": "fits"}]},
+        {"ranking": {"gem": [{"id": 101, "reason": "great"}]}},
     ])
-    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb)
+    engine, _, _ = make_engine(tmp_path, llm)
+    seed_film(tmp_path)
+    seed_film(tmp_path, 103, "Forbidden Film", 1999, None, seen=True)
     result = engine.refresh()
     assert result["batch"]["status"] == "ok"
-    assert result["batch"]["note"] == "TMDB unavailable: built from AI proposals and streaming titles only."
+    assert len(llm.calls) == 2
+    for system, user in llm.calls:
+        assert "forbidden film" not in system.casefold()
+        assert "forbidden film" not in user.casefold()
+        assert "Do not" not in system and "Do not" not in user
 
 
-def test_healthy_tmdb_empty_pool_has_no_note(tmp_path: Path):
+def test_tmdb_unavailable_fails_batch(tmp_path: Path):
+    tmdb = setup_tmdb()
+    tmdb.fail = True
+    llm = FakeLLM([])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb)
+    seed_film(tmp_path)
+    with pytest.raises(ValueError, match="TMDB unavailable: cannot build recommendations"):
+        engine.refresh()
+    latest = engine.latest()
+    assert latest["status"] == "failed"
+    assert latest["error"] == "TMDB unavailable: cannot build recommendations"
+    assert llm.calls == []
+
+
+def test_proposal_resolution_sources_and_drop_counting(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    alpha = add_movie(tmdb, 101, "Alpha", 2000, votes=600)
+    gamma = add_movie(tmdb, 401, "Gamma", 1998, votes=600)
+    obscure = add_movie(tmdb, 402, "Too Obscure", 1990, votes=100, release_date="1990-01-01")
+    tmdb.recs[1] = [alpha]
+    tmdb.search_results["Alpha"] = [alpha]
+    tmdb.search_results["Gamma"] = [gamma]
+    tmdb.search_results["Too Obscure"] = [obscure]
+    tmdb.search_results["Forbidden Film"] = [TmdbMovie(103, "Forbidden Film", 1999, 7.0, 600)]
+    llm = FakeLLM([
+        {"proposals": [
+            {"title": "Gamma", "year": 1998, "reason": "deep cut"},
+            {"title": "Alpha", "year": 2000, "reason": "strong fit"},
+            {"title": "Gamma", "year": 1998, "reason": "again"},
+            {"title": "Nowhere", "year": 1970, "reason": "unknown"},
+            {"title": "Forbidden Film", "year": 1999, "reason": "excluded"},
+            {"title": "Too Obscure", "year": 1990, "reason": "too few votes"},
+        ]},
+        {"ranking": {"gem": [{"id": 101, "reason": "fit"}, {"id": 401, "reason": "cut"}]}},
+    ])
+    jw = FakeJustWatch(jw_hits(
+        (101, "Alpha", 2000, (TUBI,)),
+        (401, "Gamma", 1998, (TUBI,)),
+    ))
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    seed_film(tmp_path, 103, "Forbidden Film", 1999, None, seen=True)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    sources = {i["title"]: i["source"] for i in result["items"]}
+    assert sources == {"Alpha": "both", "Gamma": "llm"}
+    assert {i["title"]: i["reason"] for i in result["items"]} == {"Alpha": "fit", "Gamma": "cut"}
+    drops = batch_stats(result)["drops"]
+    assert drops["duplicate"] == 1
+    assert drops["unresolved"] == 1
+    assert drops["excluded"] == 1
+    assert drops["below_floor"] == 1
+
+
+def test_healthy_tmdb_empty_candidates_builds_from_proposals(tmp_path: Path):
     tmdb = setup_tmdb()
     tmdb.recs[1] = []
-    tmdb.top = []
     llm = FakeLLM([
-        {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
-        {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "llm", "reason": "fits"}]},
+        {"proposals": [{"title": "Alpha (2000)", "reason": "fits"}]},
+        {"ranking": {"gem": [{"id": 101, "reason": "great"}]}},
     ])
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb)
     seed_film(tmp_path)
     result = engine.refresh()
     assert result["batch"]["status"] == "ok"
     assert result["batch"]["note"] is None
+    assert [(i["title"], i["source"]) for i in result["items"]] == [("Alpha", "llm")]
 
 
 def test_seen_candidate_tmdb_id_in_diary_is_never_persisted(tmp_path: Path):
     tmdb = setup_tmdb(include_watched=True)
     llm = FakeLLM([
         {"proposals": []},
-        {"picks": [
-            {"title": "Watched", "year": 1999, "score": 99, "source": "tmdb", "reason": "looks good"},
-            {"title": "Alpha", "year": 2000, "score": 60, "source": "tmdb", "reason": "pool match"},
-        ]},
+        {"ranking": {"gem": [{"id": 101, "reason": "pool match"}, {"id": 102, "reason": "other"}]}},
     ])
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb)
     seed_film(tmp_path)
@@ -301,74 +601,16 @@ def test_seen_candidate_tmdb_id_in_diary_is_never_persisted(tmp_path: Path):
     assert [(r["title"], r["tmdb_id"]) for r in rows] == [("Alpha", 101)]
 
 
-def test_refresh_persists_ranked_batch_and_excludes_watched(tmp_path: Path):
-    llm = FakeLLM([
-        {"proposals": [
-            {"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits taste"},
-            {"title": "Watched", "year": 1999, "confidence": 95, "reason": "seen"},
-        ]},
-        {"picks": [
-            {"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "both sources"},
-            {"title": "Watched", "year": 1999, "score": 95, "source": "llm", "reason": "seen"},
-            {"title": "Beta", "year": 2001, "score": 80, "source": "tmdb", "reason": "pool pick"},
-        ]},
-    ])
+def test_rank_parses_response_against_shortlist(tmp_path: Path):
+    llm = FakeLLM([{"ranking": {
+        "new": [],
+        "gem": [{"id": 5, "reason": "great"}, {"id": 99, "reason": "nope"}],
+        "classic": [],
+    }}])
     engine, _, _ = make_engine(tmp_path, llm)
-    seed_film(tmp_path)
-    seed_film(tmp_path, 103, "Watched", 1999, None, seen=True)
-    result = engine.refresh()
-    assert result["batch"]["status"] == "ok"
-    titles = [i["title"] for i in result["items"]]
-    assert titles == ["Alpha", "Beta"]
-    alpha = result["items"][0]
-    assert alpha["source"] == "both"
-    assert alpha["reason"] == "both sources"
-    assert alpha["available"] == "Tubi"
-    assert alpha["score"] == score_item(llm_confidence=90, pool_rank=1, pool_size=2, both=True)
-    assert len(llm.calls) == 2
-    assert "Watched" not in llm.calls[1][1]
-
-
-def test_unavailable_picks_are_dropped(tmp_path: Path):
-    llm = FakeLLM([
-        {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
-        {"picks": [
-            {"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "fits"},
-            {"title": "Beta", "year": 2001, "score": 80, "source": "tmdb", "reason": "pool pick"},
-        ]},
-    ])
-    jw = FakeJustWatch({
-        "alpha": (HIT, (TUBI,)),
-        "beta": (BETA_HIT, ()),
-    })
-    engine, _, _ = make_engine(tmp_path, llm, justwatch=jw)
-    seed_film(tmp_path)
-    result = engine.refresh()
-    assert result["batch"]["status"] == "ok"
-    assert [i["title"] for i in result["items"]] == ["Alpha"]
-    assert result["items"][0]["available"] == "Tubi"
-
-
-def test_streaming_candidates_are_offered_and_unavailable_ones_excluded(tmp_path: Path):
-    llm = FakeLLM([
-        {"proposals": []},
-        {"picks": [{"title": "Alpha", "year": 2000, "score": 91, "source": "tmdb", "reason": "on Tubi"}]},
-    ])
-    jw = FakeJustWatch({"alpha": (HIT, (TUBI,))})
-    jw.popular_list = [
-        (HIT, (TUBI,)),
-        (SearchHit("Off Service", 2001, None, 999, "tm-9"), ()),
-        (SearchHit("Also Tubi", 2002, None, 102, "tm-2"), (TUBI,)),
-    ]
-    engine, _, _ = make_engine(tmp_path, llm, tmdb=StubTmdb(), justwatch=jw)
-    result = engine.refresh()
-    assert result["batch"]["status"] == "ok"
-    assert [i["title"] for i in result["items"]] == ["Alpha"]
-    prompt = llm.calls[1][1]
-    assert "Streaming-available candidates" in prompt
-    assert "Alpha (2000) — on Tubi" in prompt
-    assert "Also Tubi (2002) — on Tubi" in prompt
-    assert "Off Service" not in prompt
+    out = engine._rank("p", {"new": [], "gem": [RankLine(5, "Thief", None, None, ())], "classic": []})
+    assert out == {"new": [], "gem": [(5, "great")], "classic": []}
+    assert "5. Thief (?) — unknown director — " in llm.calls[0][1]
 
 
 def test_profile_uses_diary_ratings_deduped_per_film(tmp_path: Path):
@@ -388,31 +630,32 @@ def test_profile_uses_diary_ratings_deduped_per_film(tmp_path: Path):
 def test_failed_refresh_keeps_previous_ok_batch(tmp_path: Path):
     tmdb = setup_tmdb()
     llm1 = FakeLLM([
-        {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
-        {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "fits"}]},
+        {"proposals": []},
+        {"ranking": {"gem": [{"id": 101, "reason": "fits"}]}},
     ])
     engine, _, _ = make_engine(tmp_path, llm1, tmdb=tmdb)
     seed_film(tmp_path)
     first = engine.refresh()
     ok_id = first["batch"]["id"]
+    assert first["batch"]["note"] is None
 
-    llm2 = FakeLLM([DeepSeekError("boom")])
+    tmdb.fail = True
+    llm2 = FakeLLM([])
     engine2, _, _ = make_engine(tmp_path, llm2, tmdb=tmdb)
-    with pytest.raises(DeepSeekError):
+    with pytest.raises(ValueError):
         engine2.refresh()
     latest = engine2.latest()
     assert latest["batch"]["id"] == ok_id
     assert latest["batch"]["status"] == "ok"
     assert latest["batch"]["note"] is None
-    assert latest["last_error"] is not None
-    assert "boom" in latest["last_error"]
+    assert latest["last_error"] == "TMDB unavailable: cannot build recommendations"
 
 
 def test_feedback_not_seen_moves_to_maybe_later_and_excludes_next_refresh(tmp_path: Path):
     tmdb = setup_tmdb()
     llm = FakeLLM([
-        {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
-        {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "fits"}]},
+        {"proposals": []},
+        {"ranking": {"gem": [{"id": 101, "reason": "fits"}, {"id": 102, "reason": "other"}]}},
     ])
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb)
     seed_film(tmp_path)
@@ -425,9 +668,11 @@ def test_feedback_not_seen_moves_to_maybe_later_and_excludes_next_refresh(tmp_pa
 
     llm2 = FakeLLM([
         {"proposals": []},
-        {"picks": []},
+        {"ranking": {}},
     ])
-    engine2, _, _ = make_engine(tmp_path, llm2, tmdb=tmdb)
+    engine2, _, _ = make_engine(
+        tmp_path, llm2, tmdb=tmdb, justwatch=FakeJustWatch({})
+    )
     with pytest.raises(ValueError, match="resolved"):
         engine2.refresh()
     assert "Alpha" not in llm2.calls[0][1]
@@ -436,8 +681,8 @@ def test_feedback_not_seen_moves_to_maybe_later_and_excludes_next_refresh(tmp_pa
 
 def test_feedback_seen_saves_to_diary_without_posting(tmp_path: Path):
     llm = FakeLLM([
-        {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
-        {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "fits"}]},
+        {"proposals": []},
+        {"ranking": {"gem": [{"id": 101, "reason": "fits"}]}},
     ])
     engine, _, _ = make_engine(tmp_path, llm)
     seed_film(tmp_path)
@@ -455,8 +700,8 @@ def test_feedback_seen_saves_to_diary_without_posting(tmp_path: Path):
 
 def test_feedback_seen_without_letterboxd_slug_stays_pending(tmp_path: Path):
     llm = FakeLLM([
-        {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits"}]},
-        {"picks": [{"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "fits"}]},
+        {"proposals": []},
+        {"ranking": {"gem": [{"id": 101, "reason": "fits"}]}},
     ])
     engine, _, _ = make_engine(tmp_path, llm)
     seed_film(tmp_path)
@@ -514,3 +759,138 @@ def test_interrupted_refresh_is_failed_after_timeout(tmp_path: Path):
     assert latest["status"] == "failed"
     assert "interrupted" in latest["last_error"]
     assert engine.start_refresh() != stuck
+
+
+def test_failed_refresh_writes_no_shown_exclusions(tmp_path: Path, monkeypatch):
+    tmdb = setup_tmdb()
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"gem": [{"id": 101, "reason": "a"}, {"id": 102, "reason": "b"}]}},
+    ])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, config=cfg)
+    seed_film(tmp_path)
+    real = library.finish_recommendation_batch
+
+    def flaky(conn, batch_id, status, *args, **kwargs):
+        if status == "ok":
+            raise RuntimeError("persist boom")
+        return real(conn, batch_id, status, *args, **kwargs)
+
+    monkeypatch.setattr(library, "finish_recommendation_batch", flaky)
+    with pytest.raises(RuntimeError, match="persist boom"):
+        engine.refresh()
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        items = conn.execute("SELECT COUNT(*) AS n FROM recommendation_item").fetchone()["n"]
+        shown = conn.execute(
+            "SELECT COUNT(*) AS n FROM recommendation_exclusion WHERE kind = 'shown'"
+        ).fetchone()["n"]
+        batch = library.latest_recommendation_batch(conn)
+    finally:
+        conn.close()
+    assert items == 0
+    assert shown == 0
+    assert batch["status"] == "failed"
+    assert "persist boom" in batch["error"]
+
+
+def test_latest_does_not_write_without_running_batch(tmp_path: Path, monkeypatch):
+    engine, _, _ = make_engine(tmp_path, FakeLLM([]))
+    called = []
+    monkeypatch.setattr(
+        library, "fail_stale_recommendation_batches", lambda *a: called.append(a) or 0
+    )
+    engine.latest()
+    assert called == []
+
+
+def test_candidates_resolving_to_same_justwatch_film_are_deduplicated(tmp_path: Path):
+    tmdb = setup_tmdb()
+    jw = FakeJustWatch({
+        "alpha": (SearchHit("Alpha", 2000, None, 101, "tm-1"), (TUBI,)),
+        "beta": (SearchHit("Beta", 2001, None, 101, "tm-1"), (TUBI,)),
+    })
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"gem": [{"id": 101, "reason": "a"}, {"id": 102, "reason": "b"}]}},
+    ])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    assert [i["title"] for i in result["items"]] == ["Alpha"]
+    assert batch_stats(result)["drops"]["duplicate"] == 1
+
+
+class _ConnectionSpy:
+    def __init__(self, inner) -> None:
+        self._inner = inner
+        self.statements: list[str] = []
+
+    def execute(self, sql, params=()):
+        self.statements.append(sql)
+        return self._inner.execute(sql, params)
+
+    def __enter__(self):
+        self._inner.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        return self._inner.__exit__(*exc)
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+@pytest.mark.parametrize("count", [1, 3])
+def test_persist_batches_item_and_exclusion_inserts(tmp_path: Path, monkeypatch, count: int):
+    tmdb = setup_tmdb()
+    gamma = add_movie(tmdb, 301, "Gamma", 1998, votes=600, release_date="1998-01-01")
+    tmdb.recs[1].append(gamma)
+    jw = FakeJustWatch(default_hits() | jw_hits((301, "Gamma", 1998, (TUBI,))))
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"gem": [
+            {"id": 101, "reason": "a"},
+            {"id": 102, "reason": "b"},
+            {"id": 301, "reason": "c"},
+        ]}},
+    ])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=count, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    spies: list[_ConnectionSpy] = []
+    real_connect = db.connect
+
+    def spy_connect(*args, **kwargs):
+        spy = _ConnectionSpy(real_connect(*args, **kwargs))
+        spies.append(spy)
+        return spy
+
+    monkeypatch.setattr(db, "connect", spy_connect)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    assert len(result["items"]) == count
+    final = next(
+        spy.statements
+        for spy in spies
+        if any(
+            "UPDATE recommendation_batch SET status = ?, error = ?, note = ?" in sql
+            for sql in spy.statements
+        )
+    )
+    assert len(final) == 3
+    item_inserts = [sql for sql in final if "INSERT INTO recommendation_item" in sql]
+    exclusion_inserts = [sql for sql in final if "INSERT INTO recommendation_exclusion" in sql]
+    assert len(item_inserts) == 1
+    assert item_inserts[0].count("?") == 18 * count
+    assert len(exclusion_inserts) == 1
+    assert exclusion_inserts[0].count("?") == 4 * count
