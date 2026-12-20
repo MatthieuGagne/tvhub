@@ -20,6 +20,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     sync.add_argument("--dry-run", action="store_true", help="list what would be copied")
     sync.set_defaults(func=_sync)
     lsub.add_parser("status", help="show diary sync counts").set_defaults(func=_status)
+    backfill = lsub.add_parser("backfill-ids", help="fill missing Letterboxd entry ids from the Letterboxd diary")
+    backfill.add_argument("--dry-run", action="store_true", help="report matches without writing them")
+    backfill.set_defaults(func=_backfill_ids)
 
 
 @contextmanager
@@ -49,3 +52,14 @@ def _status(config: Config, args: argparse.Namespace) -> None:
     sync = LetterboxdSync(lambda: _connect(config), make_letterboxd(config), utcnow)
     for state, count in sync.status().items():
         print(f"{state}: {count}")
+
+
+def _backfill_ids(config: Config, args: argparse.Namespace) -> None:
+    sync = LetterboxdSync(lambda: _connect(config), make_letterboxd(config), utcnow)
+    report = sync.backfill_entry_ids(dry_run=args.dry_run)
+    verb = "would update" if args.dry_run else "updated"
+    print(f"{verb} {report.updated}, unmatched {len(report.unmatched)}, ambiguous {len(report.ambiguous)}")
+    for entry_id in report.unmatched:
+        print(f"#{entry_id}: not found in Letterboxd diary")
+    for entry_id in report.ambiguous:
+        print(f"#{entry_id}: ambiguous in Letterboxd diary")

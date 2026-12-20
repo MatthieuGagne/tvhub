@@ -77,6 +77,17 @@ class Letterboxd:
             raise LbdNotFound(" ".join(args), f"Letterboxd has no film for TMDB id {tmdb_id}")
         return match.group(1)
 
+    def username(self) -> str:
+        args = ["whoami", "--format", "json"]
+        data = self._json(args)
+        username = data.get("username") if isinstance(data, dict) else None
+        if not username:
+            raise LbdError(" ".join(args), "not signed in to Letterboxd")
+        return str(username)
+
+    def web_get(self, path: str) -> str:
+        return self._run(["web", "get", path, "--format", "raw"])
+
     def log(self, slug: str, req: LogRequest, *, dry_run: bool = False) -> str:
         args = ["log", film_url(slug), "--date", req.watched_date.isoformat()]
         if req.rating is not None:
