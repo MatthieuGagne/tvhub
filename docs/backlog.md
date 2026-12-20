@@ -7,8 +7,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Now: bugs and quick fixes** ||||
-| #100 Saved app token kept out of the Settings input | The token leaks through the accessibility tree | S | — |
-| #103 Letterboxd sync doesn't store the Letterboxd entry ID | Every synced entry loses its link; the backlog to fix grows with each sync | S | — |
 | #82 One TV status; mute on Now Playing | Screens contradict each other about the TV; the bar itself shipped | S | — |
 | #85 TOU.TV wording, posters, "Playing on TV" state | Cheap; includes a visible bug | S | — |
 | **Next: recommendations** ||||
