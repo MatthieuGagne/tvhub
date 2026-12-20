@@ -1,10 +1,12 @@
-from datetime import datetime, timezone
+import json
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
 
 from stub_tmdb import StubTmdb
 from tvhub import db, library, seen_session
+from tvhub.cli import films, main
 from tvhub.tmdb import TmdbDetails, TmdbError, TmdbMovie
 
 NOW = datetime(2026, 12, 19, 20, 30, tzinfo=timezone.utc)
@@ -239,3 +241,98 @@ def test_candidates_without_theme_raises_when_tmdb_is_down(conn) -> None:
     tmdb.fail = True
     with pytest.raises(TmdbError):
         seen_session.candidates(conn, tmdb, now=NOW)
+
+
+def write_config(tmp_path: Path) -> str:
+    path = tmp_path / "tvhub.toml"
+    path.write_text(f'db_path = "{(tmp_path / "cli.db").as_posix()}"\n', encoding="utf-8")
+    return str(path)
+
+
+def run_cli(monkeypatch: pytest.MonkeyPatch, tmdb: StubTmdb, cfg: str, *argv: str) -> None:
+    monkeypatch.setattr(films, "make_tmdb", lambda config: tmdb)
+    main(["--config", cfg, *argv])
+
+
+def test_cli_answer_want_prints_json_naming_the_playlist(tmp_path: Path, monkeypatch, capsys) -> None:
+    run_cli(monkeypatch, make_tmdb(), write_config(tmp_path), "films", "answer", "101", "want")
+    out = json.loads(capsys.readouterr().out)
+    assert out["title"] == "Casino"
+    assert out["status"] == "want"
+    assert out["playlist"] == "From seen sessions"
+    conn = db.connect(tmp_path / "cli.db")
+    try:
+        playlists = library.list_playlists(conn)
+    finally:
+        conn.close()
+    assert [(p["name"], p["source"]) for p in playlists] == [("From seen sessions", "local")]
+
+
+def test_cli_answer_seen_uses_local_today_and_flags(tmp_path: Path, monkeypatch, capsys) -> None:
+    before = date.today()
+    run_cli(
+        monkeypatch, make_tmdb(), write_config(tmp_path),
+        "films", "answer", "101", "seen", "--rating", "4.5", "--review", "Great", "--liked",
+    )
+    after = date.today()
+    out = json.loads(capsys.readouterr().out)
+    assert out["status"] == "seen"
+    assert out["diary_entry_id"] is not None
+    conn = db.connect(tmp_path / "cli.db")
+    try:
+        entry = conn.execute("SELECT * FROM diary_entry").fetchone()
+    finally:
+        conn.close()
+    assert before.isoformat() <= entry["watched_date"] <= after.isoformat()
+    assert (entry["rating"], entry["review_text"], entry["liked"]) == (4.5, "Great", 1)
+
+
+def test_cli_seen_candidates_prints_json_array_respecting_limit(tmp_path: Path, monkeypatch, capsys) -> None:
+    tmdb = make_tmdb()
+    ids = (201, 202, 203)
+    for fid in ids:
+        movie(tmdb, fid, f"Film {fid}", 1980, "Dir", ("Horror",))
+    tmdb.discover_results = [TmdbMovie(fid, f"Film {fid}", 1980, 7.0, 5000) for fid in ids]
+    run_cli(
+        monkeypatch, tmdb, write_config(tmp_path),
+        "films", "seen-candidates", "--genre", "horror", "--decade", "1980", "--limit", "2",
+    )
+    out = json.loads(capsys.readouterr().out)
+    assert isinstance(out, list)
+    assert [c["tmdb_id"] for c in out] == [201, 202]
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (("answer", "101", "bogus"), "unknown answer"),
+        (("answer", "101", "seen"), "requires a rating"),
+        (("answer", "101", "seen", "--rating", "3.3"), "rating"),
+        (("answer", "101", "seen", "--rating", "5.5"), "rating"),
+        (("answer", "101", "seen", "--rating", "0"), "rating"),
+        (("seen-candidates", "--genre", "bogus"), "unknown genre"),
+    ],
+)
+def test_cli_errors_print_error_and_exit_1(tmp_path, monkeypatch, capsys, argv, message) -> None:
+    with pytest.raises(SystemExit) as exc:
+        run_cli(monkeypatch, make_tmdb(), write_config(tmp_path), "films", *argv)
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error: ")
+    assert message in err
+
+
+def test_cli_seen_candidates_tmdb_outage_prints_error_and_exit_1(tmp_path, monkeypatch, capsys) -> None:
+    tmdb = make_tmdb()
+    movie(tmdb, 101, "Casino", 1995, "Martin Scorsese", ("Drama",))
+    tmdb.discover_results = []
+    tmdb.people["David Lynch"] = 5602
+    tmdb.fail = True
+    with pytest.raises(SystemExit) as exc:
+        run_cli(
+            monkeypatch, tmdb, write_config(tmp_path),
+            "films", "seen-candidates", "--genre", "horror",
+        )
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error: ") and "stub failure" in err
