@@ -1,0 +1,221 @@
+<script lang="ts">
+  import { api, describe, type Plan, type SearchHit, type Session } from './api';
+  import AddToPlaylist from './AddToPlaylist.svelte';
+  import FilmCard from './FilmCard.svelte';
+  import FilmInfo from './FilmInfo.svelte';
+  import FilmPanel from './FilmPanel.svelte';
+  import LogForm from './LogForm.svelte';
+  import type { PanelKind } from './filmCard';
+  import { metaLine } from './filmCard';
+  import { filmOpenFromHit, originLabel, type FilmOpen, type FilmOrigin } from './filmOrigin';
+  import { lookup } from './lookupState.svelte';
+  import { backCloses } from './backCloses.svelte';
+  import { nowPlaying } from './nowPlayingStore.svelte';
+  import { tv } from './tv';
+  import { RokuControlDisabled, RokuUnreachable } from './roku';
+
+  let {
+    onback,
+    onopenfilm,
+    onupdate,
+    ontvproblem,
+  }: {
+    onback: () => void;
+    onopenfilm: (open: FilmOpen, origin: FilmOrigin) => void;
+    onupdate: () => void;
+    ontvproblem: (state: 'unreachable' | 'control_disabled') => void;
+  } = $props();
+
+  backCloses(
+    () => lookup.hitPanel !== null,
+    () => (lookup.hitPanel = null),
+  );
+  backCloses(
+    () => lookup.logging !== null,
+    () => (lookup.logging = null),
+  );
+
+  const backLabel = $derived(originLabel(lookup.film?.origin));
+
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    const q = lookup.query.trim();
+    if (!q) return;
+    lookup.error = null;
+    lookup.busy = true;
+    try {
+      lookup.film = null;
+      lookup.hitPanel = null;
+      lookup.results = (await api.search(q)).results;
+      lookup.resultsQuery = q;
+      onupdate();
+    } catch (e) {
+      lookup.error = describe(e);
+    } finally {
+      lookup.busy = false;
+    }
+  }
+
+  function openHit(hit: SearchHit) {
+    onopenfilm(filmOpenFromHit(hit), { kind: 'results' });
+  }
+
+  async function showHitPanel(hit: SearchHit, kind: PanelKind) {
+    lookup.error = null;
+    try {
+      const d = await api.film(`tmdb:${hit.tmdb_id}`, {
+        title: hit.title,
+        year: hit.year,
+        justwatch_id: hit.justwatch_id,
+      });
+      lookup.hitPanel = { tmdbId: hit.tmdb_id, filmId: d.film.id, kind };
+    } catch (e) {
+      lookup.error = describe(e);
+    }
+  }
+
+  async function play(filmId: number, plan: Plan) {
+    lookup.error = null;
+    lookup.busy = true;
+    try {
+      await tv.play(filmId, plan, (s) => (lookup.current = s));
+    } catch (e) {
+      if (e instanceof RokuUnreachable) {
+        ontvproblem('unreachable');
+      } else if (e instanceof RokuControlDisabled) {
+        ontvproblem('control_disabled');
+      }
+      lookup.error = describe(e);
+    } finally {
+      lookup.busy = false;
+    }
+  }
+
+  async function close(session: Session, status: 'unfinished' | 'not_watched') {
+    try {
+      await api.close(session.id, status);
+      if (lookup.current?.id === session.id) lookup.current = null;
+      await nowPlaying.refreshSessions();
+    } catch (e) {
+      lookup.error = describe(e);
+    }
+  }
+
+  async function logged() {
+    if (lookup.current?.id === lookup.logging?.id) lookup.current = null;
+    lookup.logging = null;
+    await nowPlaying.refreshSessions();
+  }
+</script>
+
+{#if lookup.error}<div class="card error">{lookup.error}</div>{/if}
+
+{#if lookup.logging}
+  {@const activeLog = lookup.logging}
+  <LogForm
+    title={activeLog.title}
+    defaultDate={new Date(activeLog.started_at).toLocaleDateString('en-CA')}
+    submit={(body) => api.log(activeLog.id, body)}
+    ondone={logged}
+  />
+{/if}
+
+{#if backLabel}
+  <button type="button" class="back" onclick={onback}>{backLabel}</button>
+{/if}
+
+<form class="card" onsubmit={submit}>
+  <div class="row">
+    <input class="grow" placeholder="Search films by title" bind:value={lookup.query} required />
+    <button class="primary" type="submit" disabled={lookup.busy}>Find</button>
+  </div>
+</form>
+
+{#if lookup.film}
+  {@const film = lookup.film}
+  {@const shown = film.detail?.film ?? film.preview}
+  {@const meta = metaLine([shown.year, shown.director, shown.runtime ? `${shown.runtime} min` : null])}
+  <div class="card" class:stale={lookup.stale}>
+    <div class="film">
+      {#if shown.poster_url}<img src={shown.poster_url} alt="" />{:else}<div class="poster-placeholder" aria-hidden="true"></div>{/if}
+      <div>
+        <strong>{shown.title}</strong>
+        <div class="muted">{meta}</div>
+      </div>
+    </div>
+    {#if film.detail}
+      {@const detail = film.detail}
+      {#key detail.film.id}<FilmInfo {detail} />{/key}
+      {#if detail.where_to_watch.length}
+        <div>
+          <span class="muted">Where to watch</span>
+          <ul class="where">
+            {#each detail.where_to_watch as option (option.service_name)}
+              <li class:mine={option.subscribed}>{option.service_name}</li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
+      {#if detail.plans.length === 0}
+        <p class="muted">Not streaming on your services.</p>
+      {:else}
+        {#each detail.plans as plan, i}
+          <button type="button" class:primary={i === 0} disabled={lookup.busy} onclick={() => play(detail.film.id, plan)}>
+            {plan.kind === 'deep_link' ? 'Play' : 'Open'} on {plan.service_name}{plan.verified ? ' ✓' : ''}
+          </button>
+        {/each}
+      {/if}
+      {#key detail.film.id}<AddToPlaylist filmId={detail.film.id} />{/key}
+    {:else if film.loading}
+      <p class="muted">Loading details…</p>
+    {/if}
+  </div>
+{:else if lookup.results !== null}
+  {#if lookup.results.length === 0}
+    <div class="card" class:stale={lookup.stale}><p class="muted">No films found</p></div>
+  {:else}
+    <div class="list" class:stale={lookup.stale}>
+      {#each lookup.results as hit (hit.tmdb_id)}
+        <FilmCard
+          title={hit.title}
+          year={hit.year}
+          posterUrl={hit.poster_url}
+          meta={[hit.seen && '✓ Seen', hit.rating !== null && `★ ${hit.rating}`, hit.liked && '♥']}
+          availability={hit.available}
+          disabled={lookup.busy}
+          onclick={() => openHit(hit)}
+          menu={[
+            { label: 'Add to playlist', action: () => showHitPanel(hit, 'playlist') },
+            { label: 'Log / rate', action: () => showHitPanel(hit, 'log') },
+          ]}
+        >
+          {#if lookup.hitPanel?.tmdbId === hit.tmdb_id}
+            <FilmPanel kind={lookup.hitPanel.kind} filmId={lookup.hitPanel.filmId} title={hit.title} ondone={() => (lookup.hitPanel = null)} />
+          {/if}
+        </FilmCard>
+      {/each}
+    </div>
+  {/if}
+{/if}
+
+{#if lookup.current}
+  {@const current = lookup.current}
+  <div class="card">
+    {#if current.launch_check === 'pending'}
+      <span>Starting {current.title}… checking the TV.</span>
+    {:else if current.launch_check === 'ok'}
+      <span>Playing {current.title} ✓</span>
+    {:else}
+      <span class="error">Didn't start? Try another option above, or start it with the remote.</span>
+    {/if}
+    <div class="row">
+      <button onclick={() => (lookup.logging = current)}>Finished: log it</button>
+      <button onclick={() => close(current, 'unfinished')}>Didn't finish</button>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .back { justify-self: start; }
+  .stale { opacity: 0.5; transition: opacity 0.15s; }
+</style>

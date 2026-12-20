@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, describe, type SearchHit, type Session } from './api';
+  import { filmOpenFromSession, type FilmOpen } from './filmOrigin';
   import FilmCard from './FilmCard.svelte';
   import LogForm from './LogForm.svelte';
   import { AD_LABEL, clock, clockTime, STATE_LABEL } from './nowPlaying';
@@ -8,7 +9,7 @@
   import { tv } from './tv';
   import { backCloses } from './backCloses.svelte';
 
-  let { onopen }: { onopen: (filmId: number) => void } = $props();
+  let { onopen }: { onopen: (open: FilmOpen) => void } = $props();
 
   const TRANSPORT = [
     { key: 'InstantReplay', label: '↺', title: 'Instant replay' },
@@ -147,7 +148,7 @@
 
   {#if v.matched && v.open}
     {@const film = v.open}
-    <button type="button" class="film" onclick={() => onopen(film.film_id)}>
+    <button type="button" class="film" onclick={() => onopen(filmOpenFromSession(film))}>
       {#if film.poster_url}<img class="poster" src={film.poster_url} alt="" />{/if}
       <span>
         <strong>{film.title}</strong>{#if film.year}<span class="muted">{` (${film.year})`}</span>{/if}
