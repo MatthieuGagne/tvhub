@@ -24,7 +24,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #3 Manage playlists | Backend for #84's menu | M | — |
 | #84 Playlist header, search, Diary grouping | The merged Watchlist (114+ films) can't be searched | M | #3 |
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
-| #47 TOU.TV availability via TMDB | Better data before search is merged | S/M | — |
+| #47 TOU.TV films work like other services (TMDB link) | Better data before search is merged | S/M | — |
 | #89 One search for TMDB and TOU.TV | Removes the TOU.TV tab | L | #47 |
 | #4 App inventory and service settings | Removes the two `services` lists in the config files | M | — |
 | #64 Availability on playlist cards | Needs per-film storage and a background refresh | L | — |
