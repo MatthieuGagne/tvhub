@@ -38,7 +38,7 @@ def legacy(path: Path) -> sqlite3.Connection:
 def test_migrates_legacy_database(tmp_path: Path) -> None:
     legacy(tmp_path / "t.db").close()
     conn = db.connect(tmp_path / "t.db")
-    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 3
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
     conn.execute("INSERT INTO film (title, fetched_at) VALUES ('No slug', ?)", (STUB,))  # slug now optional
     diary = {r["id"]: r for r in conn.execute("SELECT * FROM diary_entry")}
     assert (diary[10]["lb_sync_state"], diary[10]["lb_synced_at"]) == ("synced", "2026-01-02")
@@ -63,7 +63,7 @@ def test_migrates_legacy_database(tmp_path: Path) -> None:
 
 def test_fresh_database_gets_current_schema(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "new.db")
-    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 3
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
     conn.execute("INSERT INTO film (title, fetched_at) VALUES ('x', ?)", (STUB,))
 
 
@@ -124,7 +124,7 @@ def test_v2_merges_to_watch_lists(tmp_path: Path) -> None:
     positions = [r[0] for r in conn.execute(
         "SELECT position FROM playlist_entry WHERE playlist_id = ? ORDER BY position", (wl["id"],))]
     assert positions == [0, 1, 2]
-    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 3
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
