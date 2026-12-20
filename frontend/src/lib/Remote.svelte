@@ -1,9 +1,27 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { describe, type RemoteApp } from './api';
   import { tv } from './tv';
 
-  let { tvDown = false }: { tvDown?: boolean } = $props();
+  let {
+    tvDown = false,
+    standby = false,
+    onwoke,
+  }: { tvDown?: boolean; standby?: boolean; onwoke?: () => Promise<void> | void } = $props();
+
+  let waking = $state(false);
+
+  async function wake() {
+    if (waking) return;
+    waking = true;
+    error = null;
+    try {
+      await tv.wake();
+    } catch (e) {
+      error = describe(e);
+    } finally {
+      try { await onwoke?.(); } catch (e) { error = describe(e); } finally { waking = false; }
+    }
+  }
 
   type Button = { key: string; label: string; title: string };
 
@@ -101,12 +119,24 @@
     }
   }
 
-  onMount(async () => {
-    if (tvDown) return;
+  async function loadApps() {
     try {
       apps = await tv.apps();
     } catch (e) {
       error = describe(e);
+    }
+  }
+
+  // Standby skips the fetch; once the TV is up (on mount or after waking), load the shelf once.
+  let appsLoaded = false;
+  $effect(() => {
+    if (tvDown) {
+      appsLoaded = false;
+      return;
+    }
+    if (!appsLoaded && apps.length === 0) {
+      appsLoaded = true;
+      void loadApps();
     }
   });
 </script>
@@ -126,7 +156,12 @@
   {#each GROUPS as group, i (i)}
     <div class="keys">
       {#each group as b (b.key)}
-        <button title={b.title} aria-label={b.title} disabled={tvDown} onclick={() => press(b.key)}>
+        <button
+          title={b.key === 'Power' && waking ? 'Turning on…' : b.title}
+          aria-label={b.title}
+          disabled={b.key === 'Power' && standby ? waking : tvDown}
+          onclick={() => (b.key === 'Power' && standby ? wake() : press(b.key))}
+        >
           {#if b.key === 'Power'}
             <svg class="power" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 3v9" />

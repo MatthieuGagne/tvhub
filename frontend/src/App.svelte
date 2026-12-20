@@ -27,6 +27,7 @@
 
   const TV_LABEL: Record<HeaderTv, string> = {
     connected: 'TV connected',
+    standby: 'TV in standby',
     unreachable: 'TV unreachable',
     control_disabled: 'TV control disabled',
     remote: '',
@@ -40,9 +41,11 @@
       ? null
       : tvState === 'control_disabled'
         ? MESSAGES.tv_control_disabled
-        : tvState === 'not_set'
-          ? 'No TV selected. Choose one in Settings.'
-          : MESSAGES.tv_unreachable,
+        : tvState === 'standby'
+          ? 'The TV is in standby. Press Power to turn it on.'
+          : tvState === 'not_set'
+            ? 'No TV selected. Choose one in Settings.'
+            : MESSAGES.tv_unreachable,
   );
 
   $effect(() => {
@@ -211,7 +214,7 @@
   {#if view === 'nowplaying'}
     <NowPlayingTab onopen={(open) => openFilm(open, { kind: 'nowplaying' })} />
   {:else if view === 'remote'}
-    <Remote {tvDown} />
+    <Remote {tvDown} standby={tvState === 'standby'} onwoke={refreshTvStatus} />
   {:else if view === 'settings'}
     <Settings onSaved={() => { error = null; clearListCaches(); refresh(); }} />
   {:else if view === 'playlists'}
