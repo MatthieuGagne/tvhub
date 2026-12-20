@@ -770,17 +770,14 @@ def test_failed_refresh_writes_no_shown_exclusions(tmp_path: Path, monkeypatch):
     )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, config=cfg)
     seed_film(tmp_path)
-    real = library.set_justwatch_match
-    calls = 0
+    real = library.finish_recommendation_batch
 
-    def flaky(conn, film_id, justwatch_id):
-        nonlocal calls
-        calls += 1
-        if calls == 2:
+    def flaky(conn, batch_id, status, *args, **kwargs):
+        if status == "ok":
             raise RuntimeError("persist boom")
-        return real(conn, film_id, justwatch_id)
+        return real(conn, batch_id, status, *args, **kwargs)
 
-    monkeypatch.setattr(library, "set_justwatch_match", flaky)
+    monkeypatch.setattr(library, "finish_recommendation_batch", flaky)
     with pytest.raises(RuntimeError, match="persist boom"):
         engine.refresh()
     conn = db.connect(tmp_path / "r.db")
@@ -849,7 +846,8 @@ class _ConnectionSpy:
         return getattr(self._inner, name)
 
 
-def test_persist_batches_item_and_exclusion_inserts(tmp_path: Path, monkeypatch):
+@pytest.mark.parametrize("count", [1, 3])
+def test_persist_batches_item_and_exclusion_inserts(tmp_path: Path, monkeypatch, count: int):
     tmdb = setup_tmdb()
     gamma = add_movie(tmdb, 301, "Gamma", 1998, votes=600, release_date="1998-01-01")
     tmdb.recs[1].append(gamma)
@@ -863,7 +861,7 @@ def test_persist_batches_item_and_exclusion_inserts(tmp_path: Path, monkeypatch)
         ]}},
     ])
     cfg = RecommendConfig(
-        slot_new=0, slot_gem=3, slot_classic=0, favourite_directors=(), cooldown_days=30
+        slot_new=0, slot_gem=count, slot_classic=0, favourite_directors=(), cooldown_days=30
     )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path)
@@ -878,11 +876,19 @@ def test_persist_batches_item_and_exclusion_inserts(tmp_path: Path, monkeypatch)
     monkeypatch.setattr(db, "connect", spy_connect)
     result = engine.refresh()
     assert result["batch"]["status"] == "ok"
-    assert len(result["items"]) == 3
-    statements = [sql for spy in spies for sql in spy.statements]
-    item_inserts = [sql for sql in statements if "INSERT INTO recommendation_item" in sql]
-    exclusion_inserts = [sql for sql in statements if "INSERT INTO recommendation_exclusion" in sql]
+    assert len(result["items"]) == count
+    final = next(
+        spy.statements
+        for spy in spies
+        if any(
+            "UPDATE recommendation_batch SET status = ?, error = ?, note = ?" in sql
+            for sql in spy.statements
+        )
+    )
+    assert len(final) == 3
+    item_inserts = [sql for sql in final if "INSERT INTO recommendation_item" in sql]
+    exclusion_inserts = [sql for sql in final if "INSERT INTO recommendation_exclusion" in sql]
     assert len(item_inserts) == 1
-    assert item_inserts[0].count("?") == 18 * 3
+    assert item_inserts[0].count("?") == 18 * count
     assert len(exclusion_inserts) == 1
-    assert exclusion_inserts[0].count("?") == 4 * 3
+    assert exclusion_inserts[0].count("?") == 4 * count

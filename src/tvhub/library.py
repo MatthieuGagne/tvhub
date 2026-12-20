@@ -739,8 +739,8 @@ _UPSERT_RECOMMENDATION_EXCLUSION = """INSERT INTO recommendation_exclusion (film
     VALUES {rows}
     ON CONFLICT(film_id) DO UPDATE SET
       kind = excluded.kind, created_at = excluded.created_at, expires_at = excluded.expires_at
-    WHERE recommendation_exclusion.kind NOT IN ('seen', 'dismissed')
-       OR excluded.kind IN ('seen', 'dismissed')"""
+    WHERE excluded.kind != 'shown'
+       OR recommendation_exclusion.kind NOT IN ('seen', 'dismissed', 'not_seen')"""
 
 
 def upsert_recommendation_exclusions(
@@ -750,7 +750,11 @@ def upsert_recommendation_exclusions(
     now: str,
     expires_at: str | None = None,
 ) -> None:
-    """Upsert exclusions in chunked multi-row statements; never downgrades seen/dismissed."""
+    """Upsert exclusions in chunked multi-row statements.
+
+    A 'shown' refresh entry never overwrites an existing seen/dismissed/not_seen row; explicit
+    feedback kinds always overwrite.
+    """
     ids = list(dict.fromkeys(film_ids))
     for start in range(0, len(ids), _RECOMMENDATION_EXCLUSION_CHUNK_ROWS):
         chunk = ids[start : start + _RECOMMENDATION_EXCLUSION_CHUNK_ROWS]

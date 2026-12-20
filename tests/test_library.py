@@ -255,15 +255,16 @@ def test_replace_toutv_titles_replaces_reordered_and_changed_catalog(conn) -> No
     ]
 
 
-def test_upsert_recommendation_exclusions_batches_and_keeps_stronger_kinds(conn) -> None:
+def test_upsert_recommendation_exclusions_batches_and_shown_never_downgrades(conn) -> None:
     with conn:
         films = [
             library.find_or_create_film(conn, title=f"Film {i}", year=2000, tmdb_id=i)
-            for i in range(4)
+            for i in range(5)
         ]
         library.upsert_recommendation_exclusion(conn, films[0], "seen", NOW, None)
         library.upsert_recommendation_exclusion(conn, films[1], "dismissed", NOW, None)
-        library.upsert_recommendation_exclusion(conn, films[2], "shown", NOW, LATER)
+        library.upsert_recommendation_exclusion(conn, films[2], "not_seen", NOW, LATER)
+        library.upsert_recommendation_exclusion(conn, films[3], "shown", NOW, LATER)
     spy = _StatementSpy(conn)
     with conn:
         library.upsert_recommendation_exclusions(spy, films, "shown", LATER, LATER)
@@ -278,5 +279,19 @@ def test_upsert_recommendation_exclusions_batches_and_keeps_stronger_kinds(conn)
         by_film[films[2]]["kind"],
         by_film[films[2]]["created_at"],
         by_film[films[2]]["expires_at"],
+    ) == ("not_seen", NOW, LATER)
+    assert (
+        by_film[films[3]]["kind"],
+        by_film[films[3]]["created_at"],
+        by_film[films[3]]["expires_at"],
     ) == ("shown", LATER, LATER)
-    assert (by_film[films[3]]["kind"], by_film[films[3]]["expires_at"]) == ("shown", LATER)
+    assert (by_film[films[4]]["kind"], by_film[films[4]]["expires_at"]) == ("shown", LATER)
+
+    explicit_at = "2027-01-01T00:00:00+00:00"
+    with conn:
+        library.upsert_recommendation_exclusions(conn, [films[0]], "not_seen", explicit_at, LATER)
+    row = conn.execute(
+        "SELECT kind, created_at, expires_at FROM recommendation_exclusion WHERE film_id = ?",
+        (films[0],),
+    ).fetchone()
+    assert (row["kind"], row["created_at"], row["expires_at"]) == ("not_seen", explicit_at, LATER)
