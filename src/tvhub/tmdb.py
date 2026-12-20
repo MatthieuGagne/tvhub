@@ -14,6 +14,29 @@ CAST_LIMIT = 5
 TRAILER_LANGUAGES = ("en", "fr")
 POSTER_BASE_URL = "https://image.tmdb.org/t/p/w342"
 
+# TMDB's fixed movie genre list, lower-case names.
+GENRES = {
+    "action": 28,
+    "adventure": 12,
+    "animation": 16,
+    "comedy": 35,
+    "crime": 80,
+    "documentary": 99,
+    "drama": 18,
+    "family": 10751,
+    "fantasy": 14,
+    "history": 36,
+    "horror": 27,
+    "music": 10402,
+    "mystery": 9648,
+    "romance": 10749,
+    "science fiction": 878,
+    "tv movie": 10770,
+    "thriller": 53,
+    "war": 10752,
+    "western": 37,
+}
+
 _API_KEY_RE = re.compile(r"api_key=[^&\s\"']*")
 
 
@@ -70,6 +93,7 @@ class TmdbDetails:
     poster_url: str | None = None
     overview: str | None = None
     trailer_key: str | None = None
+    genres: tuple[str, ...] = ()
 
 
 def poster_url(poster_path: str | None) -> str | None:
@@ -158,6 +182,7 @@ class Tmdb:
             poster_url=poster_url(raw.get("poster_path")),
             overview=raw.get("overview") or None,
             trailer_key=trailer_key((raw.get("videos") or {}).get("results", [])),
+            genres=tuple(str(g["name"]) for g in raw.get("genres") or () if g.get("name")),
         )
 
     def recommendations(self, tmdb_id: int) -> list[TmdbMovie]:
@@ -170,3 +195,32 @@ class Tmdb:
         return self._movies(
             "/discover/movie", with_people=person_id, sort_by="vote_average.desc", **{"vote_count.gte": min_votes}
         )
+
+    def discover(
+        self,
+        *,
+        genre_id: int | None = None,
+        year_from: int | None = None,
+        year_to: int | None = None,
+        person_id: int | None = None,
+        min_votes: int = 1000,
+        page: int = 1,
+    ) -> list[TmdbMovie]:
+        params: dict[str, Any] = {
+            "sort_by": "vote_count.desc",
+            "vote_count.gte": min_votes,
+            "page": page,
+        }
+        if genre_id is not None:
+            params["with_genres"] = genre_id
+        if person_id is not None:
+            params["with_people"] = person_id
+        if year_from is not None:
+            params["primary_release_date.gte"] = f"{year_from}-01-01"
+        if year_to is not None:
+            params["primary_release_date.lte"] = f"{year_to}-12-31"
+        return self._movies("/discover/movie", **params)
+
+    def search_person(self, name: str) -> int | None:
+        results = self._get("/search/person", query=name).get("results") or []
+        return int(results[0]["id"]) if results and results[0].get("id") is not None else None

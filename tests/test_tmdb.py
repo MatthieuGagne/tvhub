@@ -117,3 +117,55 @@ def test_api_key_is_redacted_from_httpx_logs(caplog: pytest.LogCaptureFixture) -
     tmdb.top_rated(1)
     assert "shortkey" not in caplog.text
     assert "api_key=***" in caplog.text
+
+
+def test_discover_builds_the_expected_query_string() -> None:
+    seen: list[httpx.Request] = []
+    tmdb = client({"/3/discover/movie": {"results": [
+        {"id": 7, "title": "The Shining", "release_date": "1980-05-23"},
+    ]}}, seen)
+    movies = tmdb.discover(genre_id=27, year_from=1980, year_to=1989, person_id=42, min_votes=500, page=2)
+    assert [(m.tmdb_id, m.title, m.year) for m in movies] == [(7, "The Shining", 1980)]
+    params = seen[0].url.params
+    assert seen[0].url.path == "/3/discover/movie"
+    assert params["sort_by"] == "vote_count.desc"
+    assert params["with_genres"] == "27"
+    assert params["with_people"] == "42"
+    assert params["vote_count.gte"] == "500"
+    assert params["page"] == "2"
+    assert params["primary_release_date.gte"] == "1980-01-01"
+    assert params["primary_release_date.lte"] == "1989-12-31"
+
+
+def test_discover_omits_unset_filters() -> None:
+    seen: list[httpx.Request] = []
+    client({"/3/discover/movie": {"results": []}}, seen).discover()
+    params = seen[0].url.params
+    assert params["vote_count.gte"] == "1000"
+    assert params["page"] == "1"
+    assert "with_genres" not in params
+    assert "with_people" not in params
+    assert "primary_release_date.gte" not in params
+    assert "primary_release_date.lte" not in params
+
+
+def test_genres_map_lowercase_names_to_tmdb_ids() -> None:
+    from tvhub.tmdb import GENRES
+    assert GENRES["horror"] == 27
+    assert GENRES["science fiction"] == 878
+    assert all(name == name.lower() for name in GENRES)
+
+
+def test_search_person_returns_first_id_or_none() -> None:
+    seen: list[httpx.Request] = []
+    tmdb = client({"/3/search/person": {"results": [{"id": 5602, "name": "David Lynch"}]}}, seen)
+    assert tmdb.search_person("David Lynch") == 5602
+    assert seen[0].url.params["query"] == "David Lynch"
+    assert client({"/3/search/person": {"results": []}}).search_person("Nobody") is None
+
+
+def test_details_parses_genres() -> None:
+    d = client({"/3/movie/78": {
+        "id": 78, "title": "Blade Runner", "genres": [{"id": 878, "name": "Science Fiction"}, {"id": 18, "name": "Drama"}],
+    }}).details(78)
+    assert d.genres == ("Science Fiction", "Drama")
