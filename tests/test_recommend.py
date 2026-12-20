@@ -393,6 +393,13 @@ def test_zero_picks_fails_with_drop_counts(tmp_path: Path):
     latest = engine.latest()
     assert latest["status"] == "failed"
     assert "unavailable=2" in latest["error"]
+    conn = db.connect(tmp_path / "r.db")
+    row = conn.execute(
+        "SELECT stats FROM recommendation_batch WHERE status = 'failed' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    conn.close()
+    failed_stats = json.loads(row["stats"])
+    assert failed_stats["drops"]["unavailable"] == 2
 
 
 def test_unavailable_pick_is_replaced_from_slot_shortlist(tmp_path: Path):
@@ -422,6 +429,63 @@ def test_unavailable_pick_is_replaced_from_slot_shortlist(tmp_path: Path):
     stats = batch_stats(result)
     assert stats["drops"]["unavailable"] == 1
     assert stats["slots"] == {"new": 0, "gem": 1, "classic": 0}
+
+
+def test_availability_checks_stay_within_slot_shortlist(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    recs = [
+        add_movie(tmdb, 301 + i, f"Gem {i}", 1995, votes=500 + i, release_date=f"199{i}-01-01")
+        for i in range(5)
+    ]
+    tmdb.recs[1] = recs
+    jw = FakeJustWatch(jw_hits(*[(m.tmdb_id, m.title, m.year, ()) for m in recs]))
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"gem": [{"id": m.tmdb_id, "reason": "gem"} for m in recs]}},
+    ])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    with pytest.raises(ValueError, match="unavailable=3"):
+        engine.refresh()
+    assert len(jw.search_calls) == 3
+
+
+def test_justwatch_resolving_to_excluded_film_is_not_picked(tmp_path: Path):
+    tmdb = setup_tmdb()
+    jw = FakeJustWatch(jw_hits(
+        (103, "Alpha", 2000, (TUBI,)),
+        (102, "Beta", 2001, (TUBI,)),
+    ))
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"gem": [{"id": 101, "reason": "fits"}, {"id": 102, "reason": "other"}]}},
+    ])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw)
+    seed_film(tmp_path)
+    seed_film(tmp_path, 103, "Other", 1999, None, seen=True)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    assert [i["title"] for i in result["items"]] == ["Beta"]
+    assert batch_stats(result)["drops"]["excluded"] == 1
+
+
+def test_candidate_missing_metadata_counts_as_unresolved(tmp_path: Path):
+    tmdb = setup_tmdb()
+    tmdb.recs[1].append(TmdbMovie(999, "Ghost", 2000, 7.0, 600))
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"gem": [{"id": 101, "reason": "fits"}]}},
+    ])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb)
+    seed_film(tmp_path)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    assert [i["title"] for i in result["items"]] == ["Alpha"]
+    assert batch_stats(result)["drops"]["unresolved"] == 1
 
 
 def test_prompts_carry_no_exclusion_list(tmp_path: Path):

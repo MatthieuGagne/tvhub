@@ -219,6 +219,7 @@ class RecommendationEngine:
         self.config = config
         self.subscribed = tuple(subscribed)
         self._note: str | None = None
+        self._last_stats: dict[str, Any] | None = None
         self.now = now or (lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
     @contextmanager
@@ -309,13 +310,23 @@ class RecommendationEngine:
 
     def run_refresh(self, batch_id: int) -> None:
         self._note = None
+        self._last_stats = None
+        stats: dict | None = None
         try:
             picks, stats = self._run(batch_id)
             self._persist(batch_id, picks)
         except Exception as e:
             log.warning("recommendation refresh %d failed: %s", batch_id, e)
+            failed_stats = stats if stats is not None else self._last_stats
             with self._db() as conn:
-                library.finish_recommendation_batch(conn, batch_id, "failed", str(e), note=self._note)
+                library.finish_recommendation_batch(
+                    conn,
+                    batch_id,
+                    "failed",
+                    str(e),
+                    note=self._note,
+                    stats=json.dumps(failed_stats) if failed_stats is not None else None,
+                )
             raise
         else:
             with self._db() as conn:
@@ -392,6 +403,7 @@ class RecommendationEngine:
             gathered_ids.add(tmdb_id)
             meta = metas.get(tmdb_id)
             if meta is None:
+                drops["unresolved"] += 1
                 continue
             slot = classify(meta, today, self.config)
             if slot is None:
@@ -408,6 +420,7 @@ class RecommendationEngine:
                 continue
             meta = metas.get(tmdb_id)
             if meta is None:
+                drops["unresolved"] += 1
                 continue
             slot = classify(meta, today, self.config)
             if slot is None:
@@ -436,6 +449,7 @@ class RecommendationEngine:
                 key=lambda c: (-c.code_score, c.tmdb_id),
             )
             shortlists[slot] = in_slot[: 3 * sizes[slot]]
+        shortlist_ids = {slot: [c.tmdb_id for c in shortlists[slot]] for slot in SLOTS}
 
         rank_lines: dict[Slot, list[RankLine]] = {
             slot: [
@@ -488,7 +502,7 @@ class RecommendationEngine:
 
         ranked: dict[Slot, list[Candidate]] = {
             slot: sorted(
-                (c for c in candidates.values() if c.slot == slot),
+                (candidates[tmdb_id] for tmdb_id in shortlist_ids[slot]),
                 key=lambda c: (-c.score, c.tmdb_id),
             )
             for slot in SLOTS
@@ -499,6 +513,9 @@ class RecommendationEngine:
             resolved = resolve_pick(self.justwatch, candidate.title, candidate.year)
             if resolved is None:
                 drops["unresolved"] += 1
+                return False
+            if resolved.tmdb_id in excluded_tmdb or plain(resolved.title) in excluded_titles:
+                drops["excluded"] += 1
                 return False
             available_ids = tuple(sid for sid in resolved.available if sid in self.subscribed)
             if not available_ids:
@@ -525,6 +542,7 @@ class RecommendationEngine:
             "slots": {slot: sum(1 for p in picks if p.candidate.slot == slot) for slot in SLOTS},
             "degraded": degraded,
         }
+        self._last_stats = stats
         log.info("recommendation batch %d stats: %s", batch_id, json.dumps(stats))
         if not picks:
             breakdown = ", ".join(f"{k}={v}" for k, v in sorted(stats["drops"].items()))
