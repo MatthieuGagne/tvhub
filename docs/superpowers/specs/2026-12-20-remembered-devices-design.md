@@ -4,7 +4,7 @@
 
 Every Roku TV tvhub has ever discovered is remembered across app restarts and network
 switches, grouped by a user-labelled location, and selectable — so moving between home
-and a chalet no longer means re-discovering the TV. MAC is the device's identity; IP is
+and Mom's Home no longer means re-discovering the TV. MAC is the device's identity; IP is
 an ephemeral cache.
 
 ## Current state
@@ -29,7 +29,7 @@ type Device = {
   mac: string;          // identity (lowercase, colon-separated)
   name: string;         // display name, seeded from device-info, user-renamable
   model: string | null; // model-name, informational
-  location: string;     // user label for grouping ("Home", "Chalet"); "" = Unknown
+  location: string;     // user label for grouping ("Home", "Mom's Home"); "" = Unknown
   ip: string | null;    // last-known IP; null once stale
   lastSeen: number;     // epoch ms
 };
@@ -85,6 +85,11 @@ The "TV" card becomes a device manager:
   persists), auto-selected when there is one, otherwise listed for choice. Choosing one
   upserts and selects it.
 - **Manual IP** entry: confirm → upsert by MAC → select.
+- **Location prompt**: the first time a *new* MAC is saved (Find or manual IP), ask
+  "Which network is this?" — a blank field with the existing labels as one-tap chips
+  (e.g. "Home", "Mom's Home") plus free text. Never auto-filled with a guessed name;
+  skip leaves the device under Unknown. Re-discovering a known MAC never prompts.
+- **Device name**: fully automatic (reported name), never asked.
 - **Edit**: one small form setting *Name* and *Location* (rename + group).
 - **Forget**: removes the record; clears selection if it was current.
 
@@ -111,7 +116,8 @@ Vitest (frontend), existing suites extended:
 - Selection: legacy `tvIp` migrates to `tvMac`; selecting a device whose IP went stale
   re-discovers by MAC and reconnects; `wake()` uses the selected device's MAC.
 - UI: a found device is upserted and persists after reload; forget clears the current
-  selection.
+  selection; the location prompt appears only for a new MAC and groups the device under
+  the chosen label.
 
 Field acceptance (two networks, real TV on each) is manual and out of scope for this
 session; the "connect to a saved device whose IP went stale" path is covered by unit
