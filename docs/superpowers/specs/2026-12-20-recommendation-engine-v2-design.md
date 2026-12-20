@@ -139,7 +139,7 @@ Scope: reason chips after **Not interested**, a fading genre penalty for **Not m
 
 ### 11.5 Data model (schema version 5)
 
-- `recommendation_item.reason TEXT CHECK (reason IN ('known', 'genre', 'weak'))`, nullable.
+- `recommendation_item.feedback_reason TEXT CHECK (feedback_reason IN ('known', 'genre', 'weak'))`, nullable (`reason` already holds DeepSeek's text).
 - `recommendation_item.genre_penalty REAL`, nullable (null on items from earlier batches).
 - `director_boost` stays as a column (always 0 since commit 1a94719) so old batches keep their score parts.
 
