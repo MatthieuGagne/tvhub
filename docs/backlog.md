@@ -6,8 +6,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
-| **Now: bugs and quick fixes** ||||
-| #85 TOU.TV wording, posters, "Playing on TV" state | Cheap; includes a visible bug | S | — |
 | **Next: recommendations** ||||
 | #94 Recommendation engine v2 (slices 1–2 done; next: 3 feedback, 4 Fantasia) | Core feature: less obvious picks, a new/old mix, feedback that teaches | L | — |
 | **Next: navigation and Home** ||||
