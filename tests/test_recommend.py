@@ -978,7 +978,7 @@ def test_abandoned_film_counts_against_its_features(tmp_path: Path):
         library.add_diary_entry(conn, film, LogRequest(watched_date=date(2026, 12, 2), rating=5.0,
                                                        tags=("abandoned",)), origin="app")
     conn.close()
-    [quit_] = engine._diary_films()
+    [quit_] = engine._diary_films([])
     assert quit_.abandoned is True
     assert build_weights([quit_]).keywords  # every keyword of the film now weighs -3
     assert set(build_weights([quit_]).keywords.values()) == {-3.0}
@@ -997,8 +997,39 @@ def test_want_it_film_is_a_labelled_candidate_and_taste_input(tmp_path: Path):
     with conn:
         film = library.find_or_create_film(conn, title="Wanted", year=1985, tmdb_id=501)
         library.record_session_answer(conn, film, "want", "2026-12-01T00:00:00+00:00")
+        wants = library.want_films(conn)
     conn.close()
-    assert any(f.meta.tmdb_id == 501 and f.liked and f.rating is None for f in engine._diary_films())
+    assert any(
+        f.meta.tmdb_id == 501 and f.liked and f.rating is None and f.want
+        for f in engine._diary_films(wants)
+    )
     [item] = engine.refresh()["items"]
     assert item["title"] == wanted.title
     assert item["reason"] == "On your Want list · fits"
+
+
+def test_want_it_film_is_not_a_love_seed(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000, directors=((10, "Other"),))
+    wanted = add_movie(tmdb, 501, "Wanted", 1985, votes=900, directors=((11, "Fav Director"),))
+    rec = add_movie(tmdb, 301, "Loved Rec", 1999, votes=500)
+    tmdb.recs[501] = [rec]
+    jw = FakeJustWatch(jw_hits(
+        (501, "Wanted", 1985, (TUBI,)),
+        (301, "Loved Rec", 1999, (TUBI,)),
+    ))
+    llm = FakeLLM([{"proposals": []}, {"ranking": {"new": [], "gem": [{"id": 501, "reason": "fits"}], "classic": []}}])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=("Fav Director",), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    conn = db.connect(tmp_path / "r.db")
+    with conn:
+        film = library.find_or_create_film(conn, title=wanted.title, year=wanted.year, tmdb_id=501)
+        library.record_session_answer(conn, film, "want", "2026-12-01T00:00:00+00:00")
+    conn.close()
+    [item] = engine.refresh()["items"]
+    assert item["title"] == wanted.title
+    assert item["reason"] == "On your Want list · fits"
+    assert "Loved Rec" not in llm.calls[1][1]

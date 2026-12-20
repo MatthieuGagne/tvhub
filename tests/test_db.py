@@ -237,6 +237,10 @@ def test_v4_database_gains_feedback_reason_and_genre_penalty(tmp_path: Path) -> 
     path = tmp_path / "v4.db"
     conn = db.connect(path)
     with conn:
+        conn.execute("INSERT INTO film (id, title, fetched_at) VALUES (1, 'A', 'x')")
+        conn.execute("INSERT INTO recommendation_batch (id, created_at, status) VALUES (1, 't', 'ok')")
+        conn.execute("INSERT INTO recommendation_item (batch_id, position, film_id, title, source, score) "
+                     "VALUES (1, 0, 1, 'A', 'tmdb', 50)")
         conn.execute("ALTER TABLE recommendation_item DROP COLUMN feedback_reason")
         conn.execute("ALTER TABLE recommendation_item DROP COLUMN genre_penalty")
         conn.execute("UPDATE schema_version SET version = 4")
@@ -244,5 +248,7 @@ def test_v4_database_gains_feedback_reason_and_genre_penalty(tmp_path: Path) -> 
     conn = db.connect(path)
     cols = {r[1] for r in conn.execute("PRAGMA table_info(recommendation_item)").fetchall()}
     assert {"feedback_reason", "genre_penalty"} <= cols
+    row = conn.execute("SELECT title, feedback_reason, genre_penalty FROM recommendation_item").fetchone()
+    assert tuple(row) == ("A", None, None)
     assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 5
     conn.close()

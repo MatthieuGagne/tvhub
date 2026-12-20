@@ -162,13 +162,13 @@ def movie(tmdb: StubTmdb, tmdb_id: int, title: str, year: int, director: str, ge
     tmdb.movies[tmdb_id] = TmdbDetails(tmdb_id, title, year, 100, director, None, genres=genres)
 
 
-def test_excluded_keys_adds_want_but_not_not_seen(conn) -> None:
+def test_excluded_keys_skips_both_want_and_not_seen(conn) -> None:
     tmdb = make_tmdb()
     not_seen = seen_session.answer(conn, tmdb, 101, "not_seen", now=NOW)
     want = seen_session.answer(conn, tmdb, 102, "want", now=NOW)
     tmdb_ids, titles = library.excluded_keys(conn, NOW_ISO)
     assert want["film_id"] != not_seen["film_id"]
-    assert 102 in tmdb_ids and "goodfellas" in titles
+    assert 102 not in tmdb_ids and "goodfellas" not in titles
     assert 101 not in tmdb_ids and "casino" not in titles
 
 

@@ -13,7 +13,8 @@ export function scoreLine(
   const parts = [`${Math.round(i.score)}`];
   if (i.taste_score !== null) parts.push(`taste ${Math.round(i.taste_score)}`);
   if (i.director_boost) parts.push('+fav');
-  if (i.genre_penalty) parts.push(`−${Math.round(i.genre_penalty)} genre`);
+  const pen = Math.round(i.genre_penalty ?? 0);
+  if (pen) parts.push(`−${pen} genre`);
   if (i.llm_rank_score !== null) parts.push(`AI ${Math.round(i.llm_rank_score)}`);
   if (i.vote_average !== null) parts.push(`★${i.vote_average.toFixed(1)}`);
   return parts.join(SEP);

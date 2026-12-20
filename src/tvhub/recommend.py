@@ -382,14 +382,17 @@ class RecommendationEngine:
 
     def _run(self, batch_id: int) -> tuple[list[Pick], dict]:
         excluded_tmdb, excluded_titles = self._collect_exclusions()
-        diary_films = self._diary_films()
-        weights = build_weights(diary_films)
-        seeds_by_love = love_seeds(diary_films, self.config.favourite_directors)
-        penalties = self._genre_penalties()
-        today = datetime.fromisoformat(self.now()).date()
         with self._db() as conn:
             seeds = library.seed_films(conn, SEED_LIMIT)
-            wants = {row["tmdb_id"]: row for row in library.want_films(conn)}
+            want_rows = library.want_films(conn)
+        wants = {row["tmdb_id"]: row for row in want_rows}
+        diary_films = self._diary_films(want_rows)
+        weights = build_weights(diary_films)
+        seeds_by_love = love_seeds(
+            [f for f in diary_films if not f.want], self.config.favourite_directors
+        )
+        penalties = self._genre_penalties()
+        today = datetime.fromisoformat(self.now()).date()
         gathered = gather(self.tmdb, seeds, weights, self.config, today, excluded_tmdb, list(seeds_by_love))
         loved_keywords = {
             f.meta.tmdb_id: {kid for kid, _ in f.meta.keywords}
@@ -661,10 +664,9 @@ class RecommendationEngine:
                 cached.update(fetched)
         return cached
 
-    def _diary_films(self) -> list[DiaryFilm]:
+    def _diary_films(self, wants: Sequence[sqlite3.Row]) -> list[DiaryFilm]:
         with self._db() as conn:
             rows = library.watched_films(conn)
-            wants = library.want_films(conn)
         watched_ids = {row["tmdb_id"] for row in rows}
         metas = self._fill_meta([row["tmdb_id"] for row in rows] + [w["tmdb_id"] for w in wants])
         films: list[DiaryFilm] = []
@@ -681,7 +683,9 @@ class RecommendationEngine:
             meta = metas.get(want["tmdb_id"])
             if meta is None or want["tmdb_id"] in watched_ids:
                 continue
-            films.append(DiaryFilm(meta=meta, rating=None, liked=True, title=want["title"] or ""))
+            films.append(
+                DiaryFilm(meta=meta, rating=None, liked=True, title=want["title"] or "", want=True)
+            )
         return films
 
     def _genre_penalties(self) -> dict[str, float]:

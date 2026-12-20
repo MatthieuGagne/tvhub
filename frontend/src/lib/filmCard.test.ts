@@ -54,6 +54,9 @@ describe('scoreLine', () => {
   it('shows a genre penalty', () => {
     expect(scoreLine({ ...base, genre_penalty: 12.4 })).toBe('87 · taste 74 · +fav · −12 genre · AI 100 · ★7.8');
   });
+  it('omits a genre penalty that rounds to zero', () => {
+    expect(scoreLine({ ...base, genre_penalty: 0.4 })).toBe('87 · taste 74 · +fav · AI 100 · ★7.8');
+  });
   it('omits the AI part in degraded batches', () => {
     expect(scoreLine({ ...base, llm_rank_score: null })).toBe('87 · taste 74 · +fav · ★7.8');
   });

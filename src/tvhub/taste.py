@@ -15,6 +15,7 @@ class DiaryFilm:
     liked: bool
     title: str = ""
     abandoned: bool = False
+    want: bool = False
 
 
 @dataclass(frozen=True)
