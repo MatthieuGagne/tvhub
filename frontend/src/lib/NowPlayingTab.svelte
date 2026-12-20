@@ -4,19 +4,13 @@
   import { filmOpenFromSession, type FilmOpen } from './filmOrigin';
   import FilmCard from './FilmCard.svelte';
   import LogForm from './LogForm.svelte';
-  import { AD_LABEL, clock, clockTime, STATE_LABEL } from './nowPlaying';
+  import { clock, clockTime, statusLabel } from './nowPlaying';
+  import Transport from './Transport.svelte';
   import { nowPlaying } from './nowPlayingStore.svelte';
   import { tv } from './tv';
   import { backCloses } from './backCloses.svelte';
 
   let { onopen }: { onopen: (open: FilmOpen) => void } = $props();
-
-  const TRANSPORT = [
-    { key: 'InstantReplay', label: '↺', title: 'Instant replay' },
-    { key: 'Rev', label: '⏪', title: 'Rewind' },
-    { key: 'Play', label: '⏯', title: 'Play / pause' },
-    { key: 'Fwd', label: '⏩', title: 'Fast forward' },
-  ];
 
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -28,15 +22,7 @@
   backCloses(() => searching, () => ((searching = false), (hits = null)));
 
   const v = $derived(nowPlaying.view);
-  const status = $derived(
-    v.ad
-      ? AD_LABEL
-      : v.tv === null
-        ? 'Unreachable'
-        : v.tv.app === null
-          ? 'Home'
-          : (STATE_LABEL[v.tv.state] ?? 'Open'),
-  );
+  const status = $derived(statusLabel(v, nowPlaying.tvStatus === 'standby'));
 
   onMount(() => nowPlaying.start());
 
@@ -167,11 +153,7 @@
     </div>
   {/if}
 
-  <div class="row transport">
-    {#each TRANSPORT as b (b.key)}
-      <button type="button" title={b.title} disabled={!v.tv?.app} onclick={() => press(b.key)}>{b.label}</button>
-    {/each}
-  </div>
+  <Transport onpress={press} disabled={!v.tv?.app} mute muteDisabled={v.tv === null} />
 </div>
 
 {#if v.open}
@@ -234,5 +216,4 @@
   .film { display: flex; gap: 0.75rem; align-items: center; text-align: left; background: none; border: 0; padding: 0; }
   .poster { width: 64px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 4px; }
   progress { width: 100%; height: 6px; accent-color: var(--accent); }
-  .transport button { font-size: 1.2rem; min-width: 3rem; }
 </style>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Session } from './api';
-import { clock, deriveNow, PROGRESS_EVERY_MS, progressDue, type TvNow } from './nowPlaying';
+import { clock, deriveNow, PROGRESS_EVERY_MS, progressDue, statusLabel, type TvNow } from './nowPlaying';
 
 const NOW = Date.UTC(2026, 11, 19, 20, 0, 0);
 
@@ -120,6 +120,34 @@ describe('ads', () => {
   it('an unmatched app never flags an ad', () => {
     const v = deriveNow({ app: { id: '13', name: 'Prime Video' }, state: 'play', position_s: 2, duration_s: 22 }, sessions, ['41468', '13'], NOW);
     expect(v.ad).toBe(false);
+  });
+});
+
+describe('statusLabel', () => {
+  const label = (tv: TvNow | null, standby = false) =>
+    statusLabel(deriveNow(tv, { open: session(), resume: null }, [], NOW), standby);
+
+  it('reads Open for an app that is open but not playing, even with a session open', () => {
+    expect(label(tvNow({ state: 'stop', position_s: null, duration_s: null }))).toBe('Open');
+  });
+
+  it('names the playback state', () => {
+    expect(label(tvNow())).toBe('Playing');
+    expect(label(tvNow({ state: 'pause' }))).toBe('Paused');
+  });
+
+  it('reads Home with no app open', () => {
+    expect(label(tvNow({ app: null, state: 'close' }))).toBe('Home');
+  });
+
+  it('tells standby from unreachable when the TV gives no reading', () => {
+    expect(label(null, true)).toBe('Standby');
+    expect(label(null)).toBe('Unreachable');
+  });
+
+  it('reads Ad for a matched short stream', () => {
+    const v = deriveNow(tvNow({ duration_s: 60 }), { open: session({ runtime: 120 }), resume: null }, [], NOW);
+    expect(statusLabel(v, false)).toBe('Ad');
   });
 });
 

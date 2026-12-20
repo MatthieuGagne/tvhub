@@ -1,6 +1,10 @@
-import { api, describe, type CurrentSessions } from './api';
+import { api, describe, type CurrentSessions, type TvState } from './api';
 import { deriveNow, progressDue, type NowView, type ProgressMark, type TvNow } from './nowPlaying';
-import { tv } from './tv';
+import { isNative } from './platform';
+import { tv, type TvStatus } from './tv';
+
+/** The phone talks to the TV itself; the browser asks the backend, which may only reach it remotely. */
+export type HeaderTv = TvState | TvStatus;
 
 const TV_POLL_MS = 2000;
 const SESSIONS_POLL_MS = 10_000;
@@ -9,7 +13,12 @@ class NowPlayingStore {
   tvNow = $state<TvNow | null>(null);
   sessions = $state<CurrentSessions | null>(null);
   subscribed = $state<string[]>([]);
-  tvDown = $state(false);
+  /** null until the first check answers. */
+  tvStatus = $state<HeaderTv | null>(null);
+  /** The status check itself failed (backend unreachable, bad token). */
+  statusError = $state<string | null>(null);
+  /** In the browser the backend relays every key, so only the phone treats a non-connected TV as down. */
+  tvDown = $derived(isNative() && this.tvStatus !== null && this.tvStatus !== 'connected');
   sessionsError = $state<string | null>(null);
   now = $state(Date.now());
   view: NowView = $derived(deriveNow(this.tvNow, this.sessions, this.subscribed, this.now));
@@ -52,16 +61,26 @@ class NowPlayingStore {
     }
   }
 
+  /** One check feeds every screen: the header, the strip and Now Playing read the same status. */
   async pollTv() {
-    if (this.tvDown) {
+    if (document.hidden) return;
+    try {
+      // Standby keeps the network up (Fast TV Start), so now-playing alone would look connected.
+      this.tvStatus = isNative() ? await tv.status() : (await api.health()).tv;
+      this.statusError = null;
+    } catch (e) {
+      this.statusError = describe(e);
       this.tvNow = null;
       return;
     }
-    if (document.hidden) return;
-    try {
-      this.tvNow = await tv.nowPlaying();
-    } catch {
-      this.tvNow = null; // the header's TV status indicator reports why
+    if (this.tvDown) {
+      this.tvNow = null;
+    } else {
+      try {
+        this.tvNow = await tv.nowPlaying();
+      } catch {
+        this.tvNow = null; // the next poll re-checks the status
+      }
     }
     this.now = Date.now();
     this.#writeProgress();

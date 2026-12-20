@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { AD_LABEL, clock, STATE_LABEL } from './nowPlaying';
+  import { clock, statusLabel } from './nowPlaying';
   import { nowPlaying } from './nowPlayingStore.svelte';
   import { tv } from './tv';
 
@@ -42,11 +42,7 @@
       <div class="grow">
         <strong>{title}</strong>{#if v.open}<span class="badge" title="A session is open">●</span>{/if}
         <div class="muted">
-          {#if v.media && v.tv}
-            {v.ad ? AD_LABEL : STATE_LABEL[v.tv.state]}{#if v.remaining_s !== null}{` · ${clock(v.remaining_s)} left`}{/if}
-          {:else}
-            Not playing
-          {/if}
+          {statusLabel(v, nowPlaying.tvStatus === 'standby')}{#if v.media && v.remaining_s !== null}{` · ${clock(v.remaining_s)} left`}{/if}
         </div>
       </div>
       {#if v.media}

@@ -7,7 +7,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Now: bugs and quick fixes** ||||
-| #82 One TV status; mute on Now Playing | Screens contradict each other about the TV; the bar itself shipped | S | — |
 | #85 TOU.TV wording, posters, "Playing on TV" state | Cheap; includes a visible bug | S | — |
 | **Next: recommendations** ||||
 | #94 Recommendation engine v2 (in progress) | Core feature: less obvious picks, a new/old mix, feedback that teaches | L | — |
