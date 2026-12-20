@@ -81,6 +81,10 @@ class FeedbackBody(BaseModel):
     tags: list[str] = []
 
 
+class ReasonBody(BaseModel):
+    reason: Literal["known", "genre", "mood", "weak"]
+
+
 # FastAPI picks the handler of the most specific class in the exception's MRO.
 _ERRORS: list[tuple[type[Exception], int, str]] = [
     (DbUnreachable, 503, "db_unreachable"),
@@ -255,6 +259,10 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         if body.status == "seen":
             background.add_task(hub.sync_letterboxd_quietly)
         return result
+
+    @app.post("/api/recommendations/{item_id}/reason")
+    def recommendation_reason(item_id: int, body: ReasonBody) -> dict:
+        return hub.recommendation_reason(item_id, body.reason)
 
     @app.get("/api/toutv/titles")
     def toutv_titles(kind: Literal["film", "serie"] = "film") -> list[dict]:

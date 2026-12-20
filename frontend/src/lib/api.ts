@@ -160,6 +160,8 @@ export type RecommendationItem = {
   llm_rank_score: number | null;
   vote_average: number | null;
   vote_count: number | null;
+  feedback_reason: 'known' | 'genre' | 'weak' | null;
+  genre_penalty: number | null;
   feedback: 'seen' | 'not_seen' | 'dismissed' | null;
   feedback_at: string | null;
   batch_created_at?: string;
@@ -186,6 +188,7 @@ export type Recommendations = {
   items: RecommendationItem[];
   maybe_later: RecommendationItem[];
 };
+export type NotInterestedReason = 'known' | 'genre' | 'mood' | 'weak';
 export type RecommendationFeedbackBody = {
   status: 'seen' | 'not_seen' | 'dismissed';
   watched_date?: string;
@@ -308,6 +311,8 @@ export const api = {
       lb_sync_state: res.lb_sync_state ?? 'pending',
     };
   },
+  recommendationReason: (id: number, reason: NotInterestedReason) =>
+    call<{ item: RecommendationItem | null }>('POST', `/api/recommendations/${id}/reason`, { reason }),
   press: (key: string) => call<{ key: string }>('POST', `/api/remote/key/${encodeURIComponent(key)}`),
   remoteApps: () => call<RemoteApp[]>('GET', '/api/remote/apps'),
   remoteContext: () => call<RemoteContext>('GET', '/api/remote/context'),

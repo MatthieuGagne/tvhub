@@ -8,11 +8,13 @@ const SEP = ' · ';
 export const SLOT_LABEL: Record<RecommendationSlot, string> = { new: 'New', gem: 'Gem', classic: 'Classic' };
 
 export function scoreLine(
-  i: Pick<RecommendationItem, 'score' | 'taste_score' | 'director_boost' | 'llm_rank_score' | 'vote_average'>,
+  i: Pick<RecommendationItem, 'score' | 'taste_score' | 'director_boost' | 'genre_penalty' | 'llm_rank_score' | 'vote_average'>,
 ): string {
   const parts = [`${Math.round(i.score)}`];
   if (i.taste_score !== null) parts.push(`taste ${Math.round(i.taste_score)}`);
   if (i.director_boost) parts.push('+fav');
+  const pen = Math.round(i.genre_penalty ?? 0);
+  if (pen) parts.push(`−${pen} genre`);
   if (i.llm_rank_score !== null) parts.push(`AI ${Math.round(i.llm_rank_score)}`);
   if (i.vote_average !== null) parts.push(`★${i.vote_average.toFixed(1)}`);
   return parts.join(SEP);

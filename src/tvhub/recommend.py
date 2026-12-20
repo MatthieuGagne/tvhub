@@ -24,7 +24,15 @@ from .models import LogRequest, StreamOffer
 from .pools import SEED_LIMIT, gather
 from .resolver import offered_services, rule_for
 from .slots import SLOTS, Slot, classify, fill, slot_sizes
-from .taste import DiaryFilm, build_weights, love_seeds, normalized_fits
+from .taste import (
+    GENRE_FADE_DAYS,
+    DiaryFilm,
+    build_weights,
+    genre_penalties,
+    genre_penalty,
+    love_seeds,
+    normalized_fits,
+)
 from .text import plain
 from .tmdb import Tmdb, TmdbError, TmdbMovie
 
@@ -95,10 +103,12 @@ def parse_ranking(data: dict, shortlist: dict[Slot, list[int]]) -> dict[Slot, li
     return out
 
 
-def _love_reason(candidate: "Candidate") -> "Candidate":
-    if candidate.love is None:
-        return candidate
-    return replace(candidate, reason=f"Because you loved {candidate.love} · {candidate.reason}")
+def _labelled(candidate: "Candidate") -> "Candidate":
+    if candidate.want:
+        return replace(candidate, reason=f"On your Want list · {candidate.reason}")
+    if candidate.love is not None:
+        return replace(candidate, reason=f"Because you loved {candidate.love} · {candidate.reason}")
+    return candidate
 
 
 def rank_score(rank: int, n: int) -> float:
@@ -133,10 +143,14 @@ class Candidate:
     reason: str
     # Loved film by a favourite director that led TMDB to this candidate ("Because you loved X").
     love: str | None = None
+    # Points lost to recent "Not my genre" answers (spec §11.2).
+    penalty: float = 0.0
+    # Answered "Not seen, want it" in a seen session.
+    want: bool = False
 
     @property
     def code_score(self) -> float:
-        return min(100.0, self.taste + self.boost)
+        return min(100.0, self.taste + self.boost) - self.penalty
 
     @property
     def score(self) -> float:
@@ -324,6 +338,25 @@ class RecommendationEngine:
             updated = library.get_recommendation_item(conn, item_id)
         return {"item": dict(updated) if updated else None, **result}
 
+    def set_reason(self, item_id: int, reason: Literal["known", "genre", "mood", "weak"]) -> dict:
+        """Why a film was marked Not interested; "mood" turns it into Maybe later instead."""
+        now = self.now()
+        with self._db() as conn:
+            item = library.get_recommendation_item(conn, item_id)
+            if item is None:
+                raise NotFound(f"recommendation {item_id}")
+            if item["feedback"] != "dismissed":
+                raise Conflict("a reason only follows Not interested")
+            if reason == "mood":
+                library.set_recommendation_feedback(conn, item_id, "not_seen", now)
+                library.upsert_recommendation_exclusion(
+                    conn, item["film_id"], "not_seen", now, self._future(self.config.cooldown_days)
+                )
+            else:
+                library.set_feedback_reason(conn, item_id, reason)
+            updated = library.get_recommendation_item(conn, item_id)
+        return {"item": dict(updated) if updated else None}
+
     # --- refresh pipeline ----------------------------------------------------
 
     def run_refresh(self, batch_id: int) -> None:
@@ -349,12 +382,17 @@ class RecommendationEngine:
 
     def _run(self, batch_id: int) -> tuple[list[Pick], dict]:
         excluded_tmdb, excluded_titles = self._collect_exclusions()
-        diary_films = self._diary_films()
-        weights = build_weights(diary_films)
-        seeds_by_love = love_seeds(diary_films, self.config.favourite_directors)
-        today = datetime.fromisoformat(self.now()).date()
         with self._db() as conn:
             seeds = library.seed_films(conn, SEED_LIMIT)
+            want_rows = library.want_films(conn)
+        wants = {row["tmdb_id"]: row for row in want_rows}
+        diary_films = self._diary_films(want_rows)
+        weights = build_weights(diary_films)
+        seeds_by_love = love_seeds(
+            [f for f in diary_films if not f.want], self.config.favourite_directors
+        )
+        penalties = self._genre_penalties()
+        today = datetime.fromisoformat(self.now()).date()
         gathered = gather(self.tmdb, seeds, weights, self.config, today, excluded_tmdb, list(seeds_by_love))
         loved_keywords = {
             f.meta.tmdb_id: {kid for kid, _ in f.meta.keywords}
@@ -373,6 +411,9 @@ class RecommendationEngine:
                 drops["excluded"] += 1
                 continue
             gathered_movies[tmdb_id] = movie
+        for tmdb_id, row in wants.items():
+            if tmdb_id not in excluded_tmdb:
+                gathered_movies.setdefault(tmdb_id, TmdbMovie(tmdb_id, row["title"], row["year"]))
 
         profile = self._build_profile()
         degraded = False
@@ -461,7 +502,13 @@ class RecommendationEngine:
                 return seeds_by_love[seed] if len(shared) >= LOVE_MIN_SHARED_KEYWORDS else None
 
             candidates = {
-                tmdb_id: replace(candidate, taste=fits.get(tmdb_id, 0.0), love=loved(candidate))
+                tmdb_id: replace(
+                    candidate,
+                    taste=fits.get(tmdb_id, 0.0),
+                    love=loved(candidate),
+                    penalty=genre_penalty(candidate.meta.genres, penalties),
+                    want=tmdb_id in wants,
+                )
                 for tmdb_id, candidate in candidates.items()
             }
 
@@ -558,7 +605,7 @@ class RecommendationEngine:
 
         ranked: dict[Slot, list[Candidate]] = {
             slot: sorted(
-                (_love_reason(candidates[tmdb_id]) for tmdb_id in shortlist_ids[slot]),
+                (_labelled(candidates[tmdb_id]) for tmdb_id in shortlist_ids[slot]),
                 key=lambda c: (-c.score, c.tmdb_id),
             )
             for slot in SLOTS
@@ -617,20 +664,42 @@ class RecommendationEngine:
                 cached.update(fetched)
         return cached
 
-    def _diary_films(self) -> list[DiaryFilm]:
+    def _diary_films(self, wants: Sequence[sqlite3.Row]) -> list[DiaryFilm]:
         with self._db() as conn:
             rows = library.watched_films(conn)
-        metas = self._fill_meta([row["tmdb_id"] for row in rows])
+        watched_ids = {row["tmdb_id"] for row in rows}
+        metas = self._fill_meta([row["tmdb_id"] for row in rows] + [w["tmdb_id"] for w in wants])
         films: list[DiaryFilm] = []
         for row in rows:
             tmdb_id = row["tmdb_id"]
             meta = metas.get(tmdb_id) if tmdb_id is not None else None
             if meta is None:
                 continue
+            films.append(DiaryFilm(
+                meta=meta, rating=row["rating"], liked=bool(row["liked"]), title=row["title"] or "",
+                abandoned=bool(row["abandoned"]),
+            ))
+        for want in wants:
+            meta = metas.get(want["tmdb_id"])
+            if meta is None or want["tmdb_id"] in watched_ids:
+                continue
             films.append(
-                DiaryFilm(meta=meta, rating=row["rating"], liked=bool(row["liked"]), title=row["title"] or "")
+                DiaryFilm(meta=meta, rating=None, liked=True, title=want["title"] or "", want=True)
             )
         return films
+
+    def _genre_penalties(self) -> dict[str, float]:
+        now = datetime.fromisoformat(self.now())
+        since = (now - timedelta(days=GENRE_FADE_DAYS)).isoformat(timespec="seconds")
+        with self._db() as conn:
+            rows = library.genre_feedback(conn, since)
+        metas = self._fill_meta([row["tmdb_id"] for row in rows])
+        answers = [
+            (metas[row["tmdb_id"]].genres, (now - datetime.fromisoformat(row["feedback_at"])).total_seconds() / 86400)
+            for row in rows
+            if row["tmdb_id"] in metas
+        ]
+        return genre_penalties(answers)
 
     @staticmethod
     def _code_reason(meta: library.FilmMeta) -> str:
@@ -792,6 +861,7 @@ class RecommendationEngine:
                         llm_rank_score=candidate.llm_rank,
                         vote_average=candidate.meta.vote_average,
                         vote_count=candidate.meta.vote_count,
+                        genre_penalty=candidate.penalty,
                     )
                 )
                 film_ids.append(film_id)

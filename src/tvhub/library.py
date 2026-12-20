@@ -306,7 +306,9 @@ def watched_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
                     WHERE d2.film_id = f.id AND d2.rating IS NOT NULL
                       AND d2.lb_sync_state != 'deleted'
                     ORDER BY d2.watched_date DESC, d2.id DESC LIMIT 1) AS rating,
-                  MAX(d.liked) AS liked
+                  MAX(d.liked) AS liked,
+                  MAX(CASE WHEN ',' || COALESCE(d.tags, '') || ',' LIKE '%,abandoned,%' THEN 1 ELSE 0 END)
+                    AS abandoned
            FROM diary_entry d JOIN film f ON f.id = d.film_id
            WHERE d.lb_sync_state != 'deleted'
            GROUP BY f.id"""
@@ -330,7 +332,6 @@ def excluded_keys(conn: sqlite3.Connection, now: str) -> tuple[set[int], set[str
         """SELECT f.tmdb_id, f.title FROM film f WHERE f.id IN (
              SELECT film_id FROM diary_entry WHERE lb_sync_state != 'deleted'
              UNION SELECT film_id FROM seen_film
-             UNION SELECT film_id FROM seen_session_answer WHERE status = 'want'
              UNION SELECT film_id FROM recommendation_exclusion
                WHERE kind IN ('seen', 'dismissed') OR expires_at IS NULL OR expires_at > ?)""",
         (now,),
@@ -707,6 +708,7 @@ class ItemRow(NamedTuple):
     llm_rank_score: float | None
     vote_average: float | None
     vote_count: int | None
+    genre_penalty: float | None
 
 
 _RECOMMENDATION_ITEM_CHUNK_ROWS = 100
@@ -714,7 +716,7 @@ _RECOMMENDATION_ITEM_CHUNK_ROWS = 100
 _INSERT_RECOMMENDATION_ITEM = """INSERT INTO recommendation_item
     (batch_id, position, film_id, title, year, poster_url, available,
      source, score, pool_score, llm_confidence, reason,
-     slot, taste_score, director_boost, llm_rank_score, vote_average, vote_count)
+     slot, taste_score, director_boost, llm_rank_score, vote_average, vote_count, genre_penalty)
     VALUES {rows}"""
 
 
@@ -724,7 +726,7 @@ def add_recommendation_items(
     """Insert a batch's items in chunked multi-row statements (one round trip per chunk on Turso)."""
     for start in range(0, len(rows), _RECOMMENDATION_ITEM_CHUNK_ROWS):
         chunk = rows[start : start + _RECOMMENDATION_ITEM_CHUNK_ROWS]
-        placeholders = ", ".join(["(" + ", ".join(["?"] * 18) + ")"] * len(chunk))
+        placeholders = ", ".join(["(" + ", ".join(["?"] * 19) + ")"] * len(chunk))
         conn.execute(
             _INSERT_RECOMMENDATION_ITEM.format(rows=placeholders),
             [value for row in chunk for value in (batch_id, *row)],
@@ -748,10 +750,34 @@ def get_recommendation_item(conn: sqlite3.Connection, item_id: int) -> sqlite3.R
 def set_recommendation_feedback(
     conn: sqlite3.Connection, item_id: int, status: str, now: str
 ) -> None:
+    """Record feedback; a new answer clears any earlier Not interested reason."""
     conn.execute(
-        "UPDATE recommendation_item SET feedback = ?, feedback_at = ? WHERE id = ?",
+        "UPDATE recommendation_item SET feedback = ?, feedback_at = ?, feedback_reason = NULL WHERE id = ?",
         (status, now, item_id),
     )
+
+
+def set_feedback_reason(conn: sqlite3.Connection, item_id: int, reason: str) -> None:
+    conn.execute("UPDATE recommendation_item SET feedback_reason = ? WHERE id = ?", (reason, item_id))
+
+
+def genre_feedback(conn: sqlite3.Connection, since: str) -> list[sqlite3.Row]:
+    """"Not my genre" answers given after `since`: the film's TMDB id and when it was answered."""
+    return conn.execute(
+        """SELECT f.tmdb_id, i.feedback_at FROM recommendation_item i JOIN film f ON f.id = i.film_id
+           WHERE i.feedback = 'dismissed' AND i.feedback_reason = 'genre'
+             AND i.feedback_at > ? AND f.tmdb_id IS NOT NULL
+           ORDER BY i.feedback_at""",
+        (since,),
+    ).fetchall()
+
+
+def want_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Films answered "Not seen, want it" in a seen session."""
+    return conn.execute(
+        """SELECT f.tmdb_id, f.title, f.year FROM seen_session_answer a JOIN film f ON f.id = a.film_id
+           WHERE a.status = 'want' AND f.tmdb_id IS NOT NULL ORDER BY a.answered_at"""
+    ).fetchall()
 
 
 _RECOMMENDATION_EXCLUSION_CHUNK_ROWS = 100

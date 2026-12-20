@@ -619,6 +619,9 @@ class Hub:
     ) -> dict:
         return self.recommender.feedback(item_id, status, req)
 
+    def recommendation_reason(self, item_id: int, reason: Literal["known", "genre", "mood", "weak"]) -> dict:
+        return self.recommender.set_reason(item_id, reason)
+
     # --- TOU.TV catalog ------------------------------------------------------
 
     def _fetch_toutv_titles(self) -> list[dict]:

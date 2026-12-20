@@ -328,3 +328,65 @@ def test_upsert_recommendation_exclusions_batches_and_shown_never_downgrades(con
         (films[0],),
     ).fetchone()
     assert (row["kind"], row["created_at"], row["expires_at"]) == ("not_seen", explicit_at, LATER)
+
+
+def _item(conn, film_id: int, batch_id: int) -> int:
+    library.add_recommendation_items(conn, batch_id, [library.ItemRow(
+        position=1, film_id=film_id, title="T", year=2000, poster_url=None, available=None,
+        source="tmdb", score=50.0, pool_score=None, llm_confidence=None, reason="r", slot="gem",
+        taste_score=50.0, director_boost=0.0, llm_rank_score=None, vote_average=7.0, vote_count=500,
+        genre_penalty=None,
+    )])
+    return conn.execute("SELECT MAX(id) FROM recommendation_item").fetchone()[0]
+
+
+def test_genre_feedback_lists_recent_genre_dismissals_only(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "l.db")
+    with conn:
+        batch = library.create_recommendation_batch(conn, "2026-12-01T00:00:00+00:00", "m")
+        a = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
+        b = library.find_or_create_film(conn, title="B", year=2000, tmdb_id=12)
+        c = library.find_or_create_film(conn, title="C", year=2000, tmdb_id=13)
+        ia, ib, ic = _item(conn, a, batch), _item(conn, b, batch), _item(conn, c, batch)
+        library.set_recommendation_feedback(conn, ia, "dismissed", "2026-12-10T00:00:00+00:00")
+        library.set_feedback_reason(conn, ia, "genre")
+        library.set_recommendation_feedback(conn, ib, "dismissed", "2026-12-10T00:00:00+00:00")
+        library.set_feedback_reason(conn, ib, "weak")
+        library.set_recommendation_feedback(conn, ic, "dismissed", "2026-09-01T00:00:00+00:00")
+        library.set_feedback_reason(conn, ic, "genre")
+    rows = library.genre_feedback(conn, "2026-10-21T00:00:00+00:00")
+    assert [(r["tmdb_id"], r["feedback_at"]) for r in rows] == [(11, "2026-12-10T00:00:00+00:00")]
+
+
+def test_new_feedback_clears_the_reason(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "l.db")
+    with conn:
+        batch = library.create_recommendation_batch(conn, "2026-12-01T00:00:00+00:00", "m")
+        film = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
+        item = _item(conn, film, batch)
+        library.set_recommendation_feedback(conn, item, "dismissed", "2026-12-10T00:00:00+00:00")
+        library.set_feedback_reason(conn, item, "genre")
+        library.set_recommendation_feedback(conn, item, "not_seen", "2026-12-11T00:00:00+00:00")
+    assert library.get_recommendation_item(conn, item)["feedback_reason"] is None
+
+
+def test_want_films_are_listed_and_not_excluded(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "l.db")
+    with conn:
+        film = library.find_or_create_film(conn, title="Wanted", year=1999, tmdb_id=21)
+        library.record_session_answer(conn, film, "want", "2026-12-01T00:00:00+00:00")
+    assert [(r["tmdb_id"], r["title"]) for r in library.want_films(conn)] == [(21, "Wanted")]
+    tmdb_ids, titles = library.excluded_keys(conn, "2026-12-20T00:00:00+00:00")
+    assert 21 not in tmdb_ids and "wanted" not in titles
+
+
+def test_watched_films_flags_abandoned(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "l.db")
+    with conn:
+        quit_ = library.find_or_create_film(conn, title="Quit", year=2000, tmdb_id=31)
+        kept = library.find_or_create_film(conn, title="Kept", year=2000, tmdb_id=32)
+        library.add_diary_entry(conn, quit_, LogRequest(watched_date=date(2026, 12, 1), rating=4.0,
+                                                        tags=("abandoned",)), origin="app")
+        library.add_diary_entry(conn, kept, LogRequest(watched_date=date(2026, 12, 1), rating=4.0), origin="app")
+    flags = {r["tmdb_id"]: r["abandoned"] for r in library.watched_films(conn)}
+    assert flags == {31: 1, 32: 0}
