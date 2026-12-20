@@ -1,17 +1,22 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { describe, type LogBody, type LogResult } from './api';
+  import Sheet from './Sheet.svelte';
 
   let {
     title,
     defaultDate,
     submit,
     ondone,
+    onclose,
   }: {
     title: string;
     defaultDate: string;
     submit: (body: LogBody) => Promise<LogResult>;
+    /** Saved. */
     ondone: () => void;
+    /** Closed without saving. */
+    onclose: () => void;
   } = $props();
 
   const RATINGS = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
@@ -23,6 +28,9 @@
   let tags = $state('');
   let error = $state<string | null>(null);
   let busy = $state(false);
+  const dirty = $derived(
+    watchedDate !== defaultDate || rating !== null || review.trim() !== '' || liked || rewatch || tags.trim() !== '',
+  );
 
   async function onSubmit(event: SubmitEvent) {
     event.preventDefault();
@@ -46,8 +54,9 @@
   }
 </script>
 
-<form class="card" onsubmit={onSubmit}>
-  <strong>Log “{title}”</strong>
+<Sheet title="Log “{title}”" {dirty} {onclose}>
+  {#snippet children(close)}
+<form class="log-form" onsubmit={onSubmit}>
   <div class="row">
     <label>Watched <input type="date" bind:value={watchedDate} required /></label>
     <label>
@@ -65,5 +74,15 @@
     <label><input type="checkbox" bind:checked={rewatch} /> Rewatch</label>
   </div>
   {#if error}<p class="error">{error}</p>{/if}
-  <button class="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save to diary'}</button>
+  <div class="row actions">
+    <button type="button" onclick={close}>Cancel</button>
+    <button class="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save to diary'}</button>
+  </div>
 </form>
+  {/snippet}
+</Sheet>
+
+<style>
+  .log-form { display: grid; gap: 0.75rem; min-width: 0; }
+  .actions { justify-content: flex-end; }
+</style>

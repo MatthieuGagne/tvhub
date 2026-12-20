@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { availabilityBadge, initials, metaLine, type MenuItem } from './filmCard';
-  import { backCloses } from './backCloses.svelte';
+  import Sheet from './Sheet.svelte';
 
   let {
     title,
@@ -35,7 +35,6 @@
   } = $props();
 
   let menuOpen = $state(false);
-  backCloses(() => menuOpen, () => (menuOpen = false));
   const line = $derived(metaLine(meta));
   const badge = $derived(availabilityBadge(availability));
 
@@ -65,16 +64,21 @@
         type="button"
         class="film-card-more"
         aria-label="More actions"
-        aria-expanded={menuOpen}
-        onclick={() => (menuOpen = !menuOpen)}>⋯</button>
+        aria-haspopup="dialog"
+        onclick={() => (menuOpen = true)}>⋯</button>
     {/if}
   </div>
   {#if menuOpen}
-    <div class="film-card-menu">
-      {#each menu as item (item.label)}
-        <button type="button" onclick={() => choose(item)}>{item.label}</button>
-      {/each}
-    </div>
+    <Sheet title={year ? `${title} (${year})` : title} onclose={() => (menuOpen = false)}>
+      {#snippet children(close)}
+        <div class="film-card-menu">
+          {#each menu as item (item.label)}
+            <button type="button" onclick={() => choose(item)}>{item.label}</button>
+          {/each}
+          <button type="button" class="cancel" onclick={close}>Cancel</button>
+        </div>
+      {/snippet}
+    </Sheet>
   {/if}
   {@render children?.()}
   {#if actions}<div class="row">{@render actions()}</div>{/if}

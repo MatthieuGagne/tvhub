@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import type { Nav } from './nav';
 
 let appNav: Nav<unknown> | null = null;
@@ -10,9 +11,18 @@ export function useAppNav(nav: Nav<unknown>) {
 /**
  * Makes Android Back close a piece of open UI (menu, panel, form) instead of leaving the screen.
  * Call during component init; `isOpen` is tracked, `close` runs when Back is pressed while it is open.
+ * If `close` leaves it open (e.g. the user kept unsaved edits), Back is armed again.
  */
 export function backCloses(isOpen: () => boolean, close: () => void) {
   let release: (() => void) | null = null;
+  const arm = () => {
+    if (!appNav) return;
+    release = appNav.openLayer(() => {
+      release = null;
+      close();
+      if (untrack(isOpen)) arm();
+    });
+  };
   const done = () => {
     const r = release;
     release = null;
@@ -20,12 +30,7 @@ export function backCloses(isOpen: () => boolean, close: () => void) {
   };
   $effect(() => {
     if (!isOpen()) done();
-    else if (!release && appNav) {
-      release = appNav.openLayer(() => {
-        release = null;
-        close();
-      });
-    }
+    else if (!release) untrack(arm);
   });
   $effect(() => done); // unmounted while open
 }

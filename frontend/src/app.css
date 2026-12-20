@@ -62,6 +62,7 @@ button:disabled { opacity: 0.5; }
 .film-card-more { flex-shrink: 0; min-width: 44px; border: 0; background: none; font-size: 1.25rem; }
 .film-card-menu { display: grid; gap: 0.25rem; }
 .film-card-menu button { text-align: left; }
+.film-card-menu button.cancel { text-align: center; margin-top: 0.5rem; }
 @media (max-width: 640px) {
   .film-card-main { grid-template-columns: 48px minmax(0, 1fr); }
   .film-card.detailed .film-card-main, .film-card.wide .film-card-main { grid-template-columns: 96px minmax(0, 1fr); }
