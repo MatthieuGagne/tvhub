@@ -7,7 +7,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Next: recommendations** ||||
-| #94 Recommendation engine v2 (slices 1–2 done; next: 3 feedback, 4 Fantasia) | Core feature: less obvious picks, a new/old mix, feedback that teaches | L | — |
+| #94 Recommendation engine v2 (slices 1–3 done; next: 4 Fantasia) | Core feature: less obvious picks, a new/old mix, feedback that teaches | L | — |
 | **Next: navigation and Home** ||||
 | #29 Continue watching and the log prompt | Content for the new Home tab, not navigation | M | — |
 | **Then: quick UX wins** ||||
