@@ -17,6 +17,8 @@
   import TouTv from './lib/TouTv.svelte';
   import { createNav, type Nav } from './lib/nav';
   import { useAppNav } from './lib/backCloses.svelte';
+  import BottomNav from './lib/BottomNav.svelte';
+  import { isLibraryView, tabForView, titleForView, type View } from './lib/navTabs';
   import type { FilmOpen, FilmOrigin } from './lib/filmOrigin';
   import { lookup, type LookupSnapshot } from './lib/lookupState.svelte';
   import { clearListCaches } from './lib/listCache.svelte';
@@ -72,11 +74,12 @@
   }
 
   let error = $state<string | null>(null);
-  type View = 'playlists' | 'diary' | 'lookup' | 'toutv' | 'recommended' | 'nowplaying' | 'remote' | 'settings';
   // The first screen: Back from any tab returns here, and Back from here leaves the app.
   const START: View = 'lookup';
   let view = $state<View>(START);
   let playlist = $state<number | null>(null);
+  const activeTab = $derived(tabForView(view));
+  const title = $derived(titleForView(view));
 
   type NavState = {
     view: View;
@@ -116,6 +119,16 @@
     view = next;
     playlist = null;
     await nav.push(snapshot());
+  }
+
+  // Switching between the two Library segments replaces the Library entry instead of stacking more history.
+  async function switchLibrary(next: 'playlists' | 'diary') {
+    if (view === next) return;
+    if (!isLibraryView(view) || nav.depth() > 1) return go(next);
+    nav.saveScroll();
+    view = next;
+    playlist = null;
+    await nav.replace(snapshot());
   }
 
   function openSettings() {
@@ -174,28 +187,26 @@
 
 <div class="status-bar" aria-hidden="true"></div>
 
-<main>
-  <header>
-    <h1>tvhub</h1>
+<header class="topbar">
+  <div class="topbar-inner">
+    <h1>{title}</h1>
     <div class="row">
       {#if tvState && tvState !== 'remote'}<span><span class="dot {tvState}"></span>{TV_LABEL[tvState]}</span>{/if}
       <button type="button" class="gear" aria-label="Settings" onclick={openSettings}>⚙</button>
     </div>
-  </header>
+  </div>
+</header>
+
+<main>
 
   {#if error}<div class="card error">{error}</div>{:else if downMessage}<div class="card error">{downMessage}</div>{/if}
 
-  <nav class="row">
-    <button class:primary={view === 'lookup'} onclick={() => go('lookup')}>Lookup</button>
-    <button class:primary={view === 'playlists'} onclick={() => go('playlists')}>Playlists</button>
-    <button class:primary={view === 'recommended'} onclick={() => go('recommended')}>Recommended</button>
-    <button class:primary={view === 'diary'} onclick={() => go('diary')}>Diary</button>
-    <button class:primary={view === 'toutv'} onclick={() => go('toutv')}>TOU.TV</button>
-    <button class:primary={view === 'nowplaying'} onclick={() => go('nowplaying')}>Now Playing</button>
-    <button class:primary={view === 'remote'} onclick={() => go('remote')}>Remote</button>
-  </nav>
-
-  {#if view !== 'nowplaying' && view !== 'settings'}<NowPlayingMini onopen={() => go('nowplaying')} />{/if}
+  {#if isLibraryView(view)}
+    <div class="segmented" role="tablist" aria-label="Library">
+      <button type="button" role="tab" aria-selected={view === 'playlists'} class:primary={view === 'playlists'} onclick={() => switchLibrary('playlists')}>Playlists</button>
+      <button type="button" role="tab" aria-selected={view === 'diary'} class:primary={view === 'diary'} onclick={() => switchLibrary('diary')}>Diary</button>
+    </div>
+  {/if}
 
   {#if view === 'nowplaying'}
     <NowPlayingTab onopen={(open) => openFilm(open, { kind: 'nowplaying' })} />
@@ -227,11 +238,28 @@
   </div>
   <small class="version">v{__APP_VERSION__}</small>
 </footer>
+</main>
+
+<div class="bottom-dock">
+  <div class="dock-inner">
+    {#if view !== 'nowplaying' && view !== 'settings'}<NowPlayingMini onopen={() => go('nowplaying')} />{/if}
+    <BottomNav active={activeTab} onselect={(tab) => go(tab.view)} />
+  </div>
+</div>
 
 <style>
+  header.topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 95; background: var(--bg); border-bottom: 1px solid var(--border); padding-top: env(safe-area-inset-top); }
+  .topbar-inner { max-width: 672px; margin: 0 auto; height: 3.25rem; padding: 0 calc(1rem + env(safe-area-inset-right)) 0 calc(1rem + env(safe-area-inset-left)); display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+  .topbar-inner h1 { font-size: 1.25rem; margin: 0; flex-shrink: 0; }
+  .topbar-inner .row { flex-wrap: nowrap; justify-content: flex-end; gap: 0.25rem; min-width: 0; }
+  .topbar-inner .row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 0.9rem; }
+  .gear { border: 0; background: none; padding: 0; min-height: 44px; min-width: 44px; font-size: 1.2rem; flex-shrink: 0; }
+  .bottom-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; background: var(--bg); border-top: 1px solid var(--border); padding: 0.4rem calc(0.5rem + env(safe-area-inset-right)) calc(0.4rem + env(safe-area-inset-bottom)) calc(0.5rem + env(safe-area-inset-left)); }
+  .dock-inner { max-width: 672px; margin: 0 auto; display: grid; gap: 0.4rem; }
+  .segmented { display: grid; grid-template-columns: 1fr 1fr; padding: 0.2rem; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+  .segmented button { border: 0; background: none; min-height: 36px; padding: 0.35rem 0.6rem; border-radius: 8px; color: var(--muted); }
+  .segmented button.primary { background: var(--accent); color: #111; }
   footer { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 2rem; }
   .tmdb { display: flex; align-items: center; gap: 0.6rem; }
   .version { white-space: nowrap; }
-  .gear { border: 0; background: none; padding: 0.4rem 0.6rem; font-size: 1.2rem; flex-shrink: 0; }
 </style>
-</main>
