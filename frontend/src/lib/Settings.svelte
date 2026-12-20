@@ -4,7 +4,7 @@
   import { confirm, type FoundTv } from './discovery';
   import { nativeHttp } from './nativeHttp';
   import { isNative } from './platform';
-  import { loadSettings, saveSettings } from './settings';
+  import { loadSettings, resolveToken, saveSettings } from './settings';
   import { tv } from './tv';
 
   let { onSaved }: { onSaved: () => void } = $props();
@@ -12,7 +12,8 @@
   const native = isNative();
   const initial = loadSettings();
   let baseUrl = $state(initial.baseUrl);
-  let token = $state(initial.token);
+  let tokenInput = $state('');
+  let hasToken = $state(Boolean(initial.token));
   let busy = $state(false);
   let status = $state<{ ok: boolean; text: string } | null>(null);
 
@@ -90,7 +91,9 @@
     event.preventDefault();
     busy = true;
     status = null;
-    saveSettings({ baseUrl, token });
+    const saved = saveSettings({ baseUrl, token: resolveToken(tokenInput, loadSettings().token) });
+    tokenInput = '';
+    hasToken = Boolean(saved.token);
     try {
       await api.health();
       status = { ok: true, text: 'Connected' };
@@ -111,7 +114,15 @@
   </label>
   <label>
     <span class="muted">App token</span>
-    <input type="password" autocomplete="off" bind:value={token} />
+    {#if hasToken}
+      <span class="muted">Token saved. Leave blank to keep it, or enter a new one to replace it.</span>
+    {/if}
+    <input
+      type="password"
+      autocomplete="off"
+      placeholder={hasToken ? 'Enter a new token to replace the saved one' : 'Enter app token'}
+      bind:value={tokenInput}
+    />
   </label>
   <button class="primary" type="submit" disabled={busy}>Save</button>
   {#if status}
