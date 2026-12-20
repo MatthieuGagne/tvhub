@@ -130,6 +130,11 @@ CREATE TABLE IF NOT EXISTS seen_film (
     source TEXT NOT NULL,
     added_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS seen_session_answer (
+    film_id INTEGER PRIMARY KEY REFERENCES film(id),
+    status TEXT NOT NULL CHECK (status IN ('seen', 'abandoned', 'vague', 'not_seen', 'want')),
+    answered_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 

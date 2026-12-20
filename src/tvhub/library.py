@@ -151,6 +151,17 @@ def playlist_entries(conn: sqlite3.Connection, playlist_id: int) -> list[sqlite3
     ).fetchall()
 
 
+def local_playlist_id(conn: sqlite3.Connection, name: str) -> int:
+    """The id of the local playlist called `name`, creating it on first use."""
+    row = conn.execute(
+        "SELECT id FROM playlist WHERE source = 'local' AND name = ?", (name,)
+    ).fetchone()
+    if row is not None:
+        return row["id"]
+    cur = conn.execute("INSERT INTO playlist (name, source) VALUES (?, 'local')", (name,))
+    return cur.lastrowid
+
+
 def add_playlist_entry(conn: sqlite3.Connection, playlist_id: int, film_id: int, now: str) -> bool:
     """Append the film to the playlist; False, and nothing changes, when it is already there."""
     cur = conn.execute(
@@ -647,6 +658,14 @@ _UPSERT_SEEN_FILM = """INSERT INTO seen_film (film_id, source, added_at) VALUES 
 
 def add_seen_film(conn: sqlite3.Connection, film_id: int, source: str, now: str) -> None:
     conn.execute(_UPSERT_SEEN_FILM, (film_id, source, now))
+
+
+def record_session_answer(conn: sqlite3.Connection, film_id: int, status: str, now: str) -> None:
+    conn.execute(
+        """INSERT INTO seen_session_answer (film_id, status, answered_at) VALUES (?, ?, ?)
+           ON CONFLICT(film_id) DO UPDATE SET status = excluded.status, answered_at = excluded.answered_at""",
+        (film_id, status, now),
+    )
 
 
 def list_seen_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
