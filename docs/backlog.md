@@ -9,7 +9,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | **Now: bugs and quick fixes** ||||
 | #76 In-app update check | Every UX release below then reaches the phone in one tap | M | — |
 | **Next: recommendations** ||||
-| #93 Seen sessions skill | Rates already-seen films 15 at a time: removes the obvious picks and gives the engine low ratings it never gets | S/M | — |
 | #94 Recommendation engine v2 | Core feature: less obvious picks, a new/old mix, feedback that teaches | L | — |
 | **Next: navigation** ||||
 | #81 Fixed bottom navigation bar | The biggest improvement to looks and ease of use | M | — |
