@@ -924,6 +924,6 @@ def test_persist_batches_item_and_exclusion_inserts(tmp_path: Path, monkeypatch,
     item_inserts = [sql for sql in final if "INSERT INTO recommendation_item" in sql]
     exclusion_inserts = [sql for sql in final if "INSERT INTO recommendation_exclusion" in sql]
     assert len(item_inserts) == 1
-    assert item_inserts[0].count("?") == 18 * count
+    assert item_inserts[0].count("?") == 19 * count
     assert len(exclusion_inserts) == 1
     assert exclusion_inserts[0].count("?") == 4 * count

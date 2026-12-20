@@ -126,7 +126,9 @@ CREATE TABLE IF NOT EXISTS recommendation_item (
     director_boost REAL,
     llm_rank_score REAL,
     vote_average REAL,
-    vote_count INTEGER
+    vote_count INTEGER,
+    feedback_reason TEXT CHECK (feedback_reason IN ('known', 'genre', 'weak')),
+    genre_penalty REAL
 );
 CREATE TABLE IF NOT EXISTS recommendation_exclusion (
     film_id INTEGER PRIMARY KEY REFERENCES film(id),
@@ -159,7 +161,7 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 _MERGED_INTO_WATCHLIST = ("À voir", "From seen sessions")
 
@@ -190,6 +192,21 @@ def migrate_v4(conn: Any) -> None:
         conn.execute("ALTER TABLE toutv_title ADD COLUMN image_url TEXT NOT NULL DEFAULT ''")
     conn.execute("DELETE FROM toutv_title")
     conn.execute("UPDATE schema_version SET version = 4")
+
+
+_V5_COLUMNS = (
+    ("recommendation_item", "feedback_reason", "TEXT CHECK (feedback_reason IN ('known', 'genre', 'weak'))"),
+    ("recommendation_item", "genre_penalty", "REAL"),
+)
+
+
+def migrate_v5(conn: Any) -> None:
+    """Add the Not interested reason and the genre penalty score part (issue #94 slice 3)."""
+    for table, column, decl in _V5_COLUMNS:
+        existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+    conn.execute("UPDATE schema_version SET version = 5")
 
 
 class MigrationError(Exception):
@@ -413,6 +430,8 @@ def init_schema(conn: Any) -> None:
         migrate_v3(conn)
     if version < 4:
         migrate_v4(conn)
+    if version < 5:
+        migrate_v5(conn)
     conn.commit()
 
 

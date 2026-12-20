@@ -229,5 +229,20 @@ def test_v3_database_gains_toutv_art_and_drops_the_artless_cache(tmp_path: Path)
     conn = db.connect(path)
     assert "image_url" in {r[1] for r in conn.execute("PRAGMA table_info(toutv_title)").fetchall()}
     assert conn.execute("SELECT COUNT(*) FROM toutv_title").fetchone()[0] == 0
-    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 4
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
+    conn.close()
+
+
+def test_v4_database_gains_feedback_reason_and_genre_penalty(tmp_path: Path) -> None:
+    path = tmp_path / "v4.db"
+    conn = db.connect(path)
+    with conn:
+        conn.execute("ALTER TABLE recommendation_item DROP COLUMN feedback_reason")
+        conn.execute("ALTER TABLE recommendation_item DROP COLUMN genre_penalty")
+        conn.execute("UPDATE schema_version SET version = 4")
+    conn.close()
+    conn = db.connect(path)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(recommendation_item)").fetchall()}
+    assert {"feedback_reason", "genre_penalty"} <= cols
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 5
     conn.close()

@@ -792,6 +792,7 @@ class RecommendationEngine:
                         llm_rank_score=candidate.llm_rank,
                         vote_average=candidate.meta.vote_average,
                         vote_count=candidate.meta.vote_count,
+                        genre_penalty=None,
                     )
                 )
                 film_ids.append(film_id)
