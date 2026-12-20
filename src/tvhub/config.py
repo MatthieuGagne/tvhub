@@ -10,6 +10,19 @@ RokuMode = Literal["direct", "remote"]
 
 DEFAULT_SERVICES: tuple[str, ...] = ("tubi", "prime", "crave")
 
+DEFAULT_FAVOURITE_DIRECTORS: tuple[str, ...] = (
+    "Quentin Tarantino",
+    "Martin Scorsese",
+    "David Lynch",
+    "John Carpenter",
+    "Joel Coen",
+    "Ethan Coen",
+    "Brian De Palma",
+    "Lana Wachowski",
+    "Lilly Wachowski",
+    "Paul Thomas Anderson",
+)
+
 
 @dataclass(frozen=True)
 class RecommendConfig:
@@ -21,7 +34,7 @@ class RecommendConfig:
     new_window_years: int = 2
     new_min_votes: int = 50
     gem_min_votes: int = 150
-    favourite_directors: tuple[str, ...] = ()
+    favourite_directors: tuple[str, ...] = DEFAULT_FAVOURITE_DIRECTORS
     llm_share: float = 0.6
     surprise_share: float = 0.33
     cooldown_days: int = 30

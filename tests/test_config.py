@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub.config import DEFAULT_SERVICES, Config, load_config
+from tvhub.config import DEFAULT_FAVOURITE_DIRECTORS, DEFAULT_SERVICES, Config, load_config
 
 
 def test_missing_file_gives_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -13,6 +13,19 @@ def test_missing_file_gives_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert cfg.services == DEFAULT_SERVICES
     assert cfg.country == "CA"
     assert cfg.recommend.batch_size == 15
+    assert cfg.recommend.favourite_directors == (
+        "Quentin Tarantino",
+        "Martin Scorsese",
+        "David Lynch",
+        "John Carpenter",
+        "Joel Coen",
+        "Ethan Coen",
+        "Brian De Palma",
+        "Lana Wachowski",
+        "Lilly Wachowski",
+        "Paul Thomas Anderson",
+    )
+    assert cfg.recommend.favourite_directors == DEFAULT_FAVOURITE_DIRECTORS
 
 
 def test_values_are_read(tmp_path: Path) -> None:
