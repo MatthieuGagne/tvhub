@@ -338,6 +338,25 @@ class RecommendationEngine:
             updated = library.get_recommendation_item(conn, item_id)
         return {"item": dict(updated) if updated else None, **result}
 
+    def set_reason(self, item_id: int, reason: Literal["known", "genre", "mood", "weak"]) -> dict:
+        """Why a film was marked Not interested; "mood" turns it into Maybe later instead."""
+        now = self.now()
+        with self._db() as conn:
+            item = library.get_recommendation_item(conn, item_id)
+            if item is None:
+                raise NotFound(f"recommendation {item_id}")
+            if item["feedback"] != "dismissed":
+                raise Conflict("a reason only follows Not interested")
+            if reason == "mood":
+                library.set_recommendation_feedback(conn, item_id, "not_seen", now)
+                library.upsert_recommendation_exclusion(
+                    conn, item["film_id"], "not_seen", now, self._future(self.config.cooldown_days)
+                )
+            else:
+                library.set_feedback_reason(conn, item_id, reason)
+            updated = library.get_recommendation_item(conn, item_id)
+        return {"item": dict(updated) if updated else None}
+
     # --- refresh pipeline ----------------------------------------------------
 
     def run_refresh(self, batch_id: int) -> None:

@@ -233,3 +233,41 @@ def test_refresh_missing_key_maps_to_503(tmp_path: Path) -> None:
     client = make_client(tmp_path, no_key, logged)
     r = client.post("/api/recommendations/refresh")
     assert (r.status_code, r.json()["error"]) == (503, "deepseek_unavailable")
+
+
+def _dismissed_item(client: TestClient) -> int:
+    client.post("/api/recommendations/refresh")
+    item_id = client.get("/api/recommendations").json()["items"][0]["id"]
+    client.post(f"/api/recommendations/{item_id}/feedback", json={"status": "dismissed"})
+    return item_id
+
+
+def test_reason_is_stored_and_can_be_replaced(tmp_path: Path) -> None:
+    client = make_client(tmp_path, FakeLLM(RESPONSES), [])
+    item_id = _dismissed_item(client)
+    r = client.post(f"/api/recommendations/{item_id}/reason", json={"reason": "genre"})
+    assert r.status_code == 200
+    assert (r.json()["item"]["feedback"], r.json()["item"]["feedback_reason"]) == ("dismissed", "genre")
+    r = client.post(f"/api/recommendations/{item_id}/reason", json={"reason": "weak"})
+    assert r.json()["item"]["feedback_reason"] == "weak"
+
+
+def test_not_in_the_mood_moves_the_film_to_maybe_later(tmp_path: Path) -> None:
+    client = make_client(tmp_path, FakeLLM(RESPONSES), [])
+    item_id = _dismissed_item(client)
+    r = client.post(f"/api/recommendations/{item_id}/reason", json={"reason": "mood"})
+    assert (r.json()["item"]["feedback"], r.json()["item"]["feedback_reason"]) == ("not_seen", None)
+    body = client.get("/api/recommendations").json()
+    assert [i["id"] for i in body["maybe_later"]] == [item_id]
+
+
+def test_reason_errors(tmp_path: Path) -> None:
+    client = make_client(tmp_path, FakeLLM(RESPONSES), [])
+    r = client.post("/api/recommendations/999/reason", json={"reason": "known"})
+    assert (r.status_code, r.json()["error"]) == (404, "not_found")
+    client.post("/api/recommendations/refresh")
+    item_id = client.get("/api/recommendations").json()["items"][0]["id"]
+    r = client.post(f"/api/recommendations/{item_id}/reason", json={"reason": "known"})
+    assert r.status_code == 409
+    r = client.post(f"/api/recommendations/{item_id}/reason", json={"reason": "bogus"})
+    assert r.status_code == 422
