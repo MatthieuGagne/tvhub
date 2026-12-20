@@ -46,9 +46,13 @@ describe('scoreLine', () => {
     director_boost: 15,
     llm_rank_score: 99.6,
     vote_average: 7.8,
+    genre_penalty: null,
   };
   it('renders the full line', () => {
     expect(scoreLine(base)).toBe('87 · taste 74 · +fav · AI 100 · ★7.8');
+  });
+  it('shows a genre penalty', () => {
+    expect(scoreLine({ ...base, genre_penalty: 12.4 })).toBe('87 · taste 74 · +fav · −12 genre · AI 100 · ★7.8');
   });
   it('omits the AI part in degraded batches', () => {
     expect(scoreLine({ ...base, llm_rank_score: null })).toBe('87 · taste 74 · +fav · ★7.8');
@@ -59,6 +63,7 @@ describe('scoreLine', () => {
         score: 87,
         taste_score: null,
         director_boost: null,
+        genre_penalty: null,
         llm_rank_score: null,
         vote_average: null,
       }),

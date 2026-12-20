@@ -1,6 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, describe, type LogBody, type LogResult, type RecommendationItem, type Recommendations } from './api';
+  import {
+    api,
+    describe,
+    type LogBody,
+    type LogResult,
+    type NotInterestedReason,
+    type RecommendationItem,
+    type Recommendations,
+  } from './api';
   import LogForm from './LogForm.svelte';
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
@@ -15,6 +23,34 @@
   let busy = $state(false);
   let logging = $state<RecommendationItem | null>(null);
   let panel = $state<{ itemId: number; kind: PanelKind } | null>(null);
+
+  const WHY_MS = 6000;
+  const REASONS: [NotInterestedReason, string][] = [
+    ['known', 'Already know it'],
+    ['genre', 'Not my genre'],
+    ['mood', 'Not in the mood'],
+    ['weak', 'Looks weak'],
+  ];
+  let why = $state<{ item: RecommendationItem; timer: ReturnType<typeof setTimeout> } | null>(null);
+
+  function askWhy(item: RecommendationItem) {
+    if (why) clearTimeout(why.timer);
+    why = { item, timer: setTimeout(() => (why = null), WHY_MS) };
+  }
+
+  async function giveReason(reason: NotInterestedReason) {
+    if (!why) return;
+    const item = why.item;
+    clearTimeout(why.timer);
+    why = null;
+    error = null;
+    try {
+      await api.recommendationReason(item.id, reason);
+      await load();
+    } catch (e) {
+      error = describe(e);
+    }
+  }
 
   function menuFor(item: RecommendationItem, inMaybeLater: boolean): MenuItem[] {
     const items: MenuItem[] = [{ label: 'Add to playlist', action: () => (panel = { itemId: item.id, kind: 'playlist' }) }];
@@ -65,6 +101,7 @@
     try {
       await api.recommendationFeedback(item.id, { status });
       await load();
+      if (status === 'dismissed') askWhy(item);
     } catch (e) {
       error = describe(e);
     }
@@ -101,6 +138,17 @@
   {#if data?.last_error}<p class="error">Last refresh failed: {data.last_error}</p>{/if}
   {#if data?.batch?.note}<p class="muted">{data.batch.note}</p>{/if}
 </div>
+
+{#if why}
+  <div class="card why" role="group" aria-label="Why not interested">
+    <span class="muted">Why not {why.item.title}?</span>
+    <div class="row">
+      {#each REASONS as [value, label] (value)}
+        <button type="button" onclick={() => giveReason(value)}>{label}</button>
+      {/each}
+    </div>
+  </div>
+{/if}
 
 {#snippet card(item: RecommendationItem, inMaybeLater: boolean)}
   <FilmCard
@@ -153,4 +201,5 @@
 <style>
   p { margin: 0; }
   h2 { font-size: 1.1rem; margin: 0.5rem 0 0; }
+  .why .row { flex-wrap: wrap; gap: 0.5rem; }
 </style>
