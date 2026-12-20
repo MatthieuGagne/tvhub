@@ -1,15 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, describe, MESSAGES, setUnauthorizedHandler, type TvState } from './lib/api';
+  import { MESSAGES, setUnauthorizedHandler } from './lib/api';
   import { loadSettings } from './lib/settings';
   import { isNative } from './lib/platform';
-  import { tv, type TvStatus } from './lib/tv';
+  import { tv } from './lib/tv';
   import { captureVolumeKeys, listenVolumeKeys } from './lib/volumeKeys';
   import Diary from './lib/Diary.svelte';
   import Lookup from './lib/Lookup.svelte';
   import NowPlayingMini from './lib/NowPlayingMini.svelte';
   import NowPlayingTab from './lib/NowPlayingTab.svelte';
-  import { nowPlaying } from './lib/nowPlayingStore.svelte';
+  import { nowPlaying, type HeaderTv } from './lib/nowPlayingStore.svelte';
   import Playlists from './lib/Playlists.svelte';
   import Recommended from './lib/Recommended.svelte';
   import Remote from './lib/Remote.svelte';
@@ -24,8 +24,6 @@
   import { clearListCaches } from './lib/listCache.svelte';
   import { keyboard, watchKeyboard } from './lib/keyboard.svelte';
 
-  type HeaderTv = TvState | TvStatus;
-
   const TV_LABEL: Record<HeaderTv, string> = {
     connected: 'TV connected',
     standby: 'TV in standby',
@@ -37,8 +35,9 @@
 
   let topbar = $state<HTMLElement>();
 
-  let tvState = $state<HeaderTv | null>(null);
-  let tvDown = $state(false);
+  // One source for every screen: the store polls the TV and the header only reads it.
+  const tvState = $derived(nowPlaying.tvStatus);
+  const tvDown = $derived(nowPlaying.tvDown);
   const downMessage = $derived(
     !tvDown
       ? null
@@ -50,10 +49,6 @@
             ? 'No TV selected. Choose one in Settings.'
             : MESSAGES.tv_unreachable,
   );
-
-  $effect(() => {
-    nowPlaying.tvDown = tvDown;
-  });
 
   $effect(() => {
     if (isNative()) void captureVolumeKeys(tvState === 'connected');
@@ -68,12 +63,7 @@
       await tv.press(key);
     } catch {
       // Re-probe: a blip leaves capture on; a real outage turns it off, so the next press changes the phone volume.
-      try {
-        await refreshTvStatus();
-      } catch {
-        tvState = 'unreachable';
-        tvDown = true;
-      }
+      await nowPlaying.pollTv();
     } finally {
       volumeBusy = false;
     }
@@ -150,32 +140,15 @@
     void nav.push(snapshot());
   }
 
-  async function refreshTvStatus() {
-    if (isNative()) {
-      const status = await tv.status();
-      tvState = status;
-      tvDown = status !== 'connected';
-    } else {
-      tvState = (await api.health()).tv;
-      tvDown = false;
-    }
-  }
-
-  async function refresh() {
-    try {
-      await refreshTvStatus();
-    } catch (e) {
-      error = describe(e);
-    }
-  }
   onMount(() => {
+    const stopPolling = nowPlaying.start();
     setUnauthorizedHandler(openSettings);
     if (loadSettings().baseUrl === '' && isNative()) openSettings();
     const volume = isNative() ? listenVolumeKeys((key) => void pressVolume(key)) : null;
-    refresh();
     const unwatchKeyboard = watchKeyboard(() => topbar?.getBoundingClientRect().bottom ?? 0);
 
     return () => {
+      stopPolling();
       unwatchKeyboard();
       void volume?.then((h) => h.remove());
     };
@@ -209,7 +182,7 @@
 
 <main>
 
-  {#if error}<div class="card error">{error}</div>{:else if downMessage}<div class="card error">{downMessage}</div>{/if}
+  {#if error}<div class="card error">{error}</div>{:else if nowPlaying.statusError}<div class="card error">{nowPlaying.statusError}</div>{:else if downMessage}<div class="card error">{downMessage}</div>{/if}
 
   {#if isLibraryView(view)}
     <div class="segmented" role="tablist" aria-label="Library">
@@ -221,9 +194,9 @@
   {#if view === 'nowplaying'}
     <NowPlayingTab onopen={(open) => openFilm(open, { kind: 'nowplaying' })} />
   {:else if view === 'remote'}
-    <Remote {tvDown} standby={tvState === 'standby'} onwoke={refreshTvStatus} />
+    <Remote {tvDown} standby={tvState === 'standby'} onwoke={() => nowPlaying.pollTv()} />
   {:else if view === 'settings'}
-    <Settings onSaved={() => { error = null; clearListCaches(); refresh(); }} />
+    <Settings onSaved={() => { error = null; clearListCaches(); void nowPlaying.pollTv(); }} />
   {:else if view === 'playlists'}
     <Playlists {playlist} onopen={openFilm} onplaylist={openPlaylist} onclose={() => nav.back()} />
   {:else if view === 'recommended'}
@@ -237,7 +210,7 @@
       onback={() => void nav.back()}
       onopenfilm={openFilm}
       onupdate={() => void nav.replace(snapshot())}
-      ontvproblem={(state) => { tvState = state; tvDown = true; }}
+      ontvproblem={() => void nowPlaying.pollTv()}
     />
   {/if}
 

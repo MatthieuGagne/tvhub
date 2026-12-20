@@ -1,6 +1,7 @@
 <script lang="ts">
   import { describe, type RemoteApp } from './api';
   import { tv } from './tv';
+  import Transport from './Transport.svelte';
 
   let {
     tvDown = false,
@@ -32,12 +33,6 @@
       { key: 'Back', label: '←', title: 'Back' },
       { key: 'Home', label: '⌂', title: 'Home' },
       { key: 'Info', label: '✱', title: 'Options' },
-    ],
-    [
-      { key: 'Rev', label: '⏪', title: 'Rewind' },
-      { key: 'Play', label: '⏯', title: 'Play / pause' },
-      { key: 'Fwd', label: '⏩', title: 'Fast forward' },
-      { key: 'InstantReplay', label: '↺', title: 'Instant replay' },
     ],
     [
       { key: 'VolumeDown', label: '🔉', title: 'Volume down' },
@@ -171,6 +166,7 @@
         </button>
       {/each}
     </div>
+    {#if i === 0}<Transport onpress={press} disabled={tvDown} />{/if}
   {/each}
   <span class="muted">Type on the TV</span>
   <input

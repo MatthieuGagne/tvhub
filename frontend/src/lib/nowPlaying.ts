@@ -23,6 +23,14 @@ export type NowView = {
 export const STATE_LABEL: Record<string, string> = { play: 'Playing', pause: 'Paused', buffer: 'Buffering' };
 export const AD_LABEL = 'Ad';
 export const PROGRESS_EVERY_MS = 30_000;
+
+/** The one TV status line shown by both the Now Playing strip and the Now Playing screen. */
+export function statusLabel(v: NowView, standby: boolean): string {
+  if (v.ad) return AD_LABEL;
+  if (v.tv === null) return standby ? 'Standby' : 'Unreachable';
+  if (v.tv.app === null) return 'Home';
+  return STATE_LABEL[v.tv.state] ?? 'Open';
+}
 export type ProgressMark = { at: number; state: string; sessionId: number };
 
 export function deriveNow(
