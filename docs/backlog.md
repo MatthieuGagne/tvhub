@@ -21,10 +21,9 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #88 Pull-to-refresh and long-press | Reuses #83's bottom sheets | S | #83 |
 | #33 TV error banners and offline banner | Closes the remaining error cases | S/M | — |
 | **Core library features** ||||
-| #110 One Watchlist: merge À voir and seen-session picks, sync to Letterboxd | One "to watch" list (tvhub DB is the source of truth); #52 and #84 build on it | M | — |
-| #102 Seen sessions cleanups | Same code #110 changes; do it alongside | S | #110 |
-| #32 Letterboxd sync status on the PC | #110 pushes to Letterboxd; failed syncs must be visible | M | #110 |
-| #52 Add to playlist from any card, with Undo | Most frequent library action | M | #83, #110 |
+| #102 Seen sessions cleanups | Touches the seen-session code #110 just changed | S | — |
+| #32 Letterboxd sync status on the PC | Watchlist now syncs to Letterboxd; failed syncs must be visible | M | — |
+| #52 Add to playlist from any card, with Undo | Most frequent library action | M | #83 |
 | #3 Manage playlists | Backend for #84's menu | M | — |
 | #84 Playlist header, search, Diary grouping | The merged Watchlist (114+ films) can't be searched | M | #3 |
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
