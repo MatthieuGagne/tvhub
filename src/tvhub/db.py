@@ -298,10 +298,11 @@ def migrate_v2(conn: Any) -> None:
         "INSERT INTO playlist (name, source) VALUES (?, 'local')", (WATCHLIST,)
     ).lastrowid
     watched = """SELECT film_id FROM diary_entry WHERE lb_sync_state != 'deleted'
+                 AND (tags IS NULL OR ',' || tags || ',' NOT LIKE '%,abandoned,%')
                  UNION SELECT film_id FROM seen_film
                  UNION SELECT film_id FROM seen_session_answer WHERE status = 'seen'"""
     sources = [target] + [
-        r[0] for name in _MERGED_INTO_WATCHLIST
+        r[0] for name in (WATCHLIST, *_MERGED_INTO_WATCHLIST)
         for r in conn.execute("SELECT id FROM playlist WHERE name = ? AND id != ? ORDER BY id", (name, target))
     ]
     order: list[tuple[int, str]] = []
@@ -358,7 +359,7 @@ def init_schema(conn: Any) -> None:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
     conn.execute("INSERT INTO schema_version (version) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM schema_version)")
-    if conn.execute("SELECT version FROM schema_version").fetchone()[0] < 2:
+    if conn.execute("SELECT version FROM schema_version").fetchone()[0] < SCHEMA_VERSION:
         migrate_v2(conn)
     conn.commit()
 
