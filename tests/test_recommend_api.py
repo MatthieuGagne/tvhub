@@ -13,7 +13,7 @@ from tvhub.deepseek import DeepSeekClient
 from tvhub.letterboxd import Letterboxd
 from tvhub.models import SearchHit, StreamOffer
 from tvhub.roku import Roku
-from tvhub.tmdb import TmdbMovie
+from tvhub.tmdb import TmdbDetails, TmdbMovie
 
 
 def runner_factory(logged: list[list[str]]):
@@ -62,20 +62,31 @@ class FakeLLM:
 
 
 RESPONSES = [
-    {"proposals": [{"title": "Alpha", "year": 2000, "confidence": 90, "reason": "fits taste"}]},
-    {"picks": [
-        {"title": "Alpha", "year": 2000, "score": 90, "source": "both", "reason": "fits taste"},
-        {"title": "Beta", "year": 2001, "score": 80, "source": "tmdb", "reason": "pool pick"},
+    {"proposals": [
+        {"title": "Alpha", "year": 2000, "reason": "fits taste"},
+        {"title": "Beta", "year": 2001, "reason": "pool pick"},
     ]},
+    {"ranking": {"gem": [
+        {"id": 101, "reason": "fits taste"},
+        {"id": 102, "reason": "pool pick"},
+    ]}},
 ]
 
 
 def make_tmdb() -> StubTmdb:
     tmdb = StubTmdb()
-    tmdb.top = [
-        TmdbMovie(101, "Alpha", 2000, 8.5, 5000),
-        TmdbMovie(102, "Beta", 2001, 8.0, 5000),
-    ]
+    tmdb.people["Test Director"] = 10
+    for ident, title, year, avg in ((101, "Alpha", 2000, 8.5), (102, "Beta", 2001, 8.0)):
+        details = TmdbDetails(
+            ident, title, year, 100, "Dir", None,
+            directors=((10, "Dir"),), cast=((20, "Actor"),), keywords=((50, "crime"),),
+            release_date=f"{year}-01-01", vote_average=avg, vote_count=600,
+        )
+        tmdb.movies[ident] = details
+        movie = TmdbMovie(ident, title, year, avg, 600, details.release_date)
+        tmdb.search_results[title] = [movie]
+        if ident == 101:
+            tmdb.by_person[10] = [movie]
     return tmdb
 
 
@@ -91,7 +102,8 @@ def make_client(tmp_path: Path, llm, logged: list[list[str]]) -> TestClient:
         tmdb=make_tmdb(),
         deepseek=llm,
         recommend_config=RecommendConfig(
-            slot_new=1, slot_gem=1, slot_classic=0, llm_share=0.5, cooldown_days=30
+            slot_new=0, slot_gem=2, slot_classic=0,
+            favourite_directors=("Test Director",), cooldown_days=30,
         ),
         letterboxd_sync=True,
     )
@@ -120,7 +132,7 @@ def test_refresh_then_get_lists_resolved_items(tmp_path: Path) -> None:
     assert alpha["source"] == "both"
     assert alpha["available"] == "Tubi"
     assert alpha["feedback"] is None
-    assert body["items"][1]["source"] == "tmdb"
+    assert body["items"][1]["source"] == "llm"
     assert logged == []
 
 

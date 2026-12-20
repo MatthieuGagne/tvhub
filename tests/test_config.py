@@ -50,7 +50,7 @@ def test_recommend_section_is_read(tmp_path: Path) -> None:
         '[recommend]\nmodel = "deepseek-reasoner"\nslot_new = 2\nslot_gem = 5\nslot_classic = 3\n'
         'fame_votes = 4000\nnew_window_years = 3\nnew_min_votes = 60\ngem_min_votes = 200\n'
         'favourite_directors = ["Wong Kar-wai", "Denis Villeneuve"]\n'
-        'llm_share = 0.5\nsurprise_share = 0.4\ncooldown_days = 14\n',
+        'cooldown_days = 14\n',
         encoding="utf-8",
     )
     cfg = load_config(p)
@@ -64,8 +64,6 @@ def test_recommend_section_is_read(tmp_path: Path) -> None:
     assert cfg.recommend.new_min_votes == 60
     assert cfg.recommend.gem_min_votes == 200
     assert cfg.recommend.favourite_directors == ("Wong Kar-wai", "Denis Villeneuve")
-    assert cfg.recommend.llm_share == 0.5
-    assert cfg.recommend.surprise_share == 0.4
     assert cfg.recommend.cooldown_days == 14
 
 

@@ -636,10 +636,11 @@ def finish_recommendation_batch(
     status: str,
     error: str | None = None,
     note: str | None = None,
+    stats: str | None = None,
 ) -> None:
     conn.execute(
-        "UPDATE recommendation_batch SET status = ?, error = ?, note = ? WHERE id = ?",
-        (status, error, note, batch_id),
+        "UPDATE recommendation_batch SET status = ?, error = ?, note = ?, stats = ? WHERE id = ?",
+        (status, error, note, stats, batch_id),
     )
 
 
@@ -680,15 +681,24 @@ def add_recommendation_item(
     pool_score: float | None,
     llm_confidence: float | None,
     reason: str,
+    *,
+    slot: str | None = None,
+    taste_score: float | None = None,
+    director_boost: float | None = None,
+    llm_rank_score: float | None = None,
+    vote_average: float | None = None,
+    vote_count: int | None = None,
 ) -> int:
     cur = conn.execute(
         """INSERT INTO recommendation_item
            (batch_id, position, film_id, title, year, poster_url, available,
-            source, score, pool_score, llm_confidence, reason)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            source, score, pool_score, llm_confidence, reason,
+            slot, taste_score, director_boost, llm_rank_score, vote_average, vote_count)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             batch_id, position, film_id, title, year, poster_url, available,
             source, score, pool_score, llm_confidence, reason,
+            slot, taste_score, director_boost, llm_rank_score, vote_average, vote_count,
         ),
     )
     return cur.lastrowid

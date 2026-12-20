@@ -35,8 +35,6 @@ class RecommendConfig:
     new_min_votes: int = 50
     gem_min_votes: int = 150
     favourite_directors: tuple[str, ...] = DEFAULT_FAVOURITE_DIRECTORS
-    llm_share: float = 0.6
-    surprise_share: float = 0.33
     cooldown_days: int = 30
 
     @property
@@ -97,8 +95,6 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         favourite_directors=tuple(
             str(d) for d in rec.get("favourite_directors", rec_defaults.favourite_directors)
         ),
-        llm_share=float(rec.get("llm_share", rec_defaults.llm_share)),
-        surprise_share=float(rec.get("surprise_share", rec_defaults.surprise_share)),
         cooldown_days=int(rec.get("cooldown_days", rec_defaults.cooldown_days)),
     )
     turso = None

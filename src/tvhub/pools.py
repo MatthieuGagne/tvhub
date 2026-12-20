@@ -1,5 +1,5 @@
-"""Recommendation candidate pools from TMDB: 'For you' (similar to the user's 5-star films)
-and 'Acclaimed' (top rated, boosted when they share directors or cast with those films)."""
+"""TMDB candidate pools: seen sessions use the acclaimed/seed pool (build_pool); recommendations
+gather candidates from seeds, people and keywords (gather)."""
 
 import logging
 from collections import Counter, defaultdict
