@@ -27,6 +27,16 @@ from .tmdb import Tmdb, TmdbError
 
 log = logging.getLogger(__name__)
 
+_TRAILING_YEAR = re.compile(r"\s*\((\d{4})\)\s*$")
+
+
+def _split_year(title: str, year: int | None) -> tuple[str, int | None]:
+    """Drop a "(1987)" suffix the model copies from the prompt's list format into the title."""
+    match = _TRAILING_YEAR.search(title)
+    if match is None:
+        return title.strip(), year
+    return title[: match.start()].strip(), year if year is not None else int(match.group(1))
+
 # A refresh makes two LLM calls (120 s timeout each) plus TMDB and JustWatch lookups; one still 'running'
 # after this long was interrupted (server restart, deploy, crash) and is failed so Refresh works again.
 REFRESH_TIMEOUT = timedelta(minutes=15)
@@ -402,13 +412,14 @@ class RecommendationEngine:
                     year = int(year)
                 else:
                     year = None
+            title, year = _split_year(title, year)
             key = plain(title)
             if key in excluded_titles or key in seen:
                 continue
             seen.add(key)
             proposals.append(
                 _Proposal(
-                    title=title.strip(), year=year, confidence=max(0.0, min(100.0, float(confidence))),
+                    title=title, year=year, confidence=max(0.0, min(100.0, float(confidence))),
                     reason=reason.strip(),
                 )
             )
@@ -500,6 +511,7 @@ class RecommendationEngine:
                     year = int(year)
                 else:
                     year = None
+            title, year = _split_year(title, year)
             key = plain(title)
             if key in excluded_titles or key in seen_keys:
                 continue
@@ -521,7 +533,7 @@ class RecommendationEngine:
                 else (max(0.0, min(100.0, float(score))) if final_source in ("llm", "both") else None)
             )
             specs.append({
-                "title": title.strip(),
+                "title": title,
                 "year": year,
                 "pool": candidate,
                 "stream": stream,

@@ -220,6 +220,18 @@ def test_pool_to_batch_marks_tmdb_source_and_matches_film_tmdb_id(tmp_path: Path
     assert row["tmdb_id"] == 102
 
 
+def test_pick_title_with_echoed_year_suffix_still_resolves(tmp_path: Path):
+    llm = FakeLLM([
+        {"proposals": []},
+        {"picks": [{"title": "Beta (2001)", "year": 2001, "score": 55, "source": "tmdb", "reason": "pool match"}]},
+    ])
+    engine, _, _ = make_engine(tmp_path, llm)
+    seed_film(tmp_path)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    assert [i["title"] for i in result["items"]] == ["Beta"]
+
+
 def test_tmdb_down_completes_from_llm_and_justwatch_with_note(tmp_path: Path):
     tmdb = setup_tmdb()
     llm = FakeLLM([
