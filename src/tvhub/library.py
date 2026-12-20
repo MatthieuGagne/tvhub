@@ -229,6 +229,7 @@ def excluded_keys(conn: sqlite3.Connection, now: str) -> tuple[set[int], set[str
         """SELECT f.tmdb_id, f.title FROM film f WHERE f.id IN (
              SELECT film_id FROM diary_entry WHERE lb_sync_state != 'deleted'
              UNION SELECT film_id FROM seen_film
+             UNION SELECT film_id FROM seen_session_answer WHERE status = 'want'
              UNION SELECT film_id FROM recommendation_exclusion
                WHERE kind IN ('seen', 'dismissed') OR expires_at IS NULL OR expires_at > ?)""",
         (now,),

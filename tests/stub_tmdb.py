@@ -10,6 +10,9 @@ class StubTmdb:
         self.recs: dict[int, list[TmdbMovie]] = {}
         self.top: list[TmdbMovie] = []
         self.by_person: dict[int, list[TmdbMovie]] = {}
+        self.people: dict[str, int] = {}
+        self.discover_results: list[TmdbMovie] = []
+        self.discover_calls: list[dict[str, object]] = []
         self.fail = False
         self.calls: list[str] = []
 
@@ -42,3 +45,26 @@ class StubTmdb:
     def discover_with_person(self, person_id: int, min_votes: int) -> list[TmdbMovie]:
         self._check("discover_with_person")
         return [m for m in self.by_person.get(person_id, []) if m.vote_count >= min_votes]
+
+    def search_person(self, name: str) -> int | None:
+        self._check("search_person")
+        return self.people.get(name)
+
+    def discover(
+        self,
+        *,
+        genre_id: int | None = None,
+        year_from: int | None = None,
+        year_to: int | None = None,
+        person_id: int | None = None,
+        min_votes: int = 1000,
+        page: int = 1,
+    ) -> list[TmdbMovie]:
+        self._check("discover")
+        self.discover_calls.append({
+            "genre_id": genre_id, "year_from": year_from, "year_to": year_to,
+            "person_id": person_id, "min_votes": min_votes, "page": page,
+        })
+        if page != 1:
+            return []
+        return [m for m in self.discover_results if m.vote_count >= min_votes]

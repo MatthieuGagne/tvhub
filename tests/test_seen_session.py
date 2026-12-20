@@ -5,7 +5,7 @@ import pytest
 
 from stub_tmdb import StubTmdb
 from tvhub import db, library, seen_session
-from tvhub.tmdb import TmdbDetails
+from tvhub.tmdb import TmdbDetails, TmdbMovie
 
 NOW = datetime(2026, 12, 19, 20, 30, tzinfo=timezone.utc)
 NOW_ISO = "2026-12-19T20:30:00+00:00"
@@ -145,3 +145,88 @@ def test_local_playlist_id_finds_or_creates(conn) -> None:
         other = library.local_playlist_id(conn, "Other")
     assert other != pid
     assert library.get_playlist(conn, pid)["source"] == "local"
+
+
+def movie(tmdb: StubTmdb, tmdb_id: int, title: str, year: int, director: str, genres: tuple[str, ...]) -> None:
+    tmdb.movies[tmdb_id] = TmdbDetails(tmdb_id, title, year, 100, director, None, genres=genres)
+
+
+def test_excluded_keys_adds_want_but_not_not_seen(conn) -> None:
+    tmdb = make_tmdb()
+    not_seen = seen_session.answer(conn, tmdb, 101, "not_seen", now=NOW)
+    want = seen_session.answer(conn, tmdb, 102, "want", now=NOW)
+    tmdb_ids, titles = library.excluded_keys(conn, NOW_ISO)
+    assert want["film_id"] != not_seen["film_id"]
+    assert 102 in tmdb_ids and "goodfellas" in titles
+    assert 101 not in tmdb_ids and "casino" not in titles
+
+
+def test_candidates_excludes_known_films_and_respects_limit(conn) -> None:
+    tmdb = make_tmdb()
+    for fid in (201, 202, 203, 204, 501, 502, 503, 504):
+        movie(tmdb, fid, f"Film {fid}", 1980, "Dir", ("Horror",))
+    # diary
+    in_diary = seen_session.answer(conn, tmdb, 201, "seen", rating=4.0, now=NOW)
+    # seen_film
+    in_seen = seen_session.answer(conn, tmdb, 202, "vague", now=NOW)
+    # any session answer
+    answered = seen_session.answer(conn, tmdb, 203, "not_seen", now=NOW)
+    # "From seen sessions" playlist (even without an answer row, e.g. a legacy entry)
+    want = seen_session.answer(conn, tmdb, 204, "want", now=NOW)
+    conn.execute("DELETE FROM seen_session_answer WHERE film_id = ?", (want["film_id"],))
+    tmdb.discover_results = [
+        TmdbMovie(fid, f"Film {fid}", 1980, 7.0, 5000) for fid in (201, 202, 203, 204, 501, 502, 503, 504)
+    ]
+    assert in_diary["film_id"] and in_seen["film_id"] and answered["film_id"]
+    out = seen_session.candidates(conn, tmdb, genre="horror", decade=1980, now=NOW, limit=2)
+    assert [c["tmdb_id"] for c in out] == [501, 502]
+
+
+def test_candidates_discover_passes_genre_decade_and_fills_details(conn) -> None:
+    tmdb = make_tmdb()
+    movie(tmdb, 301, "The Shining", 1980, "Stanley Kubrick", ("Horror", "Thriller"))
+    tmdb.discover_results = [TmdbMovie(301, "The Shining", 1980, 8.4, 20000)]
+    out = seen_session.candidates(conn, tmdb, genre="horror", decade=1980, now=NOW)
+    assert out == [{
+        "tmdb_id": 301, "title": "The Shining", "year": 1980,
+        "director": "Stanley Kubrick", "genres": ["Horror", "Thriller"],
+    }]
+    call = tmdb.discover_calls[-1]
+    assert call["genre_id"] == 27
+    assert call["year_from"] == 1980
+    assert call["year_to"] == 1989
+
+
+def test_candidates_person_resolves_id_then_discovers(conn) -> None:
+    tmdb = make_tmdb()
+    tmdb.people["David Lynch"] = 5602
+    movie(tmdb, 302, "Blue Velvet", 1986, "David Lynch", ("Crime", "Mystery"))
+    tmdb.discover_results = [TmdbMovie(302, "Blue Velvet", 1986, 7.6, 5000)]
+    out = seen_session.candidates(conn, tmdb, person="David Lynch", now=NOW)
+    assert [c["tmdb_id"] for c in out] == [302]
+    assert "search_person" in tmdb.calls
+    call = tmdb.discover_calls[-1]
+    assert call["person_id"] == 5602
+
+
+def test_candidates_unknown_genre_lists_valid_names(conn) -> None:
+    with pytest.raises(ValueError) as exc:
+        seen_session.candidates(conn, make_tmdb(), genre="bogus", now=NOW)
+    assert "horror" in str(exc.value)
+    assert "western" in str(exc.value)
+
+
+def test_candidates_without_theme_uses_the_pool_from_five_star_seeds(conn) -> None:
+    tmdb = make_tmdb()
+    movie(tmdb, 101, "Casino", 1995, "Martin Scorsese", ("Drama", "Crime"))
+    movie(tmdb, 500, "Pool Film", 2001, "Some Director", ("Drama",))
+    seed = seen_session.answer(conn, tmdb, 101, "seen", rating=5.0, now=NOW)
+    assert seed["film_id"]
+    tmdb.recs[101] = [TmdbMovie(500, "Pool Film", 2001, 8.0, 6000)]
+    tmdb.top = []
+    out = seen_session.candidates(conn, tmdb, now=NOW)
+    assert out == [{
+        "tmdb_id": 500, "title": "Pool Film", "year": 2001,
+        "director": "Some Director", "genres": ["Drama"],
+    }]
+    assert "recommendations" in tmdb.calls
