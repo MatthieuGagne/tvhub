@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from tvhub import db, library
+from tvhub.library import FilmMeta
 from tvhub.models import Link, LogRequest, TouTvTitle
 from tvhub.resolver import RULES
 
@@ -18,6 +19,17 @@ def conn(tmp_path: Path):
         library.sync_services(c, RULES, ["tubi"])
     yield c
     c.close()
+
+
+def test_tmdb_meta_round_trip(conn) -> None:
+    metas = [
+        FilmMeta(1, ((10, "Dir"),), ((20, "Actor"),), ((9, "heist"),), ("Crime", "Drama"), "1995-12-15", 7.9, 1234),
+        FilmMeta(2, (), (), (), ("Horror",), None, 0.0, 0),
+    ]
+    with conn:
+        library.put_tmdb_meta(conn, metas, NOW)
+    assert library.get_tmdb_meta(conn, [1, 2], "2026-12-16T19:00:00+00:00") == {1: metas[0], 2: metas[1]}
+    assert library.get_tmdb_meta(conn, [1, 2], LATER) == {}
 
 
 def test_set_justwatch_match_keeps_existing_owner(conn) -> None:

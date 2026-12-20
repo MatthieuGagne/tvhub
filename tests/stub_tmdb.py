@@ -10,6 +10,8 @@ class StubTmdb:
         self.recs: dict[int, list[TmdbMovie]] = {}
         self.top: list[TmdbMovie] = []
         self.by_person: dict[int, list[TmdbMovie]] = {}
+        self.by_keyword: dict[int, list[TmdbMovie]] = {}
+        self.keyword_calls: list[dict[str, object]] = []
         self.people: dict[str, int] = {}
         self.discover_results: list[TmdbMovie] = []
         self.discover_calls: list[dict[str, object]] = []
@@ -45,6 +47,20 @@ class StubTmdb:
     def discover_with_person(self, person_id: int, min_votes: int) -> list[TmdbMovie]:
         self._check("discover_with_person")
         return [m for m in self.by_person.get(person_id, []) if m.vote_count >= min_votes]
+
+    def discover_with_keyword(
+        self, keyword_id: int, *, min_votes: int, released_after: str | None = None
+    ) -> list[TmdbMovie]:
+        self._check("discover_with_keyword")
+        self.keyword_calls.append({
+            "keyword_id": keyword_id, "min_votes": min_votes, "released_after": released_after,
+        })
+        return [
+            m
+            for m in self.by_keyword.get(keyword_id, [])
+            if m.vote_count >= min_votes
+            and (released_after is None or (m.release_date is not None and m.release_date >= released_after))
+        ]
 
     def search_person(self, name: str) -> int | None:
         self._check("search_person")

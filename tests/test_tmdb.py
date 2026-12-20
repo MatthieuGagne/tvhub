@@ -75,7 +75,7 @@ def test_details_reads_overview_and_trailer_in_one_request() -> None:
     }}, seen)
     d = tmdb.details(78)
     assert (d.overview, d.trailer_key) == ("A blade runner must pursue replicants.", "abc")
-    assert seen[0].url.params["append_to_response"] == "credits,videos"
+    assert seen[0].url.params["append_to_response"] == "credits,videos,keywords"
     assert seen[0].url.params["include_video_language"] == "en,fr"
 
 
@@ -169,3 +169,41 @@ def test_details_parses_genres() -> None:
         "id": 78, "title": "Blade Runner", "genres": [{"id": 878, "name": "Science Fiction"}, {"id": 18, "name": "Drama"}],
     }}).details(78)
     assert d.genres == ("Science Fiction", "Drama")
+
+
+def test_details_parses_keywords_and_votes() -> None:
+    seen: list[httpx.Request] = []
+    d = client({"/3/movie/78": {
+        "id": 78, "title": "Heat",
+        "keywords": {"keywords": [{"id": 9, "name": "heist"}]},
+        "vote_average": 7.9, "vote_count": 1234, "release_date": "1995-12-15",
+    }}, seen).details(78)
+    assert d.keywords == ((9, "heist"),)
+    assert (d.vote_average, d.vote_count, d.release_date) == (7.9, 1234, "1995-12-15")
+    assert seen[0].url.params["append_to_response"] == "credits,videos,keywords"
+
+
+def test_discover_with_keyword_builds_the_expected_query_string() -> None:
+    seen: list[httpx.Request] = []
+    tmdb = client({"/3/discover/movie": {"results": [
+        {"id": 7, "title": "The Shining", "release_date": "1980-05-23", "vote_count": 5000},
+    ]}}, seen)
+    movies = tmdb.discover_with_keyword(1234, min_votes=500, released_after="1980-01-01")
+    assert [(m.tmdb_id, m.release_date) for m in movies] == [(7, "1980-05-23")]
+    params = seen[0].url.params
+    assert params["with_keywords"] == "1234"
+    assert params["sort_by"] == "popularity.desc"
+    assert params["vote_count.gte"] == "500"
+    assert params["primary_release_date.gte"] == "1980-01-01"
+
+
+def test_discover_with_keyword_omits_unset_release_date() -> None:
+    seen: list[httpx.Request] = []
+    client({"/3/discover/movie": {"results": []}}, seen).discover_with_keyword(1234, min_votes=500)
+    assert "primary_release_date.gte" not in seen[0].url.params
+
+
+def test_discover_with_person_sorts_by_popularity() -> None:
+    seen: list[httpx.Request] = []
+    client({"/3/discover/movie": {"results": []}}, seen).discover_with_person(42, 500)
+    assert seen[0].url.params["sort_by"] == "popularity.desc"

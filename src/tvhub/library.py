@@ -1,8 +1,10 @@
 """SQLite queries. No business rules; callers own transactions (`with conn:`)."""
 
+import json
 import logging
 import sqlite3
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 
 from .models import Link, LogRequest, ServiceState, TouTvKind, TouTvTitle
 from .resolver import ServiceRule
@@ -87,6 +89,75 @@ def update_film_details(conn: sqlite3.Connection, film_id: int, details: "TmdbDe
         "UPDATE film SET title = ?, year = ?, runtime = ?, director = ?, poster_url = ?, fetched_at = ? WHERE id = ?",
         (details.title, details.year, details.runtime, details.director, details.poster_url, now, film_id),
     )
+
+
+@dataclass(frozen=True)
+class FilmMeta:
+    tmdb_id: int
+    directors: tuple[tuple[int, str], ...]
+    cast: tuple[tuple[int, str], ...]
+    keywords: tuple[tuple[int, str], ...]
+    genres: tuple[str, ...]
+    release_date: str | None
+    vote_average: float
+    vote_count: int
+
+    @classmethod
+    def from_details(cls, d: "TmdbDetails") -> "FilmMeta":
+        return cls(
+            d.tmdb_id, d.directors, d.cast, d.keywords, d.genres, d.release_date, d.vote_average, d.vote_count
+        )
+
+
+def put_tmdb_meta(conn: sqlite3.Connection, metas: Sequence[FilmMeta], now: str) -> None:
+    conn.executemany(
+        """INSERT INTO tmdb_meta (tmdb_id, directors, cast_members, keywords, genres, release_date,
+                                  vote_average, vote_count, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(tmdb_id) DO UPDATE SET directors=excluded.directors, cast_members=excluded.cast_members,
+             keywords=excluded.keywords, genres=excluded.genres, release_date=excluded.release_date,
+             vote_average=excluded.vote_average, vote_count=excluded.vote_count, fetched_at=excluded.fetched_at""",
+        [
+            (
+                m.tmdb_id,
+                json.dumps(m.directors),
+                json.dumps(m.cast),
+                json.dumps(m.keywords),
+                json.dumps(m.genres),
+                m.release_date,
+                m.vote_average,
+                m.vote_count,
+                now,
+            )
+            for m in metas
+        ],
+    )
+
+
+def _json_pairs(value: str) -> tuple[tuple[int, str], ...]:
+    return tuple((int(i), str(n)) for i, n in json.loads(value))
+
+
+def get_tmdb_meta(conn: sqlite3.Connection, ids: Iterable[int], fresh_after: str) -> dict[int, FilmMeta]:
+    ids = list(ids)
+    out: dict[int, FilmMeta] = {}
+    for start in range(0, len(ids), 500):
+        chunk = ids[start:start + 500]
+        rows = conn.execute(
+            f"SELECT * FROM tmdb_meta WHERE fetched_at > ? AND tmdb_id IN ({','.join('?' * len(chunk))})",
+            (fresh_after, *chunk),
+        ).fetchall()
+        for r in rows:
+            out[r["tmdb_id"]] = FilmMeta(
+                r["tmdb_id"],
+                _json_pairs(r["directors"]),
+                _json_pairs(r["cast_members"]),
+                _json_pairs(r["keywords"]),
+                tuple(json.loads(r["genres"])),
+                r["release_date"],
+                r["vote_average"],
+                r["vote_count"],
+            )
+    return out
 
 
 def latest_diary_entry(conn: sqlite3.Connection, film_id: int) -> sqlite3.Row | None:
