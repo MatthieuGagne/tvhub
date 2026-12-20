@@ -5,8 +5,12 @@ import logging
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Literal
 
+from .config import RecommendConfig
+from .slots import _years_before
+from .taste import Weights
 from .text import plain
 from .tmdb import Tmdb, TmdbError, TmdbMovie
 
@@ -20,6 +24,10 @@ TOP_PEOPLE = 20
 POOL_LIMIT = 300
 PERSON_BOOST = 0.2
 BOTH_BONUS = 0.15
+TOP_KEYWORDS = 15
+
+# Per-process cache of favourite-director name -> TMDB person id (None when not found).
+_FAVOURITE_PERSON_IDS: dict[str, int | None] = {}
 
 Origin = Literal["for_you", "acclaimed", "both"]
 
@@ -52,6 +60,116 @@ def build_pool(
     except TmdbError as e:
         log.warning("TMDB pools unavailable: %s", e)
         return None
+
+
+def gather(
+    tmdb: Tmdb,
+    seeds: Sequence[Any],
+    weights: Weights,
+    cfg: RecommendConfig,
+    today: date,
+    excluded_tmdb: set[int],
+) -> tuple[dict[int, TmdbMovie], Counter[str]] | None:
+    """Gather candidates from seed recommendations, people and keywords.
+
+    Returns None when no TMDB call succeeded. Candidates in ``excluded_tmdb`` are
+    filtered out and counted under ``drops["excluded"]``.
+    """
+    meta: dict[int, TmdbMovie] = {}
+    excluded: set[int] = set()
+
+    def keep(m: TmdbMovie) -> None:
+        if m.tmdb_id in excluded_tmdb:
+            excluded.add(m.tmdb_id)
+        else:
+            meta[m.tmdb_id] = m
+
+    any_ok = False
+    people: Counter[int] = Counter()
+    for s in seeds:
+        sid = s["tmdb_id"]
+        try:
+            details = tmdb.details(sid)
+        except TmdbError as e:
+            log.warning("TMDB seed %s skipped: %s", sid, e)
+            continue
+        any_ok = True
+        for pid, _ in details.directors:
+            people[pid] += 2
+        for pid, _ in details.cast:
+            people[pid] += 1
+        try:
+            recommendations = tmdb.recommendations(sid)
+        except TmdbError as e:
+            log.warning("TMDB seed %s recommendations skipped: %s", sid, e)
+            continue
+        any_ok = True
+        for m in recommendations:
+            keep(m)
+
+    queried: set[int] = set()
+    for pid, weight in people.most_common(TOP_PEOPLE):
+        if weight < 2:
+            break
+        queried.add(pid)
+        try:
+            found = tmdb.discover_with_person(pid, cfg.new_min_votes)
+        except TmdbError as e:
+            log.warning("TMDB person %s skipped: %s", pid, e)
+            continue
+        any_ok = True
+        for m in found:
+            keep(m)
+
+    for name in cfg.favourite_directors:
+        if name in _FAVOURITE_PERSON_IDS:
+            pid = _FAVOURITE_PERSON_IDS[name]
+        else:
+            try:
+                pid = tmdb.search_person(name)
+            except TmdbError as e:
+                log.warning("TMDB person search %r skipped: %s", name, e)
+                continue
+            any_ok = True
+            _FAVOURITE_PERSON_IDS[name] = pid
+        if pid is None or pid in queried:
+            continue
+        queried.add(pid)
+        try:
+            found = tmdb.discover_with_person(pid, cfg.new_min_votes)
+        except TmdbError as e:
+            log.warning("TMDB person %s skipped: %s", pid, e)
+            continue
+        any_ok = True
+        for m in found:
+            keep(m)
+
+    cutoff = _years_before(today, cfg.new_window_years).isoformat()
+    top_keywords = sorted(
+        ((kid, w) for kid, w in weights.keywords.items() if w > 0),
+        key=lambda kv: (-kv[1], kv[0]),
+    )[:TOP_KEYWORDS]
+    for kid, _ in top_keywords:
+        try:
+            found = tmdb.discover_with_keyword(kid, min_votes=cfg.gem_min_votes)
+        except TmdbError as e:
+            log.warning("TMDB keyword %s skipped: %s", kid, e)
+        else:
+            any_ok = True
+            for m in found:
+                keep(m)
+        try:
+            found = tmdb.discover_with_keyword(kid, min_votes=cfg.new_min_votes, released_after=cutoff)
+        except TmdbError as e:
+            log.warning("TMDB keyword %s (new window) skipped: %s", kid, e)
+        else:
+            any_ok = True
+            for m in found:
+                keep(m)
+
+    if not any_ok:
+        return None
+    return meta, Counter({"excluded": len(excluded)})
 
 
 def _build(tmdb: Tmdb, seeds: Sequence[Any], excluded_tmdb: set[int], excluded_titles: set[str]) -> list[PoolCandidate]:
