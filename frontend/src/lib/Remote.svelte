@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { describe, type RemoteApp } from './api';
   import { tv } from './tv';
 
@@ -20,8 +19,7 @@
     } catch (e) {
       error = describe(e);
     } finally {
-      waking = false;
-      await onwoke?.();
+      try { await onwoke?.(); } finally { waking = false; }
     }
   }
 
@@ -121,12 +119,24 @@
     }
   }
 
-  onMount(async () => {
-    if (tvDown) return;
+  async function loadApps() {
     try {
       apps = await tv.apps();
     } catch (e) {
       error = describe(e);
+    }
+  }
+
+  // Standby skips the fetch; once the TV is up (on mount or after waking), load the shelf once.
+  let appsLoaded = false;
+  $effect(() => {
+    if (tvDown) {
+      appsLoaded = false;
+      return;
+    }
+    if (!appsLoaded && apps.length === 0) {
+      appsLoaded = true;
+      void loadApps();
     }
   });
 </script>
