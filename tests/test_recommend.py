@@ -11,8 +11,12 @@ from tvhub.config import RecommendConfig
 from tvhub.deepseek import DeepSeekError
 from tvhub.models import LogRequest, SearchHit, StreamOffer
 from tvhub.recommend import (
+    RankLine,
     RecommendationEngine,
     ScoredPick,
+    parse_proposals,
+    parse_ranking,
+    rank_score,
     resolve_pick,
     score_item,
     select_final,
@@ -27,6 +31,55 @@ def test_titles_match_normalizes_punctuation_case_and_and():
     assert titles_match("Singin' in the Rain", "Singin in the Rain")
     assert titles_match("Fast & Furious", "Fast and Furious")
     assert not titles_match("The Witch", "The Vvitch")
+
+
+def test_parse_ranking_ignores_unknown_and_cross_slot_ids():
+    data = {"ranking": {"gem": [{"id": 5, "reason": "a"}, {"id": 99, "reason": "b"}, {"id": 5, "reason": "c"}],
+                        "classic": [{"id": 6, "reason": "d"}]}}
+    out = parse_ranking(data, {"new": [], "gem": [5], "classic": [7]})
+    assert out == {"new": [], "gem": [(5, "a")], "classic": []}
+
+
+def test_parse_ranking_tolerates_bad_entries_and_digit_ids():
+    data = {"ranking": {"new": [
+        "not a dict",
+        {"id": 3, "reason": "r"},
+        {"id": "4", "reason": "s"},
+        {"id": True},
+        {"id": "x"},
+        {"reason": "no id"},
+    ]}}
+    out = parse_ranking(data, {"new": [3, 4], "gem": [], "classic": []})
+    assert out == {"new": [(3, "r"), (4, "s")], "gem": [], "classic": []}
+    assert parse_ranking({}, {"new": [3], "gem": [], "classic": []}) == {
+        "new": [], "gem": [], "classic": [],
+    }
+
+
+def test_parse_proposals_strips_year_suffix():
+    assert parse_proposals({"proposals": [{"title": "Thief (1981)", "reason": "r"}]}) == [("Thief", 1981, "r")]
+
+
+def test_parse_proposals_skips_bad_entries_and_defaults_reason():
+    data = {"proposals": [
+        "not a dict",
+        {"title": "  "},
+        {"title": "Thief", "year": "1981"},
+        {"title": "Heat", "year": 1995, "reason": "  crime epic  "},
+    ]}
+    assert parse_proposals(data) == [("Thief", 1981, ""), ("Heat", 1995, "crime epic")]
+
+
+def test_parse_proposals_missing_list_raises():
+    with pytest.raises(DeepSeekError):
+        parse_proposals({})
+    with pytest.raises(DeepSeekError):
+        parse_proposals({"proposals": "nope"})
+
+
+def test_rank_score_bounds():
+    assert (rank_score(1, 4), rank_score(4, 4), rank_score(1, 1)) == (100.0, 0.0, 100.0)
+    assert rank_score(2, 4) == pytest.approx(100.0 * (1 - 1 / 3))
 
 
 def test_score_item_combines_both_signals():
@@ -369,6 +422,38 @@ def test_streaming_candidates_are_offered_and_unavailable_ones_excluded(tmp_path
     assert "Alpha (2000) — on Tubi" in prompt
     assert "Also Tubi (2002) — on Tubi" in prompt
     assert "Off Service" not in prompt
+
+
+def test_v2_prompts_carry_no_exclusion_list(tmp_path: Path):
+    llm = FakeLLM([{"proposals": []}, {"ranking": {}}])
+    engine, _, _ = make_engine(tmp_path, llm)
+    engine._propose_v2("likes slow cinema")
+    engine._rank(
+        "likes slow cinema",
+        {"new": [], "gem": [RankLine(5, "Thief", 1981, "Michael Mann", ("crime", "heist", "neo-noir", "extra"))],
+         "classic": []},
+    )
+    proposals_system, proposals_user = llm.calls[0]
+    rank_system, rank_user = llm.calls[1]
+    assert "Do not" not in proposals_system and "Do not" not in proposals_user
+    assert "Do not" not in rank_system and "Do not" not in rank_user
+    assert "Taste profile:\nlikes slow cinema" in proposals_user
+    assert "20" in proposals_user and "Gem" in proposals_user and "Classic" in proposals_user
+    assert "5. Thief (1981) — Michael Mann — crime, heist, neo-noir" in rank_user
+    assert "extra" not in rank_user
+    assert "Use only the listed ids" in rank_user
+
+
+def test_rank_parses_response_against_shortlist(tmp_path: Path):
+    llm = FakeLLM([{"ranking": {
+        "new": [],
+        "gem": [{"id": 5, "reason": "great"}, {"id": 99, "reason": "nope"}],
+        "classic": [],
+    }}])
+    engine, _, _ = make_engine(tmp_path, llm)
+    out = engine._rank("p", {"new": [], "gem": [RankLine(5, "Thief", None, None, ())], "classic": []})
+    assert out == {"new": [], "gem": [(5, "great")], "classic": []}
+    assert "5. Thief (?) — unknown director — " in llm.calls[0][1]
 
 
 def test_profile_uses_diary_ratings_deduped_per_film(tmp_path: Path):

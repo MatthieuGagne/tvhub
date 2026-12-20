@@ -22,6 +22,7 @@ from .justwatch import JustWatch, JustWatchError
 from .models import LogRequest, StreamOffer
 from .pools import SEED_LIMIT, PoolCandidate, build_pool
 from .resolver import offered_services, rule_for
+from .slots import SLOTS, Slot
 from .text import plain
 from .tmdb import Tmdb, TmdbError
 
@@ -36,6 +37,76 @@ def _split_year(title: str, year: int | None) -> tuple[str, int | None]:
     if match is None:
         return title.strip(), year
     return title[: match.start()].strip(), year if year is not None else int(match.group(1))
+
+
+def _as_year(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
+
+
+def parse_proposals(data: dict) -> list[tuple[str, int | None, str]]:
+    raw = data.get("proposals")
+    if not isinstance(raw, list):
+        raise DeepSeekError("response missing 'proposals' list")
+    proposals: list[tuple[str, int | None, str]] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        title = entry.get("title")
+        if not isinstance(title, str) or not title.strip():
+            continue
+        title, year = _split_year(title, _as_year(entry.get("year")))
+        reason = entry.get("reason")
+        proposals.append((title, year, reason.strip() if isinstance(reason, str) else ""))
+    return proposals
+
+
+def parse_ranking(data: dict, shortlist: dict[Slot, list[int]]) -> dict[Slot, list[tuple[int, str]]]:
+    ranking = data.get("ranking")
+    ranking = ranking if isinstance(ranking, dict) else {}
+    out: dict[Slot, list[tuple[int, str]]] = {}
+    for slot in SLOTS:
+        allowed = set(shortlist.get(slot, []))
+        seen: set[int] = set()
+        picked: list[tuple[int, str]] = []
+        entries = ranking.get(slot)
+        if isinstance(entries, list):
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                ident = entry.get("id")
+                if isinstance(ident, bool):
+                    continue
+                if isinstance(ident, str) and ident.strip().isdigit():
+                    ident = int(ident.strip())
+                if not isinstance(ident, int) or ident not in allowed or ident in seen:
+                    continue
+                seen.add(ident)
+                reason = entry.get("reason")
+                picked.append((ident, reason.strip() if isinstance(reason, str) else ""))
+        out[slot] = picked
+    return out
+
+
+def rank_score(rank: int, n: int) -> float:
+    if n <= 1:
+        return 100.0
+    return 100.0 * (1.0 - (rank - 1) / (n - 1))
+
+
+@dataclass(frozen=True)
+class RankLine:
+    tmdb_id: int
+    title: str
+    year: int | None
+    director: str | None
+    keywords: tuple[str, ...]
+
 
 # A refresh makes two LLM calls (120 s timeout each) plus TMDB and JustWatch lookups; one still 'running'
 # after this long was interrupted (server restart, deploy, crash) and is failed so Refresh works again.
@@ -374,6 +445,47 @@ class RecommendationEngine:
         if not names:
             return "(none)"
         return "; ".join(names)
+
+    def _propose_v2(self, profile: str) -> list[tuple[str, int | None, str]]:
+        system = (
+            "You are a film recommendation engine. Reply with one JSON object only. "
+            "Suggest feature films only (not TV series, miniseries, specials, concert films or documentaries). "
+            "Include some bold, surprising deep cuts as well as strong fits."
+        )
+        user = (
+            f"Taste profile:\n{profile}\n\n"
+            "Propose about 20 feature films for the Gem (lesser-known) and Classic (famous older) slots only. "
+            "Exclude recent releases.\n"
+            "Reply as {\"proposals\":[{\"title\":str,\"year\":int,\"reason\":str}]}."
+        )
+        return parse_proposals(self.llm.complete_json(system, user))
+
+    def _rank(
+        self, profile: str, shortlist: dict[Slot, list[RankLine]]
+    ) -> dict[Slot, list[tuple[int, str]]]:
+        slot_names = {"new": "New", "gem": "Gem", "classic": "Classic"}
+        sections: list[str] = []
+        for slot in SLOTS:
+            body = "\n".join(
+                f"{line.tmdb_id}. {line.title} ({line.year or '?'}) — "
+                f"{line.director or 'unknown director'} — {', '.join(line.keywords[:3])}"
+                for line in shortlist.get(slot, [])
+            ) or "(none)"
+            sections.append(f"{slot_names[slot]} candidates:\n{body}")
+        system = (
+            "You rank film candidates for a user. Reply with one JSON object only. "
+            "Rank the candidates in each slot by how well they fit the user's taste."
+        )
+        user = (
+            f"Taste profile:\n{profile}\n\n"
+            + "\n\n".join(sections)
+            + "\n\nUse only the listed ids. Rank each slot separately by the user's taste.\n"
+            "Reply as {\"ranking\":{\"new\":[{\"id\":int,\"reason\":str}],"
+            "\"gem\":[{\"id\":int,\"reason\":str}],\"classic\":[{\"id\":int,\"reason\":str}]}}."
+        )
+        data = self.llm.complete_json(system, user)
+        ids = {slot: [line.tmdb_id for line in shortlist.get(slot, [])] for slot in SLOTS}
+        return parse_ranking(data, ids)
 
     def _propose(self, profile: str, excluded_titles: set[str]) -> list[_Proposal]:
         system = (
