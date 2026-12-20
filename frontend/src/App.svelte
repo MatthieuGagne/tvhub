@@ -22,6 +22,7 @@
   import type { FilmOpen, FilmOrigin } from './lib/filmOrigin';
   import { lookup, type LookupSnapshot } from './lib/lookupState.svelte';
   import { clearListCaches } from './lib/listCache.svelte';
+  import { keyboard, watchKeyboard } from './lib/keyboard.svelte';
 
   type HeaderTv = TvState | TvStatus;
 
@@ -32,6 +33,8 @@
     remote: '',
     not_set: 'No TV selected',
   };
+
+  let topbar = $state<HTMLElement>();
 
   let tvState = $state<HeaderTv | null>(null);
   let tvDown = $state(false);
@@ -167,8 +170,12 @@
     if (loadSettings().baseUrl === '' && isNative()) openSettings();
     const volume = isNative() ? listenVolumeKeys((key) => void pressVolume(key)) : null;
     refresh();
+    const unwatchKeyboard = watchKeyboard(() => topbar?.getBoundingClientRect().bottom ?? 0);
 
-    return () => void volume?.then((h) => h.remove());
+    return () => {
+      unwatchKeyboard();
+      void volume?.then((h) => h.remove());
+    };
   });
 
   // Opens the single film-detail screen as a history step: it renders at once from the list's data,
@@ -187,7 +194,7 @@
 
 <div class="status-bar" aria-hidden="true"></div>
 
-<header class="topbar">
+<header class="topbar" bind:this={topbar}>
   <div class="topbar-inner">
     <h1>{title}</h1>
     <div class="row">
@@ -240,7 +247,7 @@
 </footer>
 </main>
 
-<div class="bottom-dock">
+<div class="bottom-dock" hidden={keyboard.open}>
   <div class="dock-inner">
     {#if view !== 'nowplaying' && view !== 'settings'}<NowPlayingMini onopen={() => go('nowplaying')} />{/if}
     <BottomNav active={activeTab} onselect={(tab) => go(tab.view)} />
@@ -254,6 +261,7 @@
   .topbar-inner .row { flex-wrap: nowrap; justify-content: flex-end; gap: 0.25rem; min-width: 0; }
   .topbar-inner .row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 0.9rem; }
   .gear { border: 0; background: none; padding: 0; min-height: 44px; min-width: 44px; font-size: 1.2rem; flex-shrink: 0; }
+  .bottom-dock[hidden] { display: none; }
   .bottom-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; background: var(--bg); border-top: 1px solid var(--border); padding: 0.4rem calc(0.5rem + env(safe-area-inset-right)) calc(0.4rem + env(safe-area-inset-bottom)) calc(0.5rem + env(safe-area-inset-left)); }
   .dock-inner { max-width: 672px; margin: 0 auto; display: grid; gap: 0.4rem; }
   .segmented { display: grid; grid-template-columns: 1fr 1fr; padding: 0.2rem; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
