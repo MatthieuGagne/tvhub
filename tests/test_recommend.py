@@ -1008,6 +1008,28 @@ def test_want_it_film_is_a_labelled_candidate_and_taste_input(tmp_path: Path):
     assert item["reason"] == "On your Want list · fits"
 
 
+def test_want_playlist_film_is_labelled_with_its_playlist(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    add_movie(tmdb, 502, "Deep Cut", 1988, votes=900, release_date="1988-01-01")
+    tmdb.recs[1] = []
+    jw = FakeJustWatch(jw_hits((502, "Deep Cut", 1988, (TUBI,))))
+    llm = FakeLLM([{"proposals": []}, {"ranking": {"new": [], "gem": [{"id": 502, "reason": "fits"}], "classic": []}}])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        want_playlists=("Fantasia picks",),
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    conn = db.connect(tmp_path / "r.db")
+    with conn:
+        film = library.find_or_create_film(conn, title="Deep Cut", year=1988, tmdb_id=502)
+        library.add_playlist_entry(conn, library.local_playlist_id(conn, "Fantasia picks"), film, "2026-12-01T00:00:00+00:00")
+    conn.close()
+    [item] = engine.refresh()["items"]
+    assert item["reason"] == "From Fantasia picks · fits"
+
+
 def test_want_it_film_is_not_a_love_seed(tmp_path: Path):
     tmdb = StubTmdb()
     tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000, directors=((10, "Other"),))

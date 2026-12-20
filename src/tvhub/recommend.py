@@ -103,9 +103,13 @@ def parse_ranking(data: dict, shortlist: dict[Slot, list[int]]) -> dict[Slot, li
     return out
 
 
+def _want_label(row: sqlite3.Row) -> str:
+    return "On your Want list" if row["source"] is None else f"From {row['source']}"
+
+
 def _labelled(candidate: "Candidate") -> "Candidate":
-    if candidate.want:
-        return replace(candidate, reason=f"On your Want list · {candidate.reason}")
+    if candidate.want is not None:
+        return replace(candidate, reason=f"{candidate.want} · {candidate.reason}")
     if candidate.love is not None:
         return replace(candidate, reason=f"Because you loved {candidate.love} · {candidate.reason}")
     return candidate
@@ -145,8 +149,8 @@ class Candidate:
     love: str | None = None
     # Points lost to recent "Not my genre" answers (spec §11.2).
     penalty: float = 0.0
-    # Answered "Not seen, want it" in a seen session.
-    want: bool = False
+    # Label when the film is a "Want it" answer or on a want playlist ("On your Want list", "From <playlist>").
+    want: str | None = None
 
     @property
     def code_score(self) -> float:
@@ -384,7 +388,7 @@ class RecommendationEngine:
         excluded_tmdb, excluded_titles = self._collect_exclusions()
         with self._db() as conn:
             seeds = library.seed_films(conn, SEED_LIMIT)
-            want_rows = library.want_films(conn)
+            want_rows = library.want_films(conn, self.config.want_playlists)
         wants = {row["tmdb_id"]: row for row in want_rows}
         diary_films = self._diary_films(want_rows)
         weights = build_weights(diary_films)
@@ -507,7 +511,7 @@ class RecommendationEngine:
                     taste=fits.get(tmdb_id, 0.0),
                     love=loved(candidate),
                     penalty=genre_penalty(candidate.meta.genres, penalties),
-                    want=tmdb_id in wants,
+                    want=_want_label(wants[tmdb_id]) if tmdb_id in wants else None,
                 )
                 for tmdb_id, candidate in candidates.items()
             }

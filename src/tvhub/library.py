@@ -772,12 +772,33 @@ def genre_feedback(conn: sqlite3.Connection, since: str) -> list[sqlite3.Row]:
     ).fetchall()
 
 
-def want_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    """Films answered "Not seen, want it" in a seen session."""
-    return conn.execute(
-        """SELECT f.tmdb_id, f.title, f.year FROM seen_session_answer a JOIN film f ON f.id = a.film_id
-           WHERE a.status = 'want' AND f.tmdb_id IS NOT NULL ORDER BY a.answered_at"""
+def want_films(conn: sqlite3.Connection, playlists: Sequence[str] = ()) -> list[sqlite3.Row]:
+    """Films answered "Not seen, want it" in a seen session, then films on the named local playlists.
+
+    One row per TMDB id; `source` is NULL for a seen-session answer, else the playlist name.
+    """
+    names = list(dict.fromkeys(playlists))
+    in_playlists = ""
+    if names:
+        in_playlists = f"""
+           UNION ALL
+           SELECT f.tmdb_id, f.title, f.year, p.name AS source, 1 AS rank, e.position AS ord
+           FROM playlist_entry e JOIN playlist p ON p.id = e.playlist_id JOIN film f ON f.id = e.film_id
+           WHERE p.source = 'local' AND p.name IN ({','.join('?' * len(names))}) AND f.tmdb_id IS NOT NULL"""
+    rows = conn.execute(
+        f"""SELECT f.tmdb_id, f.title, f.year, NULL AS source, 0 AS rank, a.answered_at AS ord
+           FROM seen_session_answer a JOIN film f ON f.id = a.film_id
+           WHERE a.status = 'want' AND f.tmdb_id IS NOT NULL{in_playlists}
+           ORDER BY rank, ord""",
+        names,
     ).fetchall()
+    seen: set[int] = set()
+    out: list[sqlite3.Row] = []
+    for row in rows:
+        if row["tmdb_id"] not in seen:
+            seen.add(row["tmdb_id"])
+            out.append(row)
+    return out
 
 
 _RECOMMENDATION_EXCLUSION_CHUNK_ROWS = 100

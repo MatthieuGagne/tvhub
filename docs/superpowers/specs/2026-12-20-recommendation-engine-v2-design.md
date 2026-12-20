@@ -13,9 +13,9 @@ Status: draft, awaiting review
 | **1. Slots and scoring** | New / Gem / Classic slots, TMDB keyword discover, scoring in code (taste fit + favourite directors) blended 50/50 with DeepSeek's in-slot rank, DeepSeek picks by ID, degraded batch without DeepSeek, drop stats, badges + score line, and the persistence/polling lessons | — |
 | 2. Taste summary — **done (reduced)** | Shipped as a hand-written summary drafted from the diary, hardcoded in the prompt (commit 1a94719). DeepSeek generation and the CLI view/edit/regenerate are dropped for now | 1 |
 | 3. Feedback that teaches | Reason chips after Not interested, fading genre penalty, Classic cutoff tightening, "Looks weak" handling (redesign: no rating floor exists, see §3), abandoned / "Bad film" strong penalty, "want it" as positive taste input | 1 |
-| 4. Fantasia line-ups | Scrape fantasiafestival.com programmes (2024–2026 initial, then yearly), feed the New slot once a film is on a subscribed service | 1 |
+| 4. Fantasia line-ups — **done (replaced)** | Replaced by a hand-curated local playlist "Fantasia picks" (125 deep cuts from the official `fantasiafest` Letterboxd line-ups, 1996–98 and 2018–26). Films on playlists named in `recommend.want_playlists` count like "Want it" answers: +1 taste input, recommendable, labelled "From <playlist>". No scraping, no yearly import | 1 |
 
-This document details slice 1 (§2–§10) and slice 3 (§11). Slice 4 gets its own design section when planned.
+This document details slice 1 (§2–§10) and slice 3 (§11). Slice 4 was replaced by a curated playlist (see the table).
 
 ## 2. Lessons from the 2026-12-20 refresh failures (all apply to slice 1)
 
