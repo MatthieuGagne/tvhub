@@ -8,6 +8,17 @@ TOUTV_URL = "https://services.radio-canada.ca/ott/catalog/v2/toutv/category"
 TOUTV_KINDS: tuple[TouTvKind, ...] = ("film", "serie")
 TOUTV_PAGE_SIZE = 60
 TOUTV_TIMEOUT_S = 10.0
+TOUTV_IMAGE_WIDTH = 320  # the card art is 16:9; the app shows it ~100 px wide
+
+
+def _card_image(item: dict) -> str:
+    """The card art URL at a fixed width; TOU.TV leaves the size as a `(_Size_)` placeholder."""
+    images = item.get("images")
+    card = images.get("card") if isinstance(images, dict) else None
+    url = card.get("url") if isinstance(card, dict) else None
+    if not isinstance(url, str) or not url:
+        return ""
+    return url.replace("(_Size_)", f"({TOUTV_IMAGE_WIDTH})")
 
 
 class TouTvError(Exception):
@@ -58,6 +69,7 @@ class TouTv:
                     title=title,
                     info=str(item.get("infoTitle") or ""),
                     tier=str(item.get("tier") or ""),
+                    image_url=_card_image(item),
                 )
             )
         return titles, total_pages

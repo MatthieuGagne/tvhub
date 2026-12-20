@@ -118,6 +118,8 @@ export type TouTvTitle = {
   title: string;
   info: string;
   tier: string;
+  /** Landscape card art; "" when TOU.TV has none. */
+  image_url: string;
 };
 export type DiaryEntry = {
   id: number;

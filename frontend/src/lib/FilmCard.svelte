@@ -11,6 +11,7 @@
     availability = null,
     tag = null,
     variant = 'compact',
+    wide = false,
     onclick,
     disabled = false,
     menu = [],
@@ -24,6 +25,8 @@
     availability?: string[] | null;
     tag?: string | null;
     variant?: 'compact' | 'detailed';
+    /** Landscape (16:9) art instead of a 2:3 poster. */
+    wide?: boolean;
     onclick: () => void;
     disabled?: boolean;
     menu?: MenuItem[];
@@ -42,7 +45,7 @@
   }
 </script>
 
-<div class="card film-card {variant}">
+<div class="card film-card {variant}" class:wide>
   <div class="film-card-head">
     <button type="button" class="film-card-main" {disabled} {onclick}>
       {#if posterUrl}

@@ -17,7 +17,7 @@ STUB_FETCHED_AT = "1970-01-01T00:00:00+00:00"
 
 WATCHLIST = "Watchlist"
 
-_TOUTV_COLUMNS = "kind, slug, key, title, info, tier"
+_TOUTV_COLUMNS = "kind, slug, key, title, info, tier, image_url"
 
 _SESSION_SELECT = (
     "SELECT s.*, f.title, f.year, f.runtime, f.poster_url, f.letterboxd_slug, sv.roku_channel_id AS channel_id"
@@ -625,9 +625,9 @@ def replace_toutv_titles(conn: sqlite3.Connection, titles: Sequence[TouTvTitle],
     On the Turso embedded replica every statement is a round trip to the primary while the
     write transaction blocks local readers, so a per-row executemany stalls the whole app.
     """
-    rows = [(t.kind, t.slug, t.key, t.title, t.info, t.tier) for t in titles]
+    rows = [(t.kind, t.slug, t.key, t.title, t.info, t.tier, t.image_url) for t in titles]
     existing = [
-        (r["kind"], r["slug"], r["key"], r["title"], r["info"], r["tier"])
+        (r["kind"], r["slug"], r["key"], r["title"], r["info"], r["tier"], r["image_url"])
         for r in conn.execute(f"SELECT {_TOUTV_COLUMNS} FROM toutv_title ORDER BY rowid").fetchall()
     ]
     if existing == rows:
@@ -635,10 +635,10 @@ def replace_toutv_titles(conn: sqlite3.Connection, titles: Sequence[TouTvTitle],
     conn.execute("DELETE FROM toutv_title")
     for start in range(0, len(rows), _TOUTV_CHUNK_ROWS):
         chunk = rows[start : start + _TOUTV_CHUNK_ROWS]
-        placeholders = ", ".join(["(" + ", ".join(["?"] * 7) + ")"] * len(chunk))
+        placeholders = ", ".join(["(" + ", ".join(["?"] * 8) + ")"] * len(chunk))
         params = [value for row in chunk for value in (*row, now)]
         conn.execute(
-            "INSERT INTO toutv_title (kind, slug, key, title, info, tier, fetched_at) VALUES "
+            "INSERT INTO toutv_title (kind, slug, key, title, info, tier, image_url, fetched_at) VALUES "
             + placeholders,
             params,
         )

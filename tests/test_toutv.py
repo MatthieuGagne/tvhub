@@ -132,6 +132,15 @@ def test_fetch_titles_parses_real_film_fixture_and_series_and_stops_at_total_pag
     ] + [("serie", {"device": "web", "pageNumber": "1", "pageSize": "60"})]
 
 
+def test_card_art_is_sized_and_missing_art_is_empty() -> None:
+    art = entry("Juste Xavier", "juste-xavier", "1", "Comédie | 99 min")
+    art["images"] = {"card": {"url": "https://images.tou.tv/x.jpg?impolicy=ott&im=Resize=(_Size_)"}}
+    bare = entry("Sans image", "sans-image", "2", "Drame | 90 min")
+    api = FakeTouTvApi({("film", 1): page_body([art, bare], total_pages=1, page_number=1)})
+    films = [t for t in make(api).fetch_titles() if t.kind == "film"]
+    assert [t.image_url for t in films] == ["https://images.tou.tv/x.jpg?impolicy=ott&im=Resize=(320)", ""]
+
+
 def test_requests_hit_the_category_endpoint() -> None:
     seen: list[str] = []
 

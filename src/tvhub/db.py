@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS toutv_title (
     info TEXT NOT NULL,
     tier TEXT NOT NULL,
     fetched_at TEXT NOT NULL,
+    image_url TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (kind, slug)
 );
 DROP TABLE IF EXISTS toutv_film;
@@ -158,7 +159,7 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _MERGED_INTO_WATCHLIST = ("À voir", "From seen sessions")
 
@@ -180,6 +181,15 @@ def migrate_v3(conn: Any) -> None:
         if column not in existing:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
     conn.execute("UPDATE schema_version SET version = 3")
+
+
+def migrate_v4(conn: Any) -> None:
+    """Add TOU.TV card art (issue #85); clear the cache so the next read refetches it with art."""
+    existing = {r[1] for r in conn.execute("PRAGMA table_info(toutv_title)").fetchall()}
+    if "image_url" not in existing:
+        conn.execute("ALTER TABLE toutv_title ADD COLUMN image_url TEXT NOT NULL DEFAULT ''")
+    conn.execute("DELETE FROM toutv_title")
+    conn.execute("UPDATE schema_version SET version = 4")
 
 
 class MigrationError(Exception):
@@ -401,6 +411,8 @@ def init_schema(conn: Any) -> None:
         migrate_v2(conn)
     if version < 3:
         migrate_v3(conn)
+    if version < 4:
+        migrate_v4(conn)
     conn.commit()
 
 
