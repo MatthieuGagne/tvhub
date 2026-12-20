@@ -1,7 +1,7 @@
 """Diary taste weights and fit scoring."""
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
 from .library import FilmMeta
@@ -14,6 +14,7 @@ class DiaryFilm:
     rating: float | None
     liked: bool
     title: str = ""
+    abandoned: bool = False
 
 
 @dataclass(frozen=True)
@@ -24,7 +25,12 @@ class Weights:
     decades: dict[int, float] = field(default_factory=dict)
 
 
+ABANDONED_WEIGHT = -3.0
+
+
 def _w(f: DiaryFilm) -> float | None:
+    if f.abandoned:
+        return ABANDONED_WEIGHT
     if f.rating is None:
         return 1.0 if f.liked else None
     return (f.rating - 3.0) + (0.5 if f.liked else 0.0)
@@ -111,3 +117,29 @@ def love_seeds(films: Sequence[DiaryFilm], favourites: Sequence[str]) -> dict[in
         for f in loved[:LOVE_SEEDS_PER_DIRECTOR]:
             out.setdefault(f.meta.tmdb_id, f.title)
     return out
+
+
+GENRE_FADE_DAYS = 60
+GENRE_POINTS = 20.0
+GENRE_PENALTY_CAP = 40.0
+
+
+def genre_penalties(answers: Iterable[tuple[Sequence[str], float]]) -> dict[str, float]:
+    """Current "Not my genre" weight per genre from (genres, age in days) answers.
+
+    Each answer spreads one point over its genres; the point fades linearly to 0 at GENRE_FADE_DAYS.
+    """
+    out: dict[str, float] = defaultdict(float)
+    for genres, age_days in answers:
+        if not genres or age_days >= GENRE_FADE_DAYS:
+            continue
+        share = (1.0 - max(0.0, age_days) / GENRE_FADE_DAYS) / len(genres)
+        for genre in genres:
+            out[genre] += share
+    return dict(out)
+
+
+def genre_penalty(genres: Sequence[str], penalties: dict[str, float]) -> float:
+    """Points a candidate loses for its genres."""
+    raw = GENRE_POINTS * sum(penalties.get(g, 0.0) for g in genres)
+    return round(min(GENRE_PENALTY_CAP, raw), 1)
