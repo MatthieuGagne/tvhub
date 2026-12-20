@@ -8,6 +8,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 |---|---|---|---|
 | **Next: recommendations** ||||
 | #94 Recommendation engine v2 (slices 1–3 done; next: 4 Fantasia) | Core feature: less obvious picks, a new/old mix, feedback that teaches | L | — |
+| #120 "Not my genre" penalty too broad on mixed-genre films | One answer on a horror-action film pushes down horror, a genre I love | S | — |
 | **Next: navigation and Home** ||||
 | #29 Continue watching and the log prompt | Content for the new Home tab, not navigation | M | — |
 | **Then: quick UX wins** ||||
