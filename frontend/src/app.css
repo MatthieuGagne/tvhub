@@ -74,4 +74,5 @@ select.grow { flex: 1 1 10rem; min-width: 10rem; }
 .error { border-color: var(--bad); color: var(--bad); }
 .dot { width: 0.75rem; height: 0.75rem; border-radius: 50%; display: inline-block; margin-right: 0.4rem; background: var(--muted); }
 .dot.connected { background: var(--ok); }
+.dot.standby { background: var(--accent); }
 .dot.unreachable, .dot.control_disabled { background: var(--bad); }
