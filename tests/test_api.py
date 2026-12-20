@@ -32,6 +32,8 @@ def seed_slug(hub: Hub) -> int:
 def runner(args: list[str]) -> str:
     if args[0] == "film":
         return (FIXTURES / "lbd_film_notld.json").read_text(encoding="utf-8")
+    if args[0] == "whoami":
+        return '{"username": "tester"}'
     if args[0] == "web":
         return '<body data-tmdb-id="10331">'
     return ""

@@ -276,10 +276,20 @@ def test_mirror_skips_removals_when_a_lookup_failed(setup, monkeypatch) -> None:
 
 def test_mirror_removes_duplicate_live_slug_once(setup) -> None:
     connect, lb, sync, _ = setup
-    lb.remote = ["extra", "extra"]
+    watch(connect, ("Heat", 949, "heat"))
+    lb.remote = ["extra", "extra", "heat"]
     report = sync.run().watchlist
     assert lb.wl_calls == [("remove", "extra")]
     assert report.removed == ["extra"]
+
+
+def test_mirror_does_not_clear_on_empty_tvhub_watchlist(setup) -> None:
+    connect, lb, sync, _ = setup
+    lb.remote = ["extra"]
+    report = sync.run().watchlist
+    assert lb.wl_calls == []
+    assert report.removed == []
+    assert report.error == "tvhub Watchlist is empty; not removing Letterboxd watchlist entries"
 
 
 def test_entry_id_parses_lbd_log_fixture() -> None:
