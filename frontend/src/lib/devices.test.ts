@@ -33,4 +33,14 @@ describe('devices', () => {
     localStorage.setItem('tvhub.devices', '{not json');
     expect(loadDevices()).toEqual([]);
   });
+
+  it('skips non-device elements in the store', () => {
+    localStorage.setItem(
+      'tvhub.devices',
+      JSON.stringify([null, 1, { mac: 'd8:31:34:aa:bb:cc', ip: '192.168.1.66', name: null, lastSeen: 1 }]),
+    );
+    const devices = loadDevices();
+    expect(devices).toHaveLength(1);
+    expect(deviceAt('192.168.1.66')).toBeDefined();
+  });
 });

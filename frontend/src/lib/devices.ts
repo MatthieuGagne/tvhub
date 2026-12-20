@@ -18,7 +18,7 @@ export function macFrom(info: Record<string, string>): string | null {
 export function loadDevices(): Device[] {
   try {
     const list = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-    return Array.isArray(list) ? list : [];
+    return Array.isArray(list) ? list.filter((d) => typeof d?.mac === 'string' && typeof d?.ip === 'string') : [];
   } catch {
     return [];
   }

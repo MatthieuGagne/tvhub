@@ -19,7 +19,7 @@
     } catch (e) {
       error = describe(e);
     } finally {
-      try { await onwoke?.(); } finally { waking = false; }
+      try { await onwoke?.(); } catch (e) { error = describe(e); } finally { waking = false; }
     }
   }
 

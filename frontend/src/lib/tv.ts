@@ -89,7 +89,11 @@ async function nativeStatus(): Promise<TvStatus> {
   if (!loadSettings().tvIp) return 'not_set';
   try {
     const info = await withTv((r) => r.deviceInfo());
-    rememberDevice(loadSettings().tvIp as string, info); // withTv may have moved tvIp
+    try {
+      rememberDevice(loadSettings().tvIp as string, info); // withTv may have moved tvIp
+    } catch {
+      /* the device store is a cache */
+    }
     return 'connected';
   } catch (e) {
     if (e instanceof RokuControlDisabled) return 'control_disabled';
