@@ -9,6 +9,7 @@
     type RecommendationItem,
     type Recommendations,
   } from './api';
+  import ContinueWatching from './ContinueWatching.svelte';
   import LogForm from './LogForm.svelte';
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
@@ -123,6 +124,8 @@
 </script>
 
 {#if error}<div class="card error">{error}</div>{/if}
+
+<ContinueWatching />
 
 <div class="card">
   <div class="row">

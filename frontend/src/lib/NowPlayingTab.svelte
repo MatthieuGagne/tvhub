@@ -5,8 +5,9 @@
   import FilmCard from './FilmCard.svelte';
   import LogForm from './LogForm.svelte';
   import { clock, clockTime, statusLabel } from './nowPlaying';
-  import Transport from './Transport.svelte';
   import { nowPlaying } from './nowPlayingStore.svelte';
+  import { resumeSession } from './resume';
+  import Transport from './Transport.svelte';
   import { tv } from './tv';
   import { backCloses } from './backCloses.svelte';
 
@@ -92,13 +93,8 @@
     error = null;
     busy = true;
     try {
-      const detail = await api.filmById(session.film_id);
-      const plan = detail.plans.find((p) => p.service_id === session.service_id) ?? detail.plans[0];
-      if (!plan) {
-        error = `${session.title} is not streaming on your services.`;
-        return;
-      }
-      await tv.play(session.film_id, plan, () => void nowPlaying.refreshSessions());
+      const msg = await resumeSession(session);
+      if (msg) error = msg;
     } catch (e) {
       error = describe(e);
     } finally {
@@ -168,7 +164,8 @@
       </span>
     {/if}
     <div class="row">
-      <button class="primary" onclick={() => (logging = open)}>Finished: log it</button>
+      {#if !v.matched}<button disabled={busy || nowPlaying.tvDown} onclick={() => resume(open)}>Resume</button>{/if}
+      <button class:primary={v.nearFinished} onclick={() => (logging = open)}>Finished: log it</button>
       <button onclick={() => close(open, 'unfinished')}>Didn't finish</button>
       <button onclick={() => close(open, 'not_watched')}>Didn't watch</button>
     </div>
@@ -200,14 +197,6 @@
         {/if}
       {/if}
     {/if}
-  </div>
-{/if}
-
-{#if !v.media && v.resume}
-  {@const last = v.resume}
-  <div class="card row">
-    <span class="grow">Last unfinished: <strong>{last.title}</strong></span>
-    <button class="primary" disabled={busy || nowPlaying.tvDown} onclick={() => resume(last)}>Resume</button>
   </div>
 {/if}
 

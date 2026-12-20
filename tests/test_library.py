@@ -139,18 +139,43 @@ def test_session_rows_carry_year_channel_and_runtime(conn) -> None:
     assert (row["year"], row["channel_id"], row["runtime"]) == (1982, "41468", 91)
 
 
-def test_resumable_session_is_latest_closed_when_unfinished(conn) -> None:
+def test_unfinished_sessions_are_latest_unfinished_per_film(conn) -> None:
     with conn:
         fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
         s1 = library.create_session(conn, fid, "tubi", "open", NOW)
         library.close_session(conn, s1, "unfinished", NOW)
-    assert library.resumable_session(conn)["id"] == s1
+    assert [r["id"] for r in library.unfinished_sessions(conn)] == [s1]
     with conn:
         s2 = library.create_session(conn, fid, "tubi", "open", LATER)
-    assert library.resumable_session(conn)["id"] == s1  # an open session is not resumable
+    # the latest session is open, not unfinished: the film leaves Continue watching
+    assert library.unfinished_sessions(conn) == []
     with conn:
-        library.close_session(conn, s2, "finished", LATER)
-    assert library.resumable_session(conn) is None  # the latest closed one was finished
+        library.close_session(conn, s2, "unfinished", LATER)
+    assert [r["id"] for r in library.unfinished_sessions(conn)] == [s2]  # the latest session wins
+
+
+def test_unfinished_sessions_lists_each_film_once(conn) -> None:
+    with conn:
+        a = library.find_or_create_film(conn, title="Alien", year=1979, letterboxd_slug="alien")
+        b = library.find_or_create_film(conn, title="Aliens", year=1986, letterboxd_slug="aliens")
+        sa = library.create_session(conn, a, "tubi", "open", NOW)
+        sb = library.create_session(conn, b, "tubi", "open", NOW)
+        library.close_session(conn, sa, "unfinished", NOW)
+        library.close_session(conn, sb, "unfinished", LATER)
+    assert [r["id"] for r in library.unfinished_sessions(conn)] == [sb, sa]  # most recent first
+
+
+def test_close_unfinished_sessions(conn) -> None:
+    with conn:
+        fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
+        s1 = library.create_session(conn, fid, "tubi", "open", NOW)
+        library.close_session(conn, s1, "unfinished", NOW)
+        s2 = library.create_session(conn, fid, "tubi", "open", LATER)
+        library.close_session(conn, s2, "unfinished", LATER)
+        n = library.close_unfinished_sessions(conn, fid, LATER, except_id=s1)
+    assert n == 1
+    assert library.get_session(conn, s1)["status"] == "unfinished"
+    assert library.get_session(conn, s2)["status"] == "finished"
 
 
 def test_diary_pending_roundtrip(conn) -> None:

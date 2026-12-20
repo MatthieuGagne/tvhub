@@ -461,11 +461,14 @@ class Hub:
         return dict(row)
 
     def current_sessions(self) -> dict:
-        """The open session to match or close out, and the unfinished one to resume."""
+        """The open session to match or close out, and the films left unfinished to resume."""
         with self._db() as conn:
             open_row = library.latest_open_session(conn)
-            resume = library.resumable_session(conn)
-        return {"open": dict(open_row) if open_row else None, "resume": dict(resume) if resume else None}
+            watching = library.unfinished_sessions(conn)
+        return {
+            "open": dict(open_row) if open_row else None,
+            "continue_watching": [dict(r) for r in watching],
+        }
 
     def attach(self, film_id: int, channel_id: str) -> dict:
         """Record that `film_id` is what the TV shows on `channel_id`, which tvhub did not launch."""
@@ -508,6 +511,7 @@ class Hub:
             session = self._open_session(conn, session_id)
             entry_id = library.add_diary_entry(conn, session["film_id"], req, origin="app")
             library.close_session(conn, session_id, "finished", self.now(), entry_id)
+            library.close_unfinished_sessions(conn, session["film_id"], self.now(), except_id=session_id)
         return {"diary_entry_id": entry_id, "lb_sync_state": "pending"}
 
     def log_film(self, film_id: int, req: LogRequest) -> dict:

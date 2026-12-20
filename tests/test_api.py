@@ -110,7 +110,7 @@ def test_close(setup) -> None:
 
 def test_current_sessions_endpoint(setup) -> None:
     client, _ = setup
-    assert client.get("/api/sessions/current").json() == {"open": None, "resume": None}
+    assert client.get("/api/sessions/current").json() == {"open": None, "continue_watching": []}
     session_id = client.post(
         f"/api/films/{film_id(client)}/play", json={"service_id": "tubi", "kind": "open"}
     ).json()["session_id"]
