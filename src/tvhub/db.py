@@ -1,4 +1,5 @@
 import sqlite3
+import threading
 from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
@@ -407,6 +408,12 @@ class _Cursor:
         return iter(self.fetchall())
 
 
+# One write transaction at a time per process. Concurrent request threads (e.g. the phone polling
+# during a refresh) otherwise contend for the Turso primary's write lock, and the primary rolls back
+# whichever interactive transaction waits too long ("stream was idle for too long").
+_TRANSACTION_LOCK = threading.RLock()
+
+
 class LibsqlConnection:
     def __init__(self, raw: Any, remote: bool = False) -> None:
         self._raw = raw
@@ -445,18 +452,22 @@ class LibsqlConnection:
         self._call(self._raw.close)
 
     def __enter__(self) -> "LibsqlConnection":
+        _TRANSACTION_LOCK.acquire()
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
-        if exc_type is None:
-            self.commit()
-            return
-        # The primary may already have rolled the transaction back (e.g. stream idle timeout);
-        # a failing rollback must not replace the error that caused it.
         try:
-            self.rollback()
-        except (sqlite3.Error, DbUnreachable):
-            pass
+            if exc_type is None:
+                self.commit()
+                return
+            # The primary may already have rolled the transaction back (e.g. stream idle timeout);
+            # a failing rollback must not replace the error that caused it.
+            try:
+                self.rollback()
+            except (sqlite3.Error, DbUnreachable):
+                pass
+        finally:
+            _TRANSACTION_LOCK.release()
 
 
 def _open_libsql(path: Path, sync_url: str | None, auth_token: str | None) -> LibsqlConnection:
