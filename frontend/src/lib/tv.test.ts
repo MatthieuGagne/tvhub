@@ -248,6 +248,25 @@ describe('tv façade (native)', () => {
     expect(await tv.status()).toBe('standby');
   });
 
+  it('status is standby when the TV answers with its screen off', async () => {
+    setTv();
+    for (const mode of ['DisplayOff', 'Ready']) {
+      httpMock.get.mockResolvedValueOnce({ status: 200, text: `<device-info><power-mode>${mode}</power-mode></device-info>` });
+      expect(await tv.status()).toBe('standby');
+    }
+    httpMock.get.mockResolvedValueOnce({ status: 200, text: '<device-info><power-mode>PowerOn</power-mode></device-info>' });
+    expect(await tv.status()).toBe('connected');
+  });
+
+  it('wake turns a screen-off TV on without WoL or a saved MAC', async () => {
+    setTv();
+    httpMock.get.mockResolvedValue({ status: 200, text: '<device-info><power-mode>DisplayOff</power-mode></device-info>' });
+    httpMock.post.mockResolvedValue({ status: 200, text: '' });
+    await tv.wake();
+    expect(wolMock.sendWake).not.toHaveBeenCalled();
+    expect(httpMock.post).toHaveBeenCalledWith('http://192.168.1.66:8060/keypress/PowerOn', expect.any(Number));
+  });
+
   it('status stays unreachable when the MAC was never seen', async () => {
     setTv();
     expect(await tv.status()).toBe('unreachable');

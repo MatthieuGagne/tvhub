@@ -94,7 +94,9 @@ async function nativeStatus(): Promise<TvStatus> {
     } catch {
       /* the device store is a cache */
     }
-    return 'connected';
+    // Screen off but network up ("Fast TV Start"): DisplayOff or Ready. Older firmware omits power-mode.
+    const mode = info['power-mode'];
+    return mode && mode !== 'PowerOn' ? 'standby' : 'connected';
   } catch (e) {
     if (e instanceof RokuControlDisabled) return 'control_disabled';
     const { tvIp } = loadSettings();
@@ -182,8 +184,15 @@ export const tv = {
     saveSettings({ tvIp: found.ip, tvName: found.name });
   },
 
-  /** Android app: Wake-on-LAN, wait for ECP to answer, then turn the screen on (#71). */
+  /** Android app: turn the screen on; when the TV's network is asleep too, Wake-on-LAN first (#71). */
   async wake(): Promise<void> {
+    try {
+      await roku().deviceInfo();
+      await roku().keypress('PowerOn'); // screen off, network up: no WoL needed
+      return;
+    } catch (e) {
+      if (!(e instanceof RokuUnreachable)) throw e;
+    }
     const { tvIp } = loadSettings();
     const device = tvIp ? deviceAt(tvIp) : undefined;
     if (!tvIp || !device) throw new RokuUnreachable('TV MAC unknown: connect to the TV once while it is on');
