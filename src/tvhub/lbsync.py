@@ -22,10 +22,20 @@ class NotOnLetterboxd(Exception):
 
 
 @dataclass
+class WatchlistReport:
+    added: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+    failed: list[tuple[str, str]] = field(default_factory=list)   # (slug or film title, error)
+    unsynced: list[str] = field(default_factory=list)              # titles with no Letterboxd film
+    error: str | None = None                                       # live read failed; nothing pushed
+
+
+@dataclass
 class SyncReport:
     synced: int = 0
     failed: list[tuple[int, str]] = field(default_factory=list)
     planned: list[int] = field(default_factory=list)
+    watchlist: WatchlistReport | None = None
 
 
 def request_from_row(row) -> LogRequest:
@@ -232,6 +242,44 @@ class LetterboxdSync:
                 raise NotOnLetterboxd(f"Letterboxd film {slug} is already linked to another tvhub film")
         return slug
 
+    def mirror_watchlist(self) -> WatchlistReport:
+        report = WatchlistReport()
+        with self.connect() as conn:
+            films = library.watchlist_films(conn)
+        desired: list[str] = []
+        for row in films:
+            try:
+                desired.append(self._slug(row))
+            except NotOnLetterboxd:
+                report.unsynced.append(row["title"])
+            except LbdMissing:
+                raise
+            except LbdError as e:
+                report.failed.append((row["title"], str(e)))
+        try:
+            live = self.letterboxd.watchlist(self.letterboxd.username())
+        except LbdMissing:
+            raise
+        except LbdError as e:
+            report.error = str(e)
+            return report
+        live_set, desired_set = set(live), set(desired)
+        # A transient lookup failure leaves a film out of `desired`; never remove on a partial picture.
+        removals = [] if report.failed else [s for s in dict.fromkeys(live) if s not in desired_set]
+        for slug, push, done in (
+            *((s, self.letterboxd.watchlist_add, report.added) for s in desired if s not in live_set),
+            *((s, self.letterboxd.watchlist_remove, report.removed) for s in removals),
+        ):
+            try:
+                push(slug)
+            except LbdMissing:
+                raise
+            except LbdError as e:
+                report.failed.append((slug, str(e)))
+                continue
+            done.append(slug)
+        return report
+
     def run(self, *, dry_run: bool = False) -> SyncReport:
         report = SyncReport()
         stale_before = (datetime.fromisoformat(self.now()) - CLAIM_TIMEOUT).isoformat()
@@ -267,4 +315,6 @@ class LetterboxdSync:
             with self.connect() as conn:
                 library.mark_synced(conn, row["id"], self.now(), lb_entry_id)
             report.synced += 1
+        if not dry_run:
+            report.watchlist = self.mirror_watchlist()
         return report

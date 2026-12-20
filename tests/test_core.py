@@ -52,6 +52,8 @@ class Runner:
         self.calls.append(args)
         if args[0] == "film":
             return FILM_JSON
+        if args[0] == "whoami":
+            return '{"username": "tester"}'
         if args[0] == "web":
             return PAGE_HTML
         if args[0] == "log":
@@ -186,9 +188,10 @@ def test_search_shows_library_tmdb_poster_over_justwatch(tmp_path: Path) -> None
 
 def test_film_detail_uses_cache_and_stored_justwatch_id(env) -> None:
     hub, _, runner, _ = env
+    calls_before = len(runner.calls)
     hub.film_detail(TMDB_REF)
     hub.film_detail(TMDB_REF)
-    assert runner.calls == []
+    assert runner.calls[calls_before:] == []
     assert hub.justwatch.find_calls == [("Night of the Living Dead", 1968, 10331)]
     assert hub.justwatch.title_calls == ["tm1", "tm1"]
 
