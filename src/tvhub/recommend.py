@@ -625,3 +625,7 @@ class RecommendationEngine:
                     pick.reason,
                 )
                 library.upsert_recommendation_exclusion(conn, film_id, "shown", now, expires_at)
+                # One transaction per pick: Turso rolls back an interactive transaction that stays
+                # open too long, and a whole batch is ~90 remote round trips. Readers only show
+                # items of batches marked "ok", so a partial failed batch stays invisible.
+                conn.commit()

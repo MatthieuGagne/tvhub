@@ -450,8 +450,13 @@ class LibsqlConnection:
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         if exc_type is None:
             self.commit()
-        else:
+            return
+        # The primary may already have rolled the transaction back (e.g. stream idle timeout);
+        # a failing rollback must not replace the error that caused it.
+        try:
             self.rollback()
+        except (sqlite3.Error, DbUnreachable):
+            pass
 
 
 def _open_libsql(path: Path, sync_url: str | None, auth_token: str | None) -> LibsqlConnection:
