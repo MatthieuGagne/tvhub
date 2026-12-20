@@ -140,7 +140,9 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+_MERGED_INTO_WATCHLIST = ("À voir", "From seen sessions")
 
 
 class MigrationError(Exception):
@@ -279,12 +281,52 @@ def _migration_applied(conn: Any) -> bool:
     if not _table_exists(conn, "schema_version"):
         return False
     row = conn.execute("SELECT version FROM schema_version").fetchone()
-    if row is None or row[0] != SCHEMA_VERSION:
+    if row is None or row[0] < 1:
         return False
     for info in conn.execute("PRAGMA table_info(film)").fetchall():
         if info[1] == "letterboxd_slug":
             return info[3] == 0
     return False
+
+
+def migrate_v2(conn: Any) -> None:
+    """Merge the to-watch playlists into Watchlist; Watchlist becomes local and drops watched films."""
+    from .library import WATCHLIST  # library imports db; keep the import local
+
+    row = conn.execute("SELECT id FROM playlist WHERE name = ? ORDER BY id LIMIT 1", (WATCHLIST,)).fetchone()
+    target = row[0] if row else conn.execute(
+        "INSERT INTO playlist (name, source) VALUES (?, 'local')", (WATCHLIST,)
+    ).lastrowid
+    watched = """SELECT film_id FROM diary_entry WHERE lb_sync_state != 'deleted'
+                 UNION SELECT film_id FROM seen_film
+                 UNION SELECT film_id FROM seen_session_answer WHERE status = 'seen'"""
+    sources = [target] + [
+        r[0] for name in _MERGED_INTO_WATCHLIST
+        for r in conn.execute("SELECT id FROM playlist WHERE name = ? AND id != ? ORDER BY id", (name, target))
+    ]
+    order: list[tuple[int, str]] = []
+    seen: set[int] = set()
+    for pid in sources:
+        for film_id, added_at in conn.execute(
+            f"""SELECT film_id, added_at FROM playlist_entry WHERE playlist_id = ?
+                AND film_id NOT IN ({watched}) ORDER BY position, rowid""", (pid,)
+        ).fetchall():
+            if film_id not in seen:
+                seen.add(film_id)
+                order.append((film_id, added_at))
+    old = sources[1:]
+    conn.execute("DELETE FROM playlist_entry WHERE playlist_id = ?", (target,))
+    for pid in old:
+        conn.execute("DELETE FROM playlist_entry WHERE playlist_id = ?", (pid,))
+        conn.execute("DELETE FROM playlist WHERE id = ?", (pid,))
+    conn.executemany(
+        "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, ?, ?)",
+        [(target, film_id, i, added_at) for i, (film_id, added_at) in enumerate(order)],
+    )
+    conn.execute(
+        "UPDATE playlist SET source = 'local', source_url = NULL, remove_when_watched = 1 WHERE id = ?", (target,)
+    )
+    conn.execute("UPDATE schema_version SET version = 2")
 
 
 def migrate_v1(conn: Any) -> None:
@@ -315,10 +357,9 @@ def init_schema(conn: Any) -> None:
         migrate_v1(conn)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
-    conn.execute(
-        "INSERT INTO schema_version (version) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM schema_version)",
-        (SCHEMA_VERSION,),
-    )
+    conn.execute("INSERT INTO schema_version (version) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM schema_version)")
+    if conn.execute("SELECT version FROM schema_version").fetchone()[0] < 2:
+        migrate_v2(conn)
     conn.commit()
 
 

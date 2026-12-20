@@ -12,6 +12,8 @@ log = logging.getLogger(__name__)
 
 STUB_FETCHED_AT = "1970-01-01T00:00:00+00:00"
 
+WATCHLIST = "Watchlist"
+
 _TOUTV_COLUMNS = "kind, slug, key, title, info, tier"
 
 _SESSION_SELECT = (
