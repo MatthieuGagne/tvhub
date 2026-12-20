@@ -104,7 +104,7 @@ def _discover(
     if person is not None:
         person_id = tmdb.search_person(person)
         if person_id is None:
-            return []
+            raise ValueError(f"no person found on TMDB for {person!r}")
     year_from = decade
     year_to = decade + 9 if decade is not None else None
     skipped = set(excluded_tmdb)
@@ -138,9 +138,7 @@ def candidates(
     decade: int | None = None,
     person: str | None = None,
     limit: int = 50,
-    now: datetime,
 ) -> list[dict]:
-    del now  # kept in the signature for callers; exclusions do not depend on the clock
     genre_key = genre.strip().lower() if genre is not None else None
     if genre_key is not None and genre_key not in GENRES:
         raise ValueError(f"unknown genre: {genre!r}; valid genres: {', '.join(sorted(GENRES))}")

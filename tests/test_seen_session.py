@@ -180,7 +180,7 @@ def test_candidates_excludes_known_films_and_respects_limit(conn) -> None:
         TmdbMovie(fid, f"Film {fid}", 1980, 7.0, 5000) for fid in (201, 202, 203, 204, 501, 502, 503, 504)
     ]
     assert in_diary["film_id"] and in_seen["film_id"] and answered["film_id"]
-    out = seen_session.candidates(conn, tmdb, genre="horror", decade=1980, now=NOW, limit=2)
+    out = seen_session.candidates(conn, tmdb, genre="horror", decade=1980, limit=2)
     assert [c["tmdb_id"] for c in out] == [501, 502]
 
 
@@ -188,7 +188,7 @@ def test_candidates_discover_passes_genre_decade_and_fills_details(conn) -> None
     tmdb = make_tmdb()
     movie(tmdb, 301, "The Shining", 1980, "Stanley Kubrick", ("Horror", "Thriller"))
     tmdb.discover_results = [TmdbMovie(301, "The Shining", 1980, 8.4, 20000)]
-    out = seen_session.candidates(conn, tmdb, genre="horror", decade=1980, now=NOW)
+    out = seen_session.candidates(conn, tmdb, genre="horror", decade=1980)
     assert out == [{
         "tmdb_id": 301, "title": "The Shining", "year": 1980,
         "director": "Stanley Kubrick", "genres": ["Horror", "Thriller"],
@@ -204,7 +204,7 @@ def test_candidates_person_resolves_id_then_discovers(conn) -> None:
     tmdb.people["David Lynch"] = 5602
     movie(tmdb, 302, "Blue Velvet", 1986, "David Lynch", ("Crime", "Mystery"))
     tmdb.discover_results = [TmdbMovie(302, "Blue Velvet", 1986, 7.6, 5000)]
-    out = seen_session.candidates(conn, tmdb, person="David Lynch", now=NOW)
+    out = seen_session.candidates(conn, tmdb, person="David Lynch")
     assert [c["tmdb_id"] for c in out] == [302]
     assert "search_person" in tmdb.calls
     call = tmdb.discover_calls[-1]
@@ -213,7 +213,7 @@ def test_candidates_person_resolves_id_then_discovers(conn) -> None:
 
 def test_candidates_unknown_genre_lists_valid_names(conn) -> None:
     with pytest.raises(ValueError) as exc:
-        seen_session.candidates(conn, make_tmdb(), genre="bogus", now=NOW)
+        seen_session.candidates(conn, make_tmdb(), genre="bogus")
     assert "horror" in str(exc.value)
     assert "western" in str(exc.value)
 
@@ -226,7 +226,7 @@ def test_candidates_without_theme_uses_the_pool_from_five_star_seeds(conn) -> No
     assert seed["film_id"]
     tmdb.recs[101] = [TmdbMovie(500, "Pool Film", 2001, 8.0, 6000)]
     tmdb.top = []
-    out = seen_session.candidates(conn, tmdb, now=NOW)
+    out = seen_session.candidates(conn, tmdb)
     assert out == [{
         "tmdb_id": 500, "title": "Pool Film", "year": 2001,
         "director": "Some Director", "genres": ["Drama"],
@@ -240,7 +240,7 @@ def test_candidates_without_theme_raises_when_tmdb_is_down(conn) -> None:
     seen_session.answer(conn, tmdb, 101, "seen", rating=5.0, now=NOW)
     tmdb.fail = True
     with pytest.raises(TmdbError):
-        seen_session.candidates(conn, tmdb, now=NOW)
+        seen_session.candidates(conn, tmdb)
 
 
 def write_config(tmp_path: Path) -> str:
@@ -315,6 +315,7 @@ def test_cli_seen_candidates_prints_json_array_respecting_limit(tmp_path: Path, 
         (("answer", "101", "seen", "--rating", "5.5"), "rating"),
         (("answer", "101", "seen", "--rating", "0"), "rating"),
         (("seen-candidates", "--genre", "bogus"), "unknown genre"),
+        (("seen-candidates", "--person", "Nobody"), "no person found on TMDB"),
     ],
 )
 def test_cli_errors_print_error_and_exit_1(tmp_path, monkeypatch, capsys, argv, message) -> None:
@@ -329,8 +330,6 @@ def test_cli_errors_print_error_and_exit_1(tmp_path, monkeypatch, capsys, argv, 
 def test_cli_seen_candidates_tmdb_outage_prints_error_and_exit_1(tmp_path, monkeypatch, capsys) -> None:
     tmdb = make_tmdb()
     movie(tmdb, 101, "Casino", 1995, "Martin Scorsese", ("Drama",))
-    tmdb.discover_results = []
-    tmdb.people["David Lynch"] = 5602
     tmdb.fail = True
     with pytest.raises(SystemExit) as exc:
         run_cli(

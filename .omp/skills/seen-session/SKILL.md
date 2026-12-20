@@ -27,7 +27,7 @@ Map an optional theme from the request to a flag:
 ```bash
 uv run tvhub films seen-candidates [--genre G] [--decade YYYY] [--person NAME] --limit 50
 ```
-The command prints a JSON array of `{tmdb_id, title, year, director, genres}`. If a genre is unknown it prints `error: ...` listing the valid genres — correct it or ask the user. If the request names a theme that does not map to one of the three flags, tell the user which filters exist.
+The command prints a JSON array of `{tmdb_id, title, year, director, genres}`. If a genre is unknown it prints `error: ...` listing the valid genres — correct it or ask the user. If an `error:` says no person was found on TMDB, or the command prints an empty `[]`, tell the user and ask for another theme or run without one. If the request names a theme that does not map to one of the three flags, tell the user which filters exist.
 
 ### 2. Pick 15 varied films
 Choose 15 films from the JSON, balancing decades, genres and directors (do not just take the first 15). Keep their `tmdb_id`, title, year and director.

@@ -30,7 +30,7 @@
 |---|---|
 | `src/tvhub/db.py` | New `seen_session_answer` table in `SCHEMA` |
 | `src/tvhub/library.py` | `seen_session_*` helpers; `local_playlist_id(name)`; `excluded_keys` also excludes session answers |
-| `src/tvhub/tmdb.py` | `discover(...)`, `search_person(name)`, `GENRES` map; `TmdbMovie.genre_ids` |
+| `src/tvhub/tmdb.py` | `discover(...)`, `search_person(name)`, `GENRES` map |
 | `src/tvhub/seen_session.py` (new) | `candidates(...)` and `answer(...)`: the logic behind the two commands |
 | `src/tvhub/cli/films.py` | `seen-candidates`, `answer` subcommands (JSON out) |
 | `.omp/skills/seen-session/SKILL.md` (new) | The skill |
