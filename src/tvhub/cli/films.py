@@ -97,7 +97,7 @@ def _check_rating(rating: float | None) -> float | None:
 
 
 def _seen_candidates(config: Config, args: argparse.Namespace) -> None:
-    now = datetime.now()
+    now = datetime.now().astimezone()
     with _connect(config)() as conn:
         result = seen_session.candidates(
             conn,
@@ -113,7 +113,7 @@ def _seen_candidates(config: Config, args: argparse.Namespace) -> None:
 
 def _answer(config: Config, args: argparse.Namespace) -> None:
     rating = _check_rating(args.rating)
-    now = datetime.now()
+    now = datetime.now().astimezone()
     with _connect(config)() as conn:
         result = seen_session.answer(
             conn,

@@ -281,10 +281,14 @@ def test_cli_answer_seen_uses_local_today_and_flags(tmp_path: Path, monkeypatch,
     conn = db.connect(tmp_path / "cli.db")
     try:
         entry = conn.execute("SELECT * FROM diary_entry").fetchone()
+        film = library.get_film(conn, out["film_id"])
+        answer = conn.execute("SELECT * FROM seen_session_answer").fetchone()
     finally:
         conn.close()
     assert before.isoformat() <= entry["watched_date"] <= after.isoformat()
     assert (entry["rating"], entry["review_text"], entry["liked"]) == (4.5, "Great", 1)
+    assert datetime.fromisoformat(film["fetched_at"]).tzinfo is not None
+    assert datetime.fromisoformat(answer["answered_at"]).tzinfo is not None
 
 
 def test_cli_seen_candidates_prints_json_array_respecting_limit(tmp_path: Path, monkeypatch, capsys) -> None:
