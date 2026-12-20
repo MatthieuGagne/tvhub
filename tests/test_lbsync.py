@@ -292,6 +292,16 @@ def test_mirror_does_not_clear_on_empty_tvhub_watchlist(setup) -> None:
     assert report.error == "tvhub Watchlist is empty; not removing Letterboxd watchlist entries"
 
 
+def test_mirror_does_not_clear_when_all_watchlist_films_are_unsynced(setup) -> None:
+    connect, lb, sync, _ = setup
+    watch(connect, ("Nowhere", None, None))
+    lb.remote = ["extra"]
+    report = sync.run().watchlist
+    assert lb.wl_calls == []
+    assert report.error
+    assert report.unsynced == ["Nowhere"]
+
+
 def test_entry_id_parses_lbd_log_fixture() -> None:
     output = (FIXTURES / "lb_log_entry.json").read_text(encoding="utf-8")
     assert _entry_id(output) == "https://boxd.it/fqHMA7"

@@ -263,7 +263,7 @@ class LetterboxdSync:
         except LbdError as e:
             report.error = str(e)
             return report
-        if not films and live:
+        if not desired and live:
             report.error = "tvhub Watchlist is empty; not removing Letterboxd watchlist entries"
             return report
         live_set, desired_set = set(live), set(desired)

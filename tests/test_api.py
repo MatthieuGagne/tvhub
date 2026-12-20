@@ -758,6 +758,29 @@ def test_log_then_background_sync(tmp_path: Path) -> None:
     assert any(args[0] == "log" for args in calls)
 
 
+def test_playlist_edit_runs_watchlist_sync(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def run(args: list[str]) -> str:
+        calls.append(args)
+        return runner(args)
+
+    client = make_sync_client(tmp_path, run, letterboxd_sync=True)
+    pid = next(p["id"] for p in client.get("/api/playlists").json() if p["name"] == "Watchlist")
+    fid = film_id(client)
+
+    def watchlist_reads() -> list[list[str]]:
+        return [a for a in calls if a[:3] == ["web", "get", "/tester/watchlist/page/1/"]]
+
+    calls.clear()
+    assert client.post(f"/api/playlists/{pid}/films", json={"film_id": fid}).json() == {"added": True}
+    assert watchlist_reads()
+    assert ["web", "watchlist", "add", f"https://letterboxd.com/film/{SLUG}/"] in calls
+    calls.clear()
+    assert client.delete(f"/api/playlists/{pid}/films/{fid}").status_code == 200
+    assert watchlist_reads()
+
+
 def test_sync_disabled_returns_409_and_posts_nothing(tmp_path: Path) -> None:
     calls: list[list[str]] = []
 
