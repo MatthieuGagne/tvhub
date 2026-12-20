@@ -11,6 +11,12 @@ export function loadSettings(): Settings {
   }
 }
 
+/** A blank token input keeps the saved token; a non-blank value replaces it. */
+export function resolveToken(input: string, saved: string): string {
+  const next = input.trim();
+  return next || saved;
+}
+
 export function saveSettings(patch: Partial<Settings>): Settings {
   const next = { ...loadSettings(), ...patch };
   next.baseUrl = next.baseUrl.trim().replace(/\/+$/, '');
