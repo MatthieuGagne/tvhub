@@ -32,6 +32,30 @@ def test_tmdb_meta_round_trip(conn) -> None:
     assert library.get_tmdb_meta(conn, [1, 2], LATER) == {}
 
 
+def test_tmdb_meta_upsert_replaces_every_field(conn) -> None:
+    original = FilmMeta(1, ((10, "Dir"),), ((20, "Actor"),), ((9, "heist"),), ("Crime",), "1995-12-15", 7.9, 1234)
+    updated = FilmMeta(
+        1, ((11, "New Dir"),), ((21, "New Actor"),), ((10, "robbery"),), ("Thriller", "Drama"), "1996-01-02", 8.1, 2000
+    )
+    with conn:
+        library.put_tmdb_meta(conn, [original], NOW)
+    with conn:
+        library.put_tmdb_meta(conn, [updated], LATER)
+    assert library.get_tmdb_meta(conn, [1], NOW) == {1: updated}
+
+
+def test_put_tmdb_meta_batches_rows_into_one_statement(conn) -> None:
+    metas = [FilmMeta(i, (), (), (), (), None, 0.0, 0) for i in range(3)]
+    spy = _StatementSpy(conn)
+    with conn:
+        library.put_tmdb_meta(spy, metas, NOW)
+    assert len(spy.writes) == 1
+    assert spy.writes[0].count("?") == 27
+    with conn:
+        library.put_tmdb_meta(spy, [], NOW)
+    assert len(spy.writes) == 1
+
+
 def test_set_justwatch_match_keeps_existing_owner(conn) -> None:
     with conn:
         first = library.find_or_create_film(conn, title="First", year=2000, letterboxd_slug="first")

@@ -109,28 +109,38 @@ class FilmMeta:
         )
 
 
+_TMDB_META_CHUNK_ROWS = 100
+
+_UPSERT_TMDB_META = """INSERT INTO tmdb_meta (tmdb_id, directors, cast_members, keywords, genres, release_date,
+                         vote_average, vote_count, fetched_at) VALUES {rows}
+    ON CONFLICT(tmdb_id) DO UPDATE SET directors=excluded.directors, cast_members=excluded.cast_members,
+      keywords=excluded.keywords, genres=excluded.genres, release_date=excluded.release_date,
+      vote_average=excluded.vote_average, vote_count=excluded.vote_count, fetched_at=excluded.fetched_at"""
+
+
 def put_tmdb_meta(conn: sqlite3.Connection, metas: Sequence[FilmMeta], now: str) -> None:
-    conn.executemany(
-        """INSERT INTO tmdb_meta (tmdb_id, directors, cast_members, keywords, genres, release_date,
-                                  vote_average, vote_count, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(tmdb_id) DO UPDATE SET directors=excluded.directors, cast_members=excluded.cast_members,
-             keywords=excluded.keywords, genres=excluded.genres, release_date=excluded.release_date,
-             vote_average=excluded.vote_average, vote_count=excluded.vote_count, fetched_at=excluded.fetched_at""",
-        [
-            (
-                m.tmdb_id,
-                json.dumps(m.directors),
-                json.dumps(m.cast),
-                json.dumps(m.keywords),
-                json.dumps(m.genres),
-                m.release_date,
-                m.vote_average,
-                m.vote_count,
-                now,
-            )
-            for m in metas
-        ],
-    )
+    """Upsert cached metadata in chunked multi-row statements (one round trip per chunk on Turso)."""
+    rows = [
+        (
+            m.tmdb_id,
+            json.dumps(m.directors),
+            json.dumps(m.cast),
+            json.dumps(m.keywords),
+            json.dumps(m.genres),
+            m.release_date,
+            m.vote_average,
+            m.vote_count,
+            now,
+        )
+        for m in metas
+    ]
+    for start in range(0, len(rows), _TMDB_META_CHUNK_ROWS):
+        chunk = rows[start : start + _TMDB_META_CHUNK_ROWS]
+        placeholders = ", ".join(["(" + ", ".join(["?"] * 9) + ")"] * len(chunk))
+        conn.execute(
+            _UPSERT_TMDB_META.format(rows=placeholders),
+            [value for row in chunk for value in row],
+        )
 
 
 def _json_pairs(value: str) -> tuple[tuple[int, str], ...]:
