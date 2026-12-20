@@ -388,7 +388,7 @@ class RecommendationEngine:
         excluded_tmdb, excluded_titles = self._collect_exclusions()
         with self._db() as conn:
             seeds = library.seed_films(conn, SEED_LIMIT)
-            want_rows = library.want_films(conn, self.config.want_playlists)
+            want_rows = library.want_films(conn)
         wants = {row["tmdb_id"]: row for row in want_rows}
         diary_films = self._diary_films(want_rows)
         weights = build_weights(diary_films)

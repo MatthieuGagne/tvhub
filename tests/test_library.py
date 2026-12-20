@@ -405,7 +405,7 @@ def test_want_films_are_listed_and_not_excluded(tmp_path: Path) -> None:
     assert 21 not in tmdb_ids and "wanted" not in titles
 
 
-def test_want_films_include_named_playlists_once_answers_first(tmp_path: Path) -> None:
+def test_want_films_include_all_playlists_once_answers_first(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "l.db")
     with conn:
         answered = library.find_or_create_film(conn, title="Answered", year=1999, tmdb_id=21)
@@ -416,9 +416,12 @@ def test_want_films_include_named_playlists_once_answers_first(tmp_path: Path) -
         library.add_playlist_entry(conn, picks, listed, "2026-12-01T00:00:00+00:00")
         library.add_playlist_entry(conn, picks, answered, "2026-12-01T00:00:00+00:00")
         library.add_playlist_entry(conn, library.local_playlist_id(conn, "Unrelated"), other, "2026-12-01T00:00:00+00:00")
-    rows = library.want_films(conn, ["Fantasia picks"])
-    assert [(r["tmdb_id"], r["source"]) for r in rows] == [(21, None), (22, "Fantasia picks")]
-    assert [r["tmdb_id"] for r in library.want_films(conn)] == [21]
+    rows = library.want_films(conn)
+    assert [(r["tmdb_id"], r["source"]) for r in rows] == [
+        (21, None),
+        (22, "Fantasia picks"),
+        (23, "Unrelated"),
+    ]
 
 
 def test_watched_films_flags_abandoned(tmp_path: Path) -> None:

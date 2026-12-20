@@ -49,8 +49,6 @@ class RecommendConfig:
     gem_min_votes: int = 150
     favourite_directors: tuple[str, ...] = DEFAULT_FAVOURITE_DIRECTORS
     cooldown_days: int = 30
-    # Local playlists whose films count like "Want it" answers: taste input and labelled candidates.
-    want_playlists: tuple[str, ...] = ("Fantasia picks",)
 
     @property
     def batch_size(self) -> int:
@@ -111,7 +109,6 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
             str(d) for d in rec.get("favourite_directors", rec_defaults.favourite_directors)
         ),
         cooldown_days=int(rec.get("cooldown_days", rec_defaults.cooldown_days)),
-        want_playlists=tuple(str(p) for p in rec.get("want_playlists", rec_defaults.want_playlists)),
     )
     turso = None
     if (section := data.get("turso")) is not None:

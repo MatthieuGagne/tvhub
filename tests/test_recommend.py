@@ -1017,7 +1017,6 @@ def test_want_playlist_film_is_labelled_with_its_playlist(tmp_path: Path):
     llm = FakeLLM([{"proposals": []}, {"ranking": {"new": [], "gem": [{"id": 502, "reason": "fits"}], "classic": []}}])
     cfg = RecommendConfig(
         slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30,
-        want_playlists=("Fantasia picks",),
     )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path)
@@ -1039,7 +1038,6 @@ def test_want_playlist_film_below_vote_floor_is_still_a_candidate(tmp_path: Path
     llm = FakeLLM([{"proposals": []}, {"ranking": {"new": [], "gem": [{"id": 503, "reason": "fits"}], "classic": []}}])
     cfg = RecommendConfig(
         slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30,
-        want_playlists=("Fantasia picks",),
     )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path)

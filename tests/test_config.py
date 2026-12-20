@@ -39,7 +39,6 @@ def test_missing_file_gives_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyP
         "Robert Eggers",
     )
     assert cfg.recommend.favourite_directors == DEFAULT_FAVOURITE_DIRECTORS
-    assert cfg.recommend.want_playlists == ("Fantasia picks",)
 
 
 def test_values_are_read(tmp_path: Path) -> None:
