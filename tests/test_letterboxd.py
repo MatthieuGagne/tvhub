@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub.letterboxd import LbdError, Letterboxd, LbdNotFound, film_url
+from tvhub.letterboxd import LbdError, Letterboxd, LbdNotFound, film_url, parse_watchlist_html
 from tvhub.models import LogRequest
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -64,3 +64,41 @@ def test_web_get_returns_raw_page() -> None:
     runner = FakeRunner({"web": "<html></html>"})
     assert Letterboxd(runner).web_get("/tester/films/diary/") == "<html></html>"
     assert runner.calls == [["web", "get", "/tester/films/diary/", "--format", "raw"]]
+
+
+def test_parse_watchlist_html_reads_slugs() -> None:
+    page = (FIXTURES / "lb_watchlist_page.html").read_text(encoding="utf-8")
+    slugs = parse_watchlist_html(page)
+    assert len(slugs) == 3 and all(slugs)
+
+
+class PagedRunner(FakeRunner):
+    def __init__(self, pages: dict[str, str]) -> None:
+        super().__init__()
+        self.pages = pages
+
+    def __call__(self, args: list[str]) -> str:
+        self.calls.append(args)
+        return self.pages.get(args[2], "")
+
+
+def test_watchlist_pages_until_empty() -> None:
+    item = '<div data-item-slug="{}"></div>'
+    runner = PagedRunner({
+        "/me/watchlist/page/1/": item.format("alien") + item.format("heat"),
+        "/me/watchlist/page/2/": item.format("ran"),
+        "/me/watchlist/page/3/": "<html>no films</html>",
+    })
+    assert Letterboxd(runner).watchlist("me") == ["alien", "heat", "ran"]
+    assert len(runner.calls) == 3
+
+
+def test_watchlist_add_and_remove_commands() -> None:
+    runner = FakeRunner()
+    lb = Letterboxd(runner)
+    lb.watchlist_add("alien")
+    lb.watchlist_remove("heat")
+    assert runner.calls == [
+        ["web", "watchlist", "add", film_url("alien")],
+        ["web", "watchlist", "remove", film_url("heat")],
+    ]
