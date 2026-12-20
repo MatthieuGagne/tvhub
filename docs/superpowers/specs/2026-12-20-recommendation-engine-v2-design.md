@@ -15,7 +15,7 @@ Status: draft, awaiting review
 | 3. Feedback that teaches | Reason chips after Not interested, fading genre penalty, Classic cutoff tightening, "Looks weak" handling (redesign: no rating floor exists, see §3), abandoned / "Bad film" strong penalty, "want it" as positive taste input | 1 |
 | 4. Fantasia line-ups | Scrape fantasiafestival.com programmes (2024–2026 initial, then yearly), feed the New slot once a film is on a subscribed service | 1 |
 
-This document details slice 1. Slices 2–4 get their own design section when planned.
+This document details slice 1 (§2–§10) and slice 3 (§11). Slice 4 gets its own design section when planned.
 
 ## 2. Lessons from the 2026-12-20 refresh failures (all apply to slice 1)
 
@@ -100,3 +100,52 @@ New table `tmdb_meta` keyed by `tmdb_id`: `directors` (JSON `[[id,name]]`), `cas
 - Migration: v1 database upgraded in place keeps old items.
 - API: new fields present.
 - Real run (acceptance, #94 "Done when"): a refresh on the real database gives about 4/8/3 with badges and score lines; a forced DeepSeek failure still gives a batch with a note.
+
+## 11. Slice 3: Feedback that teaches
+
+Scope: reason chips after **Not interested**, a fading genre penalty for **Not my genre**, abandoned films as a strong negative, **Want it** films as positive input and candidates. Out of scope: Classic-cutoff tightening on "Already know it", any learning from "Looks weak", #29's "Bad film" answer (it reuses the abandoned path once #29 ships).
+
+### 11.1 Answers and their effect
+
+| Answer | Stored as | Effect on later batches |
+|---|---|---|
+| Not interested, no reason | `dismissed` | Excluded for good (unchanged) |
+| Already know it | `dismissed`, reason `known` | Excluded for good |
+| Not my genre | `dismissed`, reason `genre` | Excluded for good, plus a genre penalty fading over 60 days (§11.2) |
+| Not in the mood | switched to `not_seen` | Same as Maybe later: 30-day cooldown |
+| Looks weak | `dismissed`, reason `weak` | Excluded for good; stored for later metrics only |
+| Abandoned (seen sessions, diary tag `abandoned`) | unchanged | Taste weight **−3**, regardless of its rating |
+| Want it (seen sessions) | unchanged | Taste weight **+1**; no longer excluded; when picked, its reason starts with "On your Want list" |
+
+### 11.2 Genre penalty
+
+- Source: `recommendation_item` rows with feedback `dismissed`, reason `genre`, and a feedback date in the last 60 days. Genres come from the film's cached TMDB metadata (`tmdb_meta.genres`).
+- Each answer spreads one point evenly over that film's genres (Comedy + Romance gives 0.5 each).
+- Each point fades linearly: full on day 0, zero on day 60. Answers stack.
+- A candidate's penalty is `min(40, 20 × Σ current penalty of its genres)` points, subtracted from the code score (taste fit) before the shortlist, so it shapes what DeepSeek ranks.
+- Saved per item as `genre_penalty` and shown in the score line (e.g. `−12 genre`).
+
+### 11.3 Taste weights
+
+- `taste._w`: abandoned films weigh −3 whatever their rating; the rule rating − 3 (+0.5 if liked) is unchanged otherwise.
+- Want-it films join the diary films used for weights, at +1 (like an unrated liked film), using their cached TMDB metadata.
+- `excluded_keys` stops excluding Want-it films. A Want-it film already in the diary or marked seen stays excluded through those rules.
+
+### 11.4 API and app
+
+- `POST /api/recommendations/{id}/reason` with `{"reason": "known" | "genre" | "mood" | "weak"}`. Accepted only when the item's feedback is `dismissed`, otherwise 409. `mood` sets feedback to `not_seen` and the exclusion to the 30-day cooldown; the others store the reason. A later call replaces the reason.
+- The existing feedback endpoint is unchanged.
+- Recommended tab: **Not interested** still removes the card at once. A strip then shows at the top for about 6 seconds: *Why? Already know it · Not my genre · Not in the mood · Looks weak*. Tapping sends the reason; ignoring it leaves the film dismissed without a reason.
+
+### 11.5 Data model (schema version 5)
+
+- `recommendation_item.reason TEXT CHECK (reason IN ('known', 'genre', 'weak'))`, nullable.
+- `recommendation_item.genre_penalty REAL`, nullable (null on items from earlier batches).
+- `director_boost` stays as a column (always 0 since commit 1a94719) so old batches keep their score parts.
+
+### 11.6 Testing
+
+- Unit: fading at day 0 / 30 / 60; split across genres; stacking and the −40 cap; abandoned −3 even when rated; Want-it not excluded and labelled; penalty applied before the shortlist.
+- API: each reason; `mood` moves the item to Maybe later; reason on a non-dismissed item gives 409; a second reason replaces the first.
+- Migration: v4 database upgraded in place keeps existing items.
+- Runtime: the strip in the Android emulator (`emulator.ps1 -Apk` with a local build); a real refresh after a "Not my genre" shows the penalty in the score line.
