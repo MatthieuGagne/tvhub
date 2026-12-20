@@ -7,7 +7,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Now: bugs and quick fixes** ||||
-| #99 Search box behind the top bar; tab bar on the keyboard | Hurts every search since #81 | S | — |
 | #100 Saved app token kept out of the Settings input | The token leaks through the accessibility tree | S | — |
 | #103 Letterboxd sync doesn't store the Letterboxd entry ID | Every synced entry loses its link; the backlog to fix grows with each sync | S | — |
 | **Next: recommendations** ||||
