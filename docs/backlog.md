@@ -9,7 +9,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | **Now: bugs and quick fixes** ||||
 | #85 TOU.TV wording, posters, "Playing on TV" state | Cheap; includes a visible bug | S | — |
 | **Next: recommendations** ||||
-| #94 Recommendation engine v2 (in progress) | Core feature: less obvious picks, a new/old mix, feedback that teaches | L | — |
+| #94 Recommendation engine v2 (slices 1–2 done; next: 3 feedback, 4 Fantasia) | Core feature: less obvious picks, a new/old mix, feedback that teaches | L | — |
 | **Next: navigation and Home** ||||
 | #83 Close or Cancel on sheets and forms | Removes the dead ends; the Settings screen already exists | S/M | — |
 | #29 Continue watching and the log prompt | Content for the new Home tab, not navigation | M | — |

@@ -11,7 +11,7 @@ Status: draft, awaiting review
 | Slice | Scope | Depends on |
 |---|---|---|
 | **1. Slots and scoring** | New / Gem / Classic slots, TMDB keyword discover, scoring in code (taste fit + favourite directors) blended 50/50 with DeepSeek's in-slot rank, DeepSeek picks by ID, degraded batch without DeepSeek, drop stats, badges + score line, and the persistence/polling lessons | — |
-| 2. Taste summary | DeepSeek-generated taste summary, CLI view/edit/regenerate, edits kept; replaces the hardcoded "likes all kinds of movies" line | 1 |
+| 2. Taste summary — **done (reduced)** | Shipped as a hand-written summary drafted from the diary, hardcoded in the prompt (commit 1a94719). DeepSeek generation and the CLI view/edit/regenerate are dropped for now | 1 |
 | 3. Feedback that teaches | Reason chips after Not interested, fading genre penalty, Classic cutoff tightening, "Looks weak" handling (redesign: no rating floor exists, see §3), abandoned / "Bad film" strong penalty, "want it" as positive taste input | 1 |
 | 4. Fantasia line-ups | Scrape fantasiafestival.com programmes (2024–2026 initial, then yearly), feed the New slot once a film is on a subscribed service | 1 |
 
