@@ -563,13 +563,15 @@ def test_toutv_titles_fetch_once_then_serve_cache_by_kind(tmp_path: Path) -> Non
     client, _ = make_toutv_client(tmp_path, stub)
     films = [
         {"kind": "film", "slug": "calamity-une-enfance-de-martha-jane-cannary", "key": "2424973317",
-         "title": "Calamity, une enfance de Martha Jane Cannary", "info": "Animation | 82 min", "tier": "Member"},
+         "title": "Calamity, une enfance de Martha Jane Cannary", "info": "Animation | 82 min", "tier": "Member",
+         "image_url": ""},
         {"kind": "film", "slug": "tootsie", "key": "2424982893", "title": "Tootsie",
-         "info": "Drame | 117 min", "tier": "Premium"},
+         "info": "Drame | 117 min", "tier": "Premium",
+         "image_url": "https://images.tou.tv/tootsie.jpg?im=Resize=(320)"},
     ]
     series = [
         {"kind": "serie", "slug": "antigang", "key": "2424975838", "title": "Antigang",
-         "info": "Crime et police | 2 saisons", "tier": "Member"},
+         "info": "Crime et police | 2 saisons", "tier": "Member", "image_url": ""},
     ]
     r = client.get("/api/toutv/titles")
     assert r.status_code == 200 and r.json() == films
@@ -592,9 +594,9 @@ def test_toutv_refresh_replaces_cache_for_both_kinds(tmp_path: Path) -> None:
     assert r.status_code == 200
     assert r.json() == [
         {"kind": "film", "slug": "docteur", "key": "2424973160", "title": "Docteur?",
-         "info": "Comédie et humour | 89 min", "tier": "Member"},
+         "info": "Comédie et humour | 89 min", "tier": "Member", "image_url": ""},
         {"kind": "serie", "slug": "les-invincibles", "key": "2424900001", "title": "Les Invincibles",
-         "info": "Comédie | 3 saisons", "tier": "Premium"},
+         "info": "Comédie | 3 saisons", "tier": "Premium", "image_url": ""},
     ]
     assert stub.calls == 2
     assert client.get("/api/toutv/titles").json() == r.json()[:1]

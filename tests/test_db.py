@@ -197,7 +197,7 @@ def test_fresh_schema_has_v2_columns(tmp_path: Path) -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(recommendation_item)").fetchall()}
     assert {"slot", "taste_score", "director_boost", "llm_rank_score", "vote_average", "vote_count"} <= cols
     assert "stats" in {r[1] for r in conn.execute("PRAGMA table_info(recommendation_batch)").fetchall()}
-    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 3
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
     conn.close()
 
 
@@ -213,5 +213,21 @@ def test_v1_database_upgrades_in_place_and_keeps_items(tmp_path: Path) -> None:
     conn = db.connect(path)
     row = conn.execute("SELECT title, slot FROM recommendation_item").fetchone()
     assert tuple(row) == ("A", None)
-    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 3
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
+    conn.close()
+
+
+def test_v3_database_gains_toutv_art_and_drops_the_artless_cache(tmp_path: Path) -> None:
+    path = tmp_path / "v3.db"
+    conn = db.connect(path)
+    with conn:
+        conn.execute("ALTER TABLE toutv_title DROP COLUMN image_url")
+        conn.execute("INSERT INTO toutv_title (kind, slug, key, title, info, tier, fetched_at) "
+                     "VALUES ('film', 'x', '1', 'X', '', 'Member', 't')")
+        conn.execute("UPDATE schema_version SET version = 3")
+    conn.close()
+    conn = db.connect(path)
+    assert "image_url" in {r[1] for r in conn.execute("PRAGMA table_info(toutv_title)").fetchall()}
+    assert conn.execute("SELECT COUNT(*) FROM toutv_title").fetchone()[0] == 0
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 4
     conn.close()

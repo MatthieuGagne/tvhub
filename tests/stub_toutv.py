@@ -19,6 +19,7 @@ FILMS = [
         title="Tootsie",
         info="Drame | 117 min",
         tier="Premium",
+        image_url="https://images.tou.tv/tootsie.jpg?im=Resize=(320)",
     ),
 ]
 

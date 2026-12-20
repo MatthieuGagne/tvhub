@@ -9,9 +9,11 @@
   let kind = $state<TouTvKind>('film');
   let byKind = $state<Record<TouTvKind, TouTvTitle[] | null>>({ film: null, serie: null });
   let query = $state('');
-  let message = $state<string | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
+  /** The title last sent to the TV; stays until dismissed or the TV goes Home. */
+  let playing = $state<TouTvTitle | null>(null);
+  let keyError = $state<string | null>(null);
 
   function normalize(text: string): string {
     return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -35,7 +37,6 @@
 
   function selectKind(k: TouTvKind) {
     kind = k;
-    message = null;
     void load(k);
   }
 
@@ -45,7 +46,7 @@
 
   async function refresh() {
     error = null;
-    message = null;
+    query = '';
     busy = true;
     try {
       const all = await api.toutvRefresh();
@@ -63,15 +64,26 @@
   async function launch(title: TouTvTitle) {
     if (tvDown) return;
     error = null;
-    message = null;
+    keyError = null;
     busy = true;
     try {
       await tv.toutvLaunch(title.kind, title.slug);
-      message = 'Opened on TOU.TV';
+      playing = title;
     } catch (e) {
       error = describe(e);
     } finally {
       busy = false;
+    }
+  }
+
+  /** Roku has no Stop key: Back leaves the player in TOU.TV; Home leaves the app. */
+  async function press(key: 'Back' | 'Home') {
+    keyError = null;
+    try {
+      await tv.press(key);
+      playing = null;
+    } catch (e) {
+      keyError = describe(e);
     }
   }
 </script>
@@ -89,16 +101,36 @@
   <button type="button" onclick={refresh} disabled={busy}>Refresh</button>
 </form>
 
-{#if message}<div class="card">{message}</div>{/if}
+{#if playing}
+  <div class="card playing">
+    <div class="row">
+      <div class="grow">
+        <div class="muted">Playing on TV</div>
+        <strong>{playing.title}</strong>
+      </div>
+      <button type="button" aria-label="Dismiss" onclick={() => (playing = null)}>✕</button>
+    </div>
+    {#if keyError}<p class="error">{keyError}</p>{/if}
+    <div class="row">
+      <button type="button" disabled={tvDown} onclick={() => press('Back')}>Stop</button>
+      <button type="button" disabled={tvDown} onclick={() => press('Home')}>Home</button>
+    </div>
+  </div>
+{/if}
 
 {#if byKind[kind] === null}
   {#if !error}<p class="muted">Loading…</p>{/if}
 {:else if filtered.length === 0}
-  <div class="card"><p class="muted">No films found</p></div>
+  <div class="card">
+    <p class="muted">No {kind === 'film' ? 'films' : 'series'} found</p>
+    {#if query.trim()}<button type="button" onclick={() => (query = '')}>Clear search</button>{/if}
+  </div>
 {:else}
   {#each filtered as title (title.slug)}
     <FilmCard
       title={title.title}
+      posterUrl={title.image_url || null}
+      wide
       meta={title.info.split('|').map((part) => part.trim())}
       tag={title.tier === 'Premium' ? 'Premium' : null}
       disabled={busy || tvDown}
@@ -106,3 +138,7 @@
     />
   {/each}
 {/if}
+
+<style>
+  .playing { border-color: var(--accent); }
+</style>

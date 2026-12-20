@@ -27,6 +27,7 @@ class TouTvTitle:
     title: str
     info: str
     tier: str
+    image_url: str = ""  # landscape card art, "" when TOU.TV has none
 
 
 @dataclass(frozen=True)
