@@ -122,11 +122,10 @@ def test_api_key_is_redacted_from_httpx_logs(caplog: pytest.LogCaptureFixture) -
 def test_discover_builds_the_expected_query_string() -> None:
     seen: list[httpx.Request] = []
     tmdb = client({"/3/discover/movie": {"results": [
-        {"id": 7, "title": "The Shining", "release_date": "1980-05-23", "genre_ids": [27, 53]},
+        {"id": 7, "title": "The Shining", "release_date": "1980-05-23"},
     ]}}, seen)
     movies = tmdb.discover(genre_id=27, year_from=1980, year_to=1989, person_id=42, min_votes=500, page=2)
     assert [(m.tmdb_id, m.title, m.year) for m in movies] == [(7, "The Shining", 1980)]
-    assert movies[0].genre_ids == (27, 53)
     params = seen[0].url.params
     assert seen[0].url.path == "/3/discover/movie"
     assert params["sort_by"] == "vote_count.desc"

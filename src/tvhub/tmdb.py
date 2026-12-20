@@ -78,7 +78,6 @@ class TmdbMovie:
     year: int | None
     vote_average: float = 0.0
     vote_count: int = 0
-    genre_ids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -124,7 +123,6 @@ def _movie(raw: dict[str, Any]) -> TmdbMovie:
         year=_year(raw.get("release_date")),
         vote_average=float(raw.get("vote_average") or 0.0),
         vote_count=int(raw.get("vote_count") or 0),
-        genre_ids=tuple(int(g) for g in raw.get("genre_ids") or ()),
     )
 
 

@@ -5,7 +5,7 @@ import pytest
 
 from stub_tmdb import StubTmdb
 from tvhub import db, library, seen_session
-from tvhub.tmdb import TmdbDetails, TmdbMovie
+from tvhub.tmdb import TmdbDetails, TmdbError, TmdbMovie
 
 NOW = datetime(2026, 12, 19, 20, 30, tzinfo=timezone.utc)
 NOW_ISO = "2026-12-19T20:30:00+00:00"
@@ -230,3 +230,12 @@ def test_candidates_without_theme_uses_the_pool_from_five_star_seeds(conn) -> No
         "director": "Some Director", "genres": ["Drama"],
     }]
     assert "recommendations" in tmdb.calls
+
+
+def test_candidates_without_theme_raises_when_tmdb_is_down(conn) -> None:
+    tmdb = make_tmdb()
+    movie(tmdb, 101, "Casino", 1995, "Martin Scorsese", ("Drama", "Crime"))
+    seen_session.answer(conn, tmdb, 101, "seen", rating=5.0, now=NOW)
+    tmdb.fail = True
+    with pytest.raises(TmdbError):
+        seen_session.candidates(conn, tmdb, now=NOW)
