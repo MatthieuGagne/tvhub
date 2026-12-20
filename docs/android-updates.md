@@ -22,6 +22,18 @@ If tvhub is already installed, Obtainium reads its version and only offers newer
 
 Obtainium checks in the background and notifies when a new `android-v*` release is out; tap **Update** and confirm Android's installer. A sideloaded app can't install silently: Android always asks for that confirmation.
 
+## Google developer verification
+
+From 2027, a certified phone such as a Pixel only installs or updates apps from developers registered with Google. That covers tvhub and Obtainium; Obtainium's developers refuse to register. ADB installs are exempt. Turn on advanced flow once per phone (it has been available since August 2026, ahead of enforcement):
+
+1. Settings → System → Developer options → **Apps from unverified developers** (French: *Applis de développeurs non validés*). Turn on **Allow apps from unverified developers** and confirm with the screen lock.
+2. Answer the "is someone asking you to do this?" check, then **restart the phone**. This starts a one-time 24-hour wait.
+3. After 24 hours, return to the same page and choose **indefinitely**. The 7-day option makes updates fail once it lapses.
+
+Developer options can be turned off afterwards; the setting stays, but USB debugging goes off with them. Each tvhub or Obtainium install or update then shows an unverified-developer warning: tap **Install anyway**. If you turn the setting off, you have 10 minutes to turn it back on before the 24-hour wait applies again.
+
+Without advanced flow, the alternative is a free [limited distribution account](https://developer.android.com/developer-verification/guides/limited-distribution) that registers `ca.matthieugagne.tvhub` for up to 50 invited devices. It doesn't cover Obtainium.
+
 ## Debug and emulator builds
 
 Release APKs are signed with the release keystore; local debug builds use the debug key. Android refuses an update whose signature differs, so uninstall a debug build before installing a release (this clears the app's saved settings).
