@@ -41,7 +41,7 @@
 - Modify: `src/tvhub/db.py` (`SCHEMA` `recommendation_item` table, `SCHEMA_VERSION`, new `migrate_v5`, `init_schema`)
 - Modify: `src/tvhub/library.py` (`watched_films`, `excluded_keys`, `ItemRow`, `_INSERT_RECOMMENDATION_ITEM`, `add_recommendation_items`, `set_recommendation_feedback`; new `set_feedback_reason`, `genre_feedback`, `want_films`)
 - Modify: `src/tvhub/recommend.py` (`_persist`: pass `genre_penalty=None` until Task 3)
-- Test: `tests/test_db.py`, `tests/test_migration.py`, `tests/test_library.py`
+- Test: `tests/test_db.py`, `tests/test_library.py` (`tests/test_migration.py` already follows `SCHEMA_VERSION` since #113)
 
 **Interfaces:**
 - Produces:
@@ -53,7 +53,7 @@
 
 - [ ] **Step 1: Write the failing tests**
 
-In `tests/test_migration.py`, replace every `fetchone()[0] == 3` that reads `schema_version` (lines 41, 66, 127) with `== db.SCHEMA_VERSION` (these already fail on master since v4). In `tests/test_db.py`, change the final assert of `test_v3_database_gains_toutv_art_and_drops_the_artless_cache` to `== db.SCHEMA_VERSION`, and add:
+In `tests/test_db.py`, change the final assert of `test_v3_database_gains_toutv_art_and_drops_the_artless_cache` to `== db.SCHEMA_VERSION`, and add:
 
 ```python
 def test_v4_database_gains_feedback_reason_and_genre_penalty(tmp_path: Path) -> None:
@@ -240,7 +240,7 @@ Expected: PASS
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/tvhub/db.py src/tvhub/library.py src/tvhub/recommend.py tests/test_db.py tests/test_migration.py tests/test_library.py
+git add src/tvhub/db.py src/tvhub/library.py src/tvhub/recommend.py tests/test_db.py tests/test_library.py
 git commit -m "Schema v5: Not interested reason and genre penalty columns (#94)"
 ```
 
