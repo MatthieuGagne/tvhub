@@ -217,3 +217,30 @@ def test_replace_toutv_titles_replaces_reordered_and_changed_catalog(conn) -> No
     assert [tuple(r) for r in rows] == [
         (t.kind, t.slug, t.key, t.title, t.info, t.tier, LATER) for t in changed
     ]
+
+
+def test_diary_entry_removes_film_from_watchlist(tmp_path) -> None:
+    conn = db.connect(tmp_path / "t.db")
+    try:
+        film = library.find_or_create_film(conn, title="Alien", year=1979, tmdb_id=348)
+        wl = library.local_playlist_id(conn, library.WATCHLIST)
+        other = library.local_playlist_id(conn, "Other")
+        library.add_playlist_entry(conn, wl, film, NOW)
+        library.add_playlist_entry(conn, other, film, NOW)
+        library.add_diary_entry(conn, film, LogRequest(date(2026, 12, 1)), "app")
+        assert [r["id"] for r in library.playlist_entries(conn, wl)] == []
+        assert [r["id"] for r in library.playlist_entries(conn, other)] == [film]
+    finally:
+        conn.close()
+
+
+def test_abandoned_entry_keeps_film_in_watchlist(tmp_path) -> None:
+    conn = db.connect(tmp_path / "t.db")
+    try:
+        film = library.find_or_create_film(conn, title="Alien", year=1979, tmdb_id=348)
+        wl = library.local_playlist_id(conn, library.WATCHLIST)
+        library.add_playlist_entry(conn, wl, film, NOW)
+        library.add_diary_entry(conn, film, LogRequest(date(2026, 12, 1), tags=("abandoned",)), "app")
+        assert [r["id"] for r in library.playlist_entries(conn, wl)] == [film]
+    finally:
+        conn.close()

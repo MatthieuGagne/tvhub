@@ -190,6 +190,14 @@ def remove_playlist_entry(conn: sqlite3.Connection, playlist_id: int, film_id: i
     return True
 
 
+def remove_watched_from_playlists(conn: sqlite3.Connection, film_id: int) -> int:
+    """Take a watched film out of every playlist that drops watched films."""
+    ids = [r["id"] for r in conn.execute(
+        """SELECT p.id FROM playlist p JOIN playlist_entry e ON e.playlist_id = p.id
+           WHERE p.remove_when_watched = 1 AND e.film_id = ?""", (film_id,))]
+    return sum(remove_playlist_entry(conn, pid, film_id) for pid in ids)
+
+
 def list_diary(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(
         """SELECT d.*, f.title, f.year, f.letterboxd_slug, f.poster_url
@@ -408,6 +416,8 @@ def add_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, ori
             req.review, ",".join(req.tags) or None, origin,
         ),
     )
+    if "abandoned" not in req.tags:
+        remove_watched_from_playlists(conn, film_id)
     return cur.lastrowid
 
 

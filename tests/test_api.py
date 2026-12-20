@@ -465,7 +465,7 @@ def test_add_film_to_playlist(setup, tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "t.db")
     with conn:
         heat = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
-        pid = conn.execute("INSERT INTO playlist (name, source) VALUES ('Watchlist', 'letterboxd')").lastrowid
+        pid = library.local_playlist_id(conn, library.WATCHLIST)
         conn.execute(
             "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, 0, ?)",
             (pid, heat, "2026-01-01T00:00:00+00:00"),

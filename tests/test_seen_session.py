@@ -105,7 +105,8 @@ def test_not_seen_writes_only_the_answer_row(conn) -> None:
     assert out["diary_entry_id"] is None
     assert diary_rows(conn) == []
     assert library.list_seen_films(conn) == []
-    assert library.list_playlists(conn) == []
+    wl = library.local_playlist_id(conn, library.WATCHLIST)
+    assert library.playlist_entries(conn, wl) == []
     assert [tuple(r) for r in conn.execute("SELECT film_id, status, answered_at FROM seen_session_answer")] == [
         (out["film_id"], "not_seen", NOW_ISO)
     ]
@@ -117,11 +118,19 @@ def test_want_adds_to_local_playlist_and_reuses_it(conn) -> None:
     second = seen_session.answer(conn, tmdb, 102, "want", now=NOW)
     assert first["film_id"] != second["film_id"]
     playlists = library.list_playlists(conn)
-    assert [(p["name"], p["source"]) for p in playlists] == [("From seen sessions", "local")]
+    assert [(p["name"], p["source"]) for p in playlists] == [(library.WATCHLIST, "local")]
     entries = library.playlist_entries(conn, playlists[0]["id"])
     assert [e["tmdb_id"] for e in entries] == [101, 102]
     assert answer_row(conn, first["film_id"])["status"] == "want"
     assert answer_row(conn, second["film_id"])["status"] == "want"
+
+
+def test_seen_answer_removes_from_watchlist(conn) -> None:
+    tmdb = make_tmdb()
+    seen_session.answer(conn, tmdb, 101, "want", now=NOW)
+    seen_session.answer(conn, tmdb, 101, "seen", rating=4.0, now=NOW)
+    wl = library.local_playlist_id(conn, library.WATCHLIST)
+    assert library.playlist_entries(conn, wl) == []
 
 
 def test_unknown_status_is_rejected(conn) -> None:
@@ -173,7 +182,7 @@ def test_candidates_excludes_known_films_and_respects_limit(conn) -> None:
     in_seen = seen_session.answer(conn, tmdb, 202, "vague", now=NOW)
     # any session answer
     answered = seen_session.answer(conn, tmdb, 203, "not_seen", now=NOW)
-    # "From seen sessions" playlist (even without an answer row, e.g. a legacy entry)
+    # Watchlist entry (even without an answer row, e.g. a legacy entry)
     want = seen_session.answer(conn, tmdb, 204, "want", now=NOW)
     conn.execute("DELETE FROM seen_session_answer WHERE film_id = ?", (want["film_id"],))
     tmdb.discover_results = [
@@ -259,13 +268,13 @@ def test_cli_answer_want_prints_json_naming_the_playlist(tmp_path: Path, monkeyp
     out = json.loads(capsys.readouterr().out)
     assert out["title"] == "Casino"
     assert out["status"] == "want"
-    assert out["playlist"] == "From seen sessions"
+    assert out["playlist"] == "Watchlist"
     conn = db.connect(tmp_path / "cli.db")
     try:
         playlists = library.list_playlists(conn)
     finally:
         conn.close()
-    assert [(p["name"], p["source"]) for p in playlists] == [("From seen sessions", "local")]
+    assert [(p["name"], p["source"]) for p in playlists] == [(library.WATCHLIST, "local")]
 
 
 def test_cli_answer_seen_uses_local_today_and_flags(tmp_path: Path, monkeypatch, capsys) -> None:
