@@ -90,7 +90,9 @@ def make_client(tmp_path: Path, llm, logged: list[list[str]]) -> TestClient:
         sleep=lambda s: None,
         tmdb=make_tmdb(),
         deepseek=llm,
-        recommend_config=RecommendConfig(batch_size=2, llm_share=0.5, cooldown_days=30),
+        recommend_config=RecommendConfig(
+            slot_new=1, slot_gem=1, slot_classic=0, llm_share=0.5, cooldown_days=30
+        ),
         letterboxd_sync=True,
     )
     hub.startup()

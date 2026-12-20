@@ -137,7 +137,7 @@ def make_engine(
         jw,
         tm,
         llm,
-        RecommendConfig(batch_size=2, llm_share=0.5, cooldown_days=30),
+        RecommendConfig(slot_new=1, slot_gem=1, slot_classic=0, llm_share=0.5, cooldown_days=30),
         subscribed=["tubi"],
     )
     conn = db.connect(tmp_path / "r.db")

@@ -14,10 +14,21 @@ DEFAULT_SERVICES: tuple[str, ...] = ("tubi", "prime", "crave")
 @dataclass(frozen=True)
 class RecommendConfig:
     model: str = "deepseek-chat"
-    batch_size: int = 15
+    slot_new: int = 4
+    slot_gem: int = 8
+    slot_classic: int = 3
+    fame_votes: int = 5000
+    new_window_years: int = 2
+    new_min_votes: int = 50
+    gem_min_votes: int = 150
+    favourite_directors: tuple[str, ...] = ()
     llm_share: float = 0.6
     surprise_share: float = 0.33
     cooldown_days: int = 30
+
+    @property
+    def batch_size(self) -> int:
+        return self.slot_new + self.slot_gem + self.slot_classic
 
 
 @dataclass(frozen=True)
@@ -63,7 +74,16 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
     rec_defaults = RecommendConfig()
     recommend = RecommendConfig(
         model=str(rec.get("model", rec_defaults.model)),
-        batch_size=int(rec.get("batch_size", rec_defaults.batch_size)),
+        slot_new=int(rec.get("slot_new", rec_defaults.slot_new)),
+        slot_gem=int(rec.get("slot_gem", rec_defaults.slot_gem)),
+        slot_classic=int(rec.get("slot_classic", rec_defaults.slot_classic)),
+        fame_votes=int(rec.get("fame_votes", rec_defaults.fame_votes)),
+        new_window_years=int(rec.get("new_window_years", rec_defaults.new_window_years)),
+        new_min_votes=int(rec.get("new_min_votes", rec_defaults.new_min_votes)),
+        gem_min_votes=int(rec.get("gem_min_votes", rec_defaults.gem_min_votes)),
+        favourite_directors=tuple(
+            str(d) for d in rec.get("favourite_directors", rec_defaults.favourite_directors)
+        ),
         llm_share=float(rec.get("llm_share", rec_defaults.llm_share)),
         surprise_share=float(rec.get("surprise_share", rec_defaults.surprise_share)),
         cooldown_days=int(rec.get("cooldown_days", rec_defaults.cooldown_days)),

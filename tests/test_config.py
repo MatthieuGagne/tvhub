@@ -34,16 +34,34 @@ def test_values_are_read(tmp_path: Path) -> None:
 def test_recommend_section_is_read(tmp_path: Path) -> None:
     p = tmp_path / "config.toml"
     p.write_text(
-        '[recommend]\nmodel = "deepseek-reasoner"\nbatch_size = 10\n'
+        '[recommend]\nmodel = "deepseek-reasoner"\nslot_new = 2\nslot_gem = 5\nslot_classic = 3\n'
+        'fame_votes = 4000\nnew_window_years = 3\nnew_min_votes = 60\ngem_min_votes = 200\n'
+        'favourite_directors = ["Wong Kar-wai", "Denis Villeneuve"]\n'
         'llm_share = 0.5\nsurprise_share = 0.4\ncooldown_days = 14\n',
         encoding="utf-8",
     )
     cfg = load_config(p)
     assert cfg.recommend.model == "deepseek-reasoner"
+    assert cfg.recommend.slot_new == 2
+    assert cfg.recommend.slot_gem == 5
+    assert cfg.recommend.slot_classic == 3
     assert cfg.recommend.batch_size == 10
+    assert cfg.recommend.fame_votes == 4000
+    assert cfg.recommend.new_window_years == 3
+    assert cfg.recommend.new_min_votes == 60
+    assert cfg.recommend.gem_min_votes == 200
+    assert cfg.recommend.favourite_directors == ("Wong Kar-wai", "Denis Villeneuve")
     assert cfg.recommend.llm_share == 0.5
     assert cfg.recommend.surprise_share == 0.4
     assert cfg.recommend.cooldown_days == 14
+
+
+def test_slot_gem_alone_keeps_other_slot_defaults(tmp_path: Path) -> None:
+    p = tmp_path / "config.toml"
+    p.write_text('[recommend]\nslot_gem = 6\n', encoding="utf-8")
+    cfg = load_config(p)
+    assert cfg.recommend.slot_gem == 6
+    assert cfg.recommend.batch_size == 13
 
 
 def test_service_rank_is_rejected_with_fix(tmp_path: Path) -> None:
