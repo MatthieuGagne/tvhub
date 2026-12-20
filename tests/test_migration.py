@@ -38,7 +38,7 @@ def legacy(path: Path) -> sqlite3.Connection:
 def test_migrates_legacy_database(tmp_path: Path) -> None:
     legacy(tmp_path / "t.db").close()
     conn = db.connect(tmp_path / "t.db")
-    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 1
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 2
     conn.execute("INSERT INTO film (title, fetched_at) VALUES ('No slug', ?)", (STUB,))  # slug now optional
     diary = {r["id"]: r for r in conn.execute("SELECT * FROM diary_entry")}
     assert (diary[10]["lb_sync_state"], diary[10]["lb_synced_at"]) == ("synced", "2026-01-02")
@@ -63,7 +63,7 @@ def test_migrates_legacy_database(tmp_path: Path) -> None:
 
 def test_fresh_database_gets_current_schema(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "new.db")
-    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 1
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 2
     conn.execute("INSERT INTO film (title, fetched_at) VALUES ('x', ?)", (STUB,))
 
 

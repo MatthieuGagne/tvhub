@@ -187,3 +187,31 @@ def test_obsolete_toutv_film_table_is_dropped(tmp_path: Path) -> None:
     tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "toutv_film" not in tables and "toutv_title" in tables
     conn.close()
+
+
+V1_SCHEMA_FIXTURE = (Path(__file__).parent / "fixtures" / "schema_v1.sql").read_text(encoding="utf-8")
+
+
+def test_fresh_schema_has_v2_columns(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "a.db")
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(recommendation_item)").fetchall()}
+    assert {"slot", "taste_score", "director_boost", "llm_rank_score", "vote_average", "vote_count"} <= cols
+    assert "stats" in {r[1] for r in conn.execute("PRAGMA table_info(recommendation_batch)").fetchall()}
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 2
+    conn.close()
+
+
+def test_v1_database_upgrades_in_place_and_keeps_items(tmp_path: Path) -> None:
+    path = tmp_path / "old.db"
+    raw = sqlite3.connect(path)
+    raw.executescript(V1_SCHEMA_FIXTURE)
+    raw.execute("INSERT INTO film (id, title, fetched_at) VALUES (1, 'A', 'x')")
+    raw.execute("INSERT INTO recommendation_batch (id, created_at, status) VALUES (1, 't', 'ok')")
+    raw.execute("INSERT INTO recommendation_item (batch_id, position, film_id, title, source, score) "
+                "VALUES (1, 0, 1, 'A', 'tmdb', 50)")
+    raw.commit(); raw.close()
+    conn = db.connect(path)
+    row = conn.execute("SELECT title, slot FROM recommendation_item").fetchone()
+    assert tuple(row) == ("A", None)
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 2
+    conn.close()
