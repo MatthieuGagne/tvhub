@@ -17,8 +17,16 @@ class NowPlayingStore {
   tvStatus = $state<HeaderTv | null>(null);
   /** The status check itself failed (backend unreachable, bad token). */
   statusError = $state<string | null>(null);
-  /** In the browser the backend relays every key, so only the phone treats a non-connected TV as down. */
-  tvDown = $derived(isNative() && this.tvStatus !== null && this.tvStatus !== 'connected');
+  /** Timestamp of the last successful status check, for the "Unknown, last checked …" label while offline. */
+  lastChecked = $state<number | null>(null);
+  /** The phone talks to the TV directly; the browser asks the backend. Either way a TV that can't be
+   *  controlled is down — the browser only ever reports the backend states, never standby/not_set. */
+  tvDown = $derived(
+    this.tvStatus !== null &&
+    (isNative()
+      ? this.tvStatus !== 'connected'
+      : this.tvStatus === 'unreachable' || this.tvStatus === 'control_disabled' || this.tvStatus === 'remote'),
+  );
   sessionsError = $state<string | null>(null);
   now = $state(Date.now());
   view: NowView = $derived(deriveNow(this.tvNow, this.sessions, this.subscribed, this.now));
@@ -68,6 +76,7 @@ class NowPlayingStore {
       // Standby keeps the network up (Fast TV Start), so now-playing alone would look connected.
       this.tvStatus = isNative() ? await tv.status() : (await api.health()).tv;
       this.statusError = null;
+      this.lastChecked = Date.now();
     } catch (e) {
       this.statusError = describe(e);
       this.tvNow = null;

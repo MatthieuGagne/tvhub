@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, setUnauthorizedHandler } from './api';
+import { api, ApiError, setUnauthorizedHandler, describe as describeError } from './api';
+import { connectivity } from './connectivity.svelte';
 import { saveSettings } from './settings';
 
 beforeEach(() => localStorage.clear());
@@ -27,6 +28,23 @@ describe('api layer', () => {
   it('maps network failure to server_unreachable', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     await expect(api.health()).rejects.toMatchObject({ code: 'server_unreachable', status: 0 });
+  });
+
+  it('describe hides the raw host/DNS error for server_unreachable', () => {
+    const msg = describeError(new ApiError(0, 'server_unreachable', 'Unable to resolve host secret.example.com'));
+    expect(msg).toBe('Server unreachable.');
+    expect(msg).not.toContain('secret.example.com');
+  });
+
+  it('connectivity flips offline on server_unreachable and clears on success', async () => {
+    connectivity.offline = false;
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(api.health()).rejects.toMatchObject({ code: 'server_unreachable' });
+    expect(connectivity.offline).toBe(true);
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"tv":"connected"}', { status: 200 })));
+    await api.health();
+    expect(connectivity.offline).toBe(false);
   });
 
   it.each([502, 503, 504])('maps non-JSON %i gateway failure to server_unreachable', async (status) => {

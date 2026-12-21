@@ -10,6 +10,7 @@
   import Lookup from './lib/Lookup.svelte';
   import NowPlayingMini from './lib/NowPlayingMini.svelte';
   import NowPlayingTab from './lib/NowPlayingTab.svelte';
+  import { connectivity } from './lib/connectivity.svelte';
   import { nowPlaying, type HeaderTv } from './lib/nowPlayingStore.svelte';
   import Playlists from './lib/Playlists.svelte';
   import Recommended from './lib/Recommended.svelte';
@@ -48,8 +49,21 @@
           ? 'The TV is in standby. Press Power to turn it on.'
           : tvState === 'not_set'
             ? 'No TV selected. Choose one in Settings.'
-            : MESSAGES.tv_unreachable,
+            : tvState === 'remote'
+              ? MESSAGES.remote_mode
+              : MESSAGES.tv_unreachable,
   );
+
+  const lastCheckedLabel = $derived(
+    nowPlaying.lastChecked === null
+      ? 'never'
+      : new Date(nowPlaying.lastChecked).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+  );
+
+  function retry() {
+    void nowPlaying.pollTv();
+    void nowPlaying.refreshSessions();
+  }
 
   $effect(() => {
     if (isNative()) void captureVolumeKeys(tvState === 'connected');
@@ -154,10 +168,17 @@
     if (loadSettings().baseUrl === '' && isNative()) openSettings();
     const volume = isNative() ? listenVolumeKeys((key) => void pressVolume(key)) : null;
     const unwatchKeyboard = watchKeyboard(() => topbar?.getBoundingClientRect().bottom ?? 0);
+    const onOnline = () => {
+      connectivity.offline = false;
+      void nowPlaying.pollTv();
+      void nowPlaying.refreshSessions();
+    };
+    window.addEventListener('online', onOnline);
 
     return () => {
       stopPolling();
       unwatchKeyboard();
+      window.removeEventListener('online', onOnline);
       void volume?.then((h) => h.remove());
     };
   });
@@ -185,7 +206,7 @@
       <h1>{title}</h1>
     </div>
     <div class="row">
-      {#if tvState && tvState !== 'remote'}<span><span class="dot {tvState}"></span>{TV_LABEL[tvState]}</span>{/if}
+      {#if connectivity.offline}<span class="muted">Unknown, last checked {lastCheckedLabel}</span>{:else if tvState && tvState !== 'remote'}<span><span class="dot {tvState}"></span>{TV_LABEL[tvState]}</span>{/if}
       <button type="button" class="gear" aria-label="Settings" aria-pressed={view === 'settings'} onclick={toggleSettings}>⚙</button>
     </div>
   </div>
@@ -193,7 +214,18 @@
 
 <main>
 
-  {#if error}<div class="card error">{error}</div>{:else if nowPlaying.statusError}<div class="card error">{nowPlaying.statusError}</div>{:else if downMessage}<div class="card error">{downMessage}</div>{/if}
+  {#if connectivity.offline}
+    <div class="card banner">
+      <span>You're offline. Showing saved data.</span>
+      <button type="button" onclick={retry}>Retry</button>
+    </div>
+  {:else if error}
+    <div class="card error">{error}</div>
+  {:else if nowPlaying.statusError}
+    <div class="card error">{nowPlaying.statusError}</div>
+  {:else if downMessage}
+    <div class="card error">{downMessage}</div>
+  {/if}
 
   {#if isLibraryView(view)}
     <div class="segmented" role="tablist" aria-label="Library">
@@ -255,6 +287,7 @@
   .segmented { display: grid; grid-template-columns: 1fr 1fr; padding: 0.2rem; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
   .segmented button { border: 0; background: none; min-height: 36px; padding: 0.35rem 0.6rem; border-radius: 8px; color: var(--muted); }
   .segmented button.primary { background: var(--accent); color: #111; }
+  .banner { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; border-color: var(--accent); }
   footer { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 2rem; }
   .tmdb { display: flex; align-items: center; gap: 0.6rem; }
   .version { white-space: nowrap; }

@@ -1,3 +1,4 @@
+import { connectivity } from './connectivity.svelte';
 import { loadSettings } from './settings';
 import { RokuControlDisabled, RokuUnreachable } from './roku';
 
@@ -263,13 +264,24 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: strin
   try {
     res = await Promise.race([fetch(apiUrl(path), { method, headers, body }), timeout]);
   } catch (e) {
-    if (e instanceof ApiError) throw e;
+    if (e instanceof ApiError) {
+      if (e.code === 'server_unreachable') connectivity.offline = true;
+      throw e;
+    }
+    connectivity.offline = true;
     throw new ApiError(0, 'server_unreachable', String(e));
   } finally {
     clearTimeout(timer);
   }
   if (res.status === 401) onUnauthorized();
-  return parse<T>(res);
+  try {
+    const data = await parse<T>(res);
+    connectivity.offline = false;
+    return data;
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'server_unreachable') connectivity.offline = true;
+    throw e;
+  }
 }
 
 const call = <T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) =>
@@ -375,7 +387,14 @@ export const MESSAGES: Record<string, string> = {
 };
 
 export function describe(e: unknown): string {
-  if (e instanceof ApiError) return `${MESSAGES[e.code] ?? e.code} (${e.message})`;
+  if (e instanceof ApiError) {
+    // The raw fetch/DNS error leaks the backend host and is noise to the user; log it, don't show it.
+    if (e.code === 'server_unreachable') {
+      console.warn('server unreachable:', e.message);
+      return MESSAGES.server_unreachable;
+    }
+    return `${MESSAGES[e.code] ?? e.code} (${e.message})`;
+  }
   if (e instanceof RokuControlDisabled) return `${MESSAGES.tv_control_disabled} (${e.message})`;
   if (e instanceof RokuUnreachable) return `${MESSAGES.tv_unreachable} (${e.message})`;
   return String(e);

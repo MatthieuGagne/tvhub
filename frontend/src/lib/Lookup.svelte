@@ -151,7 +151,7 @@
         <p class="muted">Not streaming on your services.</p>
       {:else}
         {#each detail.plans as plan, i}
-          <button type="button" class:primary={i === 0} disabled={lookup.busy} onclick={() => play(detail.film.id, plan)}>
+          <button type="button" class:primary={i === 0} disabled={lookup.busy || nowPlaying.tvDown} onclick={() => play(detail.film.id, plan)}>
             {plan.kind === 'deep_link' ? 'Play' : 'Open'} on {plan.service_name}{plan.verified ? ' ✓' : ''}
           </button>
         {/each}

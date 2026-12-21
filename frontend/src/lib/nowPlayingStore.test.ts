@@ -1,0 +1,46 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const isNativeMock = vi.hoisted(() => vi.fn<() => boolean>());
+vi.mock('./platform', () => ({ isNative: isNativeMock }));
+
+vi.mock('./nowPlaying', () => ({
+  deriveNow: () => ({}),
+  progressDue: () => false,
+}));
+
+const tvMock = vi.hoisted(() => ({ status: vi.fn(), nowPlaying: vi.fn() }));
+vi.mock('./tv', () => ({ tv: tvMock }));
+
+vi.mock('./api', () => ({
+  api: { health: vi.fn(), currentSessions: vi.fn(), remoteContext: vi.fn() },
+  describe: (e: unknown) => String(e),
+}));
+
+import { nowPlaying } from './nowPlayingStore.svelte';
+
+describe('nowPlayingStore.tvDown', () => {
+  beforeEach(() => {
+    nowPlaying.tvStatus = null;
+  });
+
+  it.each([
+    ['connected', false],
+    ['unreachable', true],
+    ['control_disabled', true],
+    ['remote', true],
+  ] as const)('browser mode: %s → tvDown %s', (status, down) => {
+    isNativeMock.mockReturnValue(false);
+    nowPlaying.tvStatus = status;
+    expect(nowPlaying.tvDown).toBe(down);
+  });
+
+  it('native mode: standby and not_set are down, connected is not', () => {
+    isNativeMock.mockReturnValue(true);
+    nowPlaying.tvStatus = 'connected';
+    expect(nowPlaying.tvDown).toBe(false);
+    nowPlaying.tvStatus = 'standby';
+    expect(nowPlaying.tvDown).toBe(true);
+    nowPlaying.tvStatus = 'not_set';
+    expect(nowPlaying.tvDown).toBe(true);
+  });
+});
