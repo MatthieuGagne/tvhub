@@ -215,7 +215,9 @@
     {#if currentTv}
       <p class="current">
         <strong>{currentTv.name}</strong>
-        <span class="muted">{currentTv.location || 'Unknown'} · {currentTv.ip ?? 'no IP'}</span>
+        {#if currentTv.location}
+          <span class="muted">{currentTv.location}</span>
+        {/if}
       </p>
     {:else}
       <p class="muted">No TV selected yet.</p>
@@ -280,12 +282,16 @@
         <p class="group">{group.location}</p>
         {#each group.devices as d (d.mac)}
           <div class="device">
-            <span class="dot {statuses[d.mac] ?? ''}"></span>
-            <span class="name">{d.name}</span>
-            <span class="muted">{d.ip ?? 'no IP'}</span>
-            <button type="button" onclick={() => use(d)}>Use</button>
-            <button type="button" onclick={() => startEdit(d)}>Edit</button>
-            <button type="button" onclick={() => forget(d)}>Forget</button>
+            <div class="device-head">
+              <span class="dot {statuses[d.mac] ?? ''}"></span>
+              <span class="name">{d.name}</span>
+              <span class="ip muted">{d.ip ?? 'no IP'}</span>
+            </div>
+            <div class="device-actions">
+              <button type="button" onclick={() => use(d)}>Use</button>
+              <button type="button" onclick={() => startEdit(d)}>Edit</button>
+              <button type="button" onclick={() => forget(d)}>Forget</button>
+            </div>
           </div>
         {/each}
       {/each}
@@ -322,18 +328,16 @@
     animation: spin 0.8s linear infinite;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .group { margin: 0.4rem 0 0.2rem; font-weight: 600; }
-  .device { display: flex; align-items: center; gap: 0.5rem; }
-  .device .name { flex: 1; }
-  .dot {
-    width: 0.6rem;
-    height: 0.6rem;
-    border-radius: 50%;
-    background: var(--muted, #888);
-  }
-  .dot.online { background: var(--success, #2e7d32); }
-  .dot.standby { background: var(--warning, #b26a00); }
-  .dot.unreachable { background: var(--error, #b3261e); }
+  .group { margin: 0.5rem 0 0; font-weight: 600; }
+  .device { display: grid; gap: 0.5rem; padding: 0.6rem 0; border-top: 1px solid var(--border); }
+  .device-head { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+  .device-head .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .device-head .ip { flex-shrink: 0; font-size: 0.85rem; }
+  .device-actions { display: flex; gap: 0.5rem; }
+  .device-actions button { flex: 1; min-height: 36px; padding: 0.4rem 0.5rem; font-size: 0.9rem; }
+  .dot.online { background: var(--ok); }
+  .dot.standby { background: var(--accent); }
+  .dot.unreachable { background: var(--bad); }
   .chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
   .chip { padding: 0.2rem 0.55rem; }
   .locate { display: grid; gap: 0.5rem; }
