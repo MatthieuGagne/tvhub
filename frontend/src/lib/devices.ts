@@ -91,6 +91,23 @@ export function forgetDevice(mac: string): void {
   save(loadDevices().filter((d) => d.mac !== mac));
 }
 
+/** Merge backend device rows into the store: backend wins name/location/model, phone keeps ip/lastSeen. */
+export function mergeRemoteDevices(remote: { mac: string; name: string | null; location: string | null; model: string | null }[]): void {
+  const local = loadDevices();
+  const remoteByMac = new Map(remote.map((r) => [r.mac, r]));
+  const merged = local.map((d) => {
+    const r = remoteByMac.get(d.mac);
+    if (!r) return d;
+    return { ...d, name: r.name ?? d.name, location: r.location ?? d.location, model: r.model ?? d.model };
+  });
+  for (const r of remote) {
+    if (!merged.some((d) => d.mac === r.mac)) {
+      merged.push({ mac: r.mac, name: r.name ?? '', model: r.model ?? null, location: r.location ?? '', ip: null, lastSeen: 0 });
+    }
+  }
+  save(merged);
+}
+
 /** Known devices grouped by location label; unlabelled ones under "Unknown". */
 export function groupByLocation(devices: Device[]): { location: string; devices: Device[] }[] {
   const groups = new Map<string, Device[]>();

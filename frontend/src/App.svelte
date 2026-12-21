@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { MESSAGES, setUnauthorizedHandler } from './lib/api';
+  import { syncDevices } from './lib/devices-sync';
   import { loadSettings } from './lib/settings';
   import { isNative } from './lib/platform';
   import { tv } from './lib/tv';
@@ -147,6 +148,7 @@
   }
 
   onMount(() => {
+    void syncDevices();
     const stopPolling = nowPlaying.start();
     setUnauthorizedHandler(openSettings);
     if (loadSettings().baseUrl === '' && isNative()) openSettings();

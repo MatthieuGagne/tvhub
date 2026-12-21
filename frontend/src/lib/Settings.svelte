@@ -3,6 +3,7 @@
   import { api, describe } from './api';
   import { confirm, type FoundTv } from './discovery';
   import { deviceByMac, groupByLocation, loadDevices, updateDevice, upsertDevice, type Device } from './devices';
+  import { pushDevice, pushForget, syncDevices } from './devices-sync';
   import { nativeHttp } from './nativeHttp';
   import { isNative } from './platform';
   import { loadSettings, resolveToken, saveSettings } from './settings';
@@ -50,6 +51,7 @@
     }
     const isNew = newMacs.has(f.mac) || !deviceByMac(f.mac);
     tv.choose(f);
+    pushDevice(f.mac);
     found = [];
     selectedIp = null;
     refresh();
@@ -78,6 +80,7 @@
           if (t.mac) {
             if (!deviceByMac(t.mac)) newMacs.add(t.mac);
             upsertDevice({ mac: t.mac, ip: t.ip, name: t.name, model: t.model });
+            pushDevice(t.mac);
           }
         }
         refresh();
@@ -121,7 +124,10 @@
 
   function saveLocation(event: SubmitEvent) {
     event.preventDefault();
-    if (prompting?.mac) updateDevice(prompting.mac, { location: locationInput.trim() });
+    if (prompting?.mac) {
+      updateDevice(prompting.mac, { location: locationInput.trim() });
+      pushDevice(prompting.mac);
+    }
     prompting = null;
     locationInput = '';
     refresh();
@@ -144,13 +150,17 @@
 
   function saveEdit(event: SubmitEvent) {
     event.preventDefault();
-    if (editing) updateDevice(editing.mac, { name: editName.trim(), location: editLocation.trim() });
+    if (editing) {
+      updateDevice(editing.mac, { name: editName.trim(), location: editLocation.trim() });
+      pushDevice(editing.mac);
+    }
     editing = null;
     refresh();
   }
 
   function forget(d: Device) {
     tv.forget(d.mac);
+    pushForget(d.mac);
     refresh();
   }
 
@@ -161,6 +171,7 @@
 
   onMount(() => {
     refresh();
+    void syncDevices();
     if (native && loadSettings().baseUrl) {
       if (!loadSettings().tvMac) void findTv();
     }
