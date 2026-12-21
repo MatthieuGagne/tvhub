@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub.config import DEFAULT_FAVOURITE_DIRECTORS, DEFAULT_SERVICES, Config, load_config
+from tvhub.config import DEFAULT_FAVOURITE_DIRECTORS, Config, load_config
 
 
 def test_missing_file_gives_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -10,7 +10,6 @@ def test_missing_file_gives_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyP
     cfg = load_config(tmp_path / "nope.toml", env_file=tmp_path / "none.env")
     assert cfg == Config()
     assert cfg.port == 8765
-    assert cfg.services == DEFAULT_SERVICES
     assert cfg.country == "CA"
     assert cfg.recommend.batch_size == 15
     assert cfg.recommend.favourite_directors == (
@@ -44,14 +43,13 @@ def test_missing_file_gives_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyP
 def test_values_are_read(tmp_path: Path) -> None:
     p = tmp_path / "config.toml"
     p.write_text(
-        'tv_ip = "10.0.0.5"\nport = 9000\ndb_path = "x/y.db"\nservices = ["tubi"]\nlbd = "C:/bin/lbd.exe"\ncountry = "US"\n',
+        'tv_ip = "10.0.0.5"\nport = 9000\ndb_path = "x/y.db"\nlbd = "C:/bin/lbd.exe"\ncountry = "US"\n',
         encoding="utf-8",
     )
     cfg = load_config(p)
     assert cfg.tv_ip == "10.0.0.5"
     assert cfg.port == 9000
     assert cfg.db_path == Path("x/y.db")
-    assert cfg.services == ("tubi",)
     assert cfg.lbd == "C:/bin/lbd.exe"
     assert cfg.host == "0.0.0.0"
     assert cfg.country == "US"

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Literal
 
 from . import db, library
-from .config import RecommendConfig, RokuMode, TursoConfig
+from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode, TursoConfig
 from .deepseek import DeepSeekClient
 from .errors import Conflict, NotFound, RemoteModeDisabled, SyncDisabled
 from .justwatch import JustWatch, JustWatchDetails
@@ -120,7 +120,7 @@ class Hub:
         letterboxd: Letterboxd,
         justwatch: JustWatch,
         roku: Callable[[], Roku],
-        subscribed: Sequence[str],
+        seed_services: Sequence[str] = DEFAULT_SERVICES,
         *,
         now: Callable[[], str] = utcnow,
         sleep: Callable[[float], None] = time.sleep,
@@ -139,7 +139,7 @@ class Hub:
         self.letterboxd = letterboxd
         self.justwatch = justwatch
         self.roku = roku
-        self.subscribed = tuple(subscribed)
+        self.seed_services = tuple(seed_services)
         self.now = now
         self.sleep = sleep
         self.lb_sync = LetterboxdSync(self._db, letterboxd, now) if letterboxd_sync else None
@@ -149,7 +149,7 @@ class Hub:
         rec_config = recommend_config or RecommendConfig()
         llm = deepseek if deepseek is not None else DeepSeekClient(model=rec_config.model)
         self.recommender = RecommendationEngine(
-            db_path, justwatch, self.tmdb, llm, rec_config, self.subscribed, now=now, turso=turso
+            db_path, justwatch, self.tmdb, llm, rec_config, now=now, turso=turso
         )
 
     @property
@@ -160,6 +160,10 @@ class Hub:
     def _require_direct(self) -> None:
         if self.remote:
             raise RemoteModeDisabled("the app controls the TV directly in remote mode")
+
+    def _subscribed(self) -> list[str]:
+        with self._db() as conn:
+            return library.subscribed_ids(conn)
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -174,7 +178,7 @@ class Hub:
 
     def startup(self) -> None:
         with self._db() as conn:
-            library.sync_services(conn, RULES, self.subscribed)
+            library.sync_services(conn, RULES, self.seed_services)
         if not self.remote:
             try:
                 self.resolve_channels()
@@ -206,7 +210,8 @@ class Hub:
         query = query.strip()
         if not query:
             raise ValueError("search query is empty")
-        toutv_films = self._toutv_film_titles() if "toutv" in self.subscribed else set()
+        subscribed = self._subscribed()
+        toutv_films = self._toutv_film_titles() if "toutv" in subscribed else set()
         by_tmdb: dict[int, tuple[float | None, bool]] = {}
         by_title: dict[tuple[str, int | None], tuple[float | None, bool]] = {}
         with self._db() as conn:
@@ -231,7 +236,7 @@ class Hub:
             if hit.tmdb_id in posters:
                 hit = replace(hit, poster_url=posters[hit.tmdb_id])
             offered = offered_services(offers)
-            if "toutv" in self.subscribed and _normalize_title(hit.title) in toutv_films:
+            if "toutv" in subscribed and _normalize_title(hit.title) in toutv_films:
                 offered.add("toutv")
             # Pluto needs an HTTP lookup that film detail does per film; without it the offer is open-only.
             current = [
@@ -239,15 +244,15 @@ class Hub:
                 for s, (cid, mt) in links_from_offers(offers).items() if s != "pluto"
             ]
             links = current + stored.get(hit.tmdb_id, [])
-            names = tuple(rule_for(s).name for s, _ in rank_services(self.subscribed, links, offered))
+            names = tuple(rule_for(s).name for s, _ in rank_services(subscribed, links, offered))
             hits.append(replace(hit, available=names))
         return hits
 
-    def _offer_links(self, offers: list) -> dict[str, tuple[str, str]]:
+    def _offer_links(self, offers: list, subscribed: Sequence[str]) -> dict[str, tuple[str, str]]:
         links = links_from_offers(offers)
         if "pluto" in links:
             slug, media_type = links.pop("pluto")
-            if "pluto" in self.subscribed and (content_id := self.pluto.content_id(slug)) is not None:
+            if "pluto" in subscribed and (content_id := self.pluto.content_id(slug)) is not None:
                 links["pluto"] = (content_id, media_type)
         return links
 
@@ -332,11 +337,12 @@ class Hub:
             offers, jw = title.offers, title.details
         else:
             offers, jw = [], JustWatchDetails()
+        subscribed = self._subscribed()
         offered = offered_services(offers)
-        if "toutv" in self.subscribed and _normalize_title(film["title"]) in self._toutv_film_titles(fetch_if_empty=True):
+        if "toutv" in subscribed and _normalize_title(film["title"]) in self._toutv_film_titles(fetch_if_empty=True):
             offered.add("toutv")
         with self._db() as conn:
-            for service_id, (content_id, media_type) in self._offer_links(offers).items():
+            for service_id, (content_id, media_type) in self._offer_links(offers, subscribed).items():
                 library.upsert_auto_link(conn, film_id, service_id, content_id, media_type)
             plans = build_plans(
                 library.list_services(conn, subscribed_only=True),
@@ -347,7 +353,7 @@ class Hub:
         return {
             "film": film,
             "plans": [asdict(p) for p in plans],
-            "where_to_watch": [asdict(w) for w in where_to_watch(offers, offered, self.subscribed)],
+            "where_to_watch": [asdict(w) for w in where_to_watch(offers, offered, subscribed)],
             "details": {
                 "overview": tmdb.overview if tmdb else None,
                 "cast": [name for _, name in tmdb.cast[:CAST_SHOWN]] if tmdb else [],

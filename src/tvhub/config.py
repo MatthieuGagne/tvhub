@@ -67,7 +67,6 @@ class Config:
     host: str = "0.0.0.0"
     port: int = 8765
     db_path: Path = Path("data/tvhub.db")
-    services: tuple[str, ...] = DEFAULT_SERVICES
     lbd: str = "lbd"
     country: str = "CA"
     letterboxd_sync: bool = False
@@ -143,7 +142,6 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         host=data.get("host", defaults.host),
         port=int(data.get("port", defaults.port)),
         db_path=Path(data.get("db_path", defaults.db_path)),
-        services=tuple(data.get("services", defaults.services)),
         lbd=data.get("lbd", defaults.lbd),
         country=data.get("country", defaults.country),
         letterboxd_sync=letterboxd_sync,
