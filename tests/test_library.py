@@ -85,11 +85,23 @@ def test_add_playlist_entry_appends_once(conn) -> None:
     assert added_at == NOW  # a repeat add leaves the existing entry alone
 
 
-def test_sync_services_subscription_and_priority(conn) -> None:
+def test_sync_services_seeds_only_on_fresh_db(conn) -> None:
     tubi = library.get_service(conn, "tubi")
     assert (tubi.subscribed, tubi.priority, tubi.channel_id) == (True, 0, "41468")
+    # A second sync with a different seed must NOT clobber the existing selection.
     with conn:
-        library.sync_services(conn, RULES, [])
+        library.sync_services(conn, RULES, ["prime"])
+    assert library.get_service(conn, "tubi").subscribed is True
+    assert library.get_service(conn, "prime").subscribed is False
+
+
+def test_set_subscribed_orders_and_clears(conn) -> None:
+    with conn:
+        library.set_subscribed(conn, ["crave", "tubi"])
+    assert [s.id for s in library.list_services(conn, subscribed_only=True)] == ["crave", "tubi"]
+    assert library.get_service(conn, "tubi").priority == 1
+    with conn:
+        library.set_subscribed(conn, [])
     assert library.list_services(conn, subscribed_only=True) == []
     assert library.get_service(conn, "tubi").priority == 1000
 
