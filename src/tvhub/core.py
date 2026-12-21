@@ -47,6 +47,8 @@ def _normalize_title(text: str) -> str:
 
 CAST_SHOWN = 3
 
+CONTINUE_WATCHING_LIMIT = 2
+
 VERIFY_DELAY_S = 8.0
 POST_LAUNCH_POLL_INTERVAL_S = 0.5
 POST_LAUNCH_CHANNEL_TIMEOUT_S = 15.0
@@ -471,9 +473,14 @@ class Hub:
         with self._db() as conn:
             open_row = library.latest_open_session(conn)
             watching = library.unfinished_sessions(conn)
+            keep = watching[:CONTINUE_WATCHING_LIMIT]
+            if len(watching) > CONTINUE_WATCHING_LIMIT:
+                library.delete_unfinished_sessions(
+                    conn, [r["film_id"] for r in watching[CONTINUE_WATCHING_LIMIT:]]
+                )
         return {
             "open": dict(open_row) if open_row else None,
-            "continue_watching": [dict(r) for r in watching],
+            "continue_watching": [dict(r) for r in keep],
         }
 
     def attach(self, film_id: int, channel_id: str) -> dict:

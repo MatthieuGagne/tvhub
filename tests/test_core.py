@@ -433,6 +433,28 @@ def test_current_sessions_open_and_continue_watching(env) -> None:
     assert hub.current_sessions() == {"open": None, "continue_watching": [hub.session(session_id)]}
 
 
+def test_current_sessions_keeps_only_two_continue_watching(env) -> None:
+    hub, *_ = env
+    with hub._db() as conn:
+        fids = [
+            library.find_or_create_film(conn, title=f"Film {i}", year=1980 + i, letterboxd_slug=f"film-{i}")
+            for i in range(3)
+        ]
+        sessions = []
+        for fid in fids:
+            sid = library.create_session(conn, fid, "tubi", "open", hub.now())
+            library.close_session(conn, sid, "unfinished", hub.now())
+            sessions.append(sid)
+    current = hub.current_sessions()
+    # equal timestamps, so most-recent-first is highest id: sessions[2] then sessions[1]
+    assert [s["id"] for s in current["continue_watching"]] == [sessions[2], sessions[1]]
+    # the oldest film's unfinished session is deleted, not just hidden
+    with pytest.raises(NotFound):
+        hub.session(sessions[0])
+    assert hub.session(sessions[1])["status"] == "unfinished"
+    assert hub.session(sessions[2])["status"] == "unfinished"
+
+
 def test_attach_creates_open_session_and_closes_previous(env) -> None:
     hub, fake, *_ = env
     fid = film_id(hub)
