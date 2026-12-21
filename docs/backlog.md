@@ -7,8 +7,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **First: before Christmas away (another house's Roku)** ||||
-| #73 Remembered devices across networks | The phone only knows the TV on the current network; pick or remember another house's Roku | M | — |
-| #122 Store device/network info in the backend DB | Make the #73 device store durable: survive reinstall, share across devices | M | #73 |
+| #122 Store device/network info in the backend DB | Make the #73 device store durable: survive reinstall, share across devices | M | — |
 | #4 App inventory and service settings | Another Roku has different apps; choose services from the phone instead of the config files | M | — |
 | #33 TV error banners and offline banner | Clear errors when a new TV refuses control or is unreachable | S/M | — |
 | **Next: recommendations** ||||
