@@ -8,8 +8,8 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 |---|---|---|---|
 | **First: before Christmas away (another house's Roku)** ||||
 | #33 TV error banners and offline banner | Clear errors when a new TV refuses control or is unreachable | S/M | — |
+| #125 Continue watching: keep only the latest 2 films | Stop the row growing long; delete older unfinished entries, keep only the 2 most recent | S | — |
 | **Next: recommendations** ||||
-| #94 Recommendation engine v2 (all slices done; close after a few real batches) | Core feature: less obvious picks, a new/old mix, feedback that teaches | L | — |
 | #120 "Not my genre" penalty too broad on mixed-genre films | One answer on a horror-action film pushes down horror, a genre I love | S | — |
 | #115 Squash DB migrations + remove dead code (python-multipart, no-op try/except, batch_size, pool_score/llm_confidence) | Do right after slice 3 lands: squash v1–v6 into one baseline and make `SCHEMA_VERSION` the real gate before slice 4 or #117 adds another migration. Turso is golden, so the old chain is dead | S | — |
 | **Then: quick UX wins** ||||
