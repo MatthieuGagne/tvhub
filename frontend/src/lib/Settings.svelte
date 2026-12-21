@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, describe } from './api';
+  import { deviceByMac } from './devices';
   import { confirm, type FoundTv } from './discovery';
   import { nativeHttp } from './nativeHttp';
   import { isNative } from './platform';
@@ -17,8 +18,11 @@
   let busy = $state(false);
   let status = $state<{ ok: boolean; text: string } | null>(null);
 
+  const initialDevice = initial.tvMac ? deviceByMac(initial.tvMac) : undefined;
   let currentTv = $state<FoundTv | null>(
-    initial.tvIp ? { ip: initial.tvIp, name: initial.tvName ?? initial.tvIp } : null,
+    initialDevice
+      ? { ip: initialDevice.ip ?? '', name: initialDevice.name, model: initialDevice.model, mac: initialDevice.mac }
+      : null,
   );
   let finding = $state(false);
   let found = $state<FoundTv[]>([]);
@@ -84,7 +88,7 @@
   }
 
   onMount(() => {
-    if (native && loadSettings().baseUrl && !loadSettings().tvIp) void findTv();
+    if (native && loadSettings().baseUrl && !loadSettings().tvMac) void findTv();
   });
 
   async function save(event: SubmitEvent) {
@@ -97,7 +101,7 @@
     try {
       await api.health();
       status = { ok: true, text: 'Connected' };
-      if (native && !loadSettings().tvIp) await findTv();
+      if (native && !loadSettings().tvMac) await findTv();
       onSaved();
     } catch (e) {
       status = { ok: false, text: describe(e) };

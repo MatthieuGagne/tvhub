@@ -49,11 +49,6 @@ export function deviceByMac(mac: string): Device | undefined {
   return loadDevices().find((d) => d.mac === mac);
 }
 
-/** Temporary — removed in Task 3 once `tv.ts` stops using it. */
-export function deviceAt(ip: string): Device | undefined {
-  return loadDevices().find((d) => d.ip === ip);
-}
-
 /**
  * Record (or refresh) a device. One record per MAC. `name` is written only while the
  * record has none (first sight); `ip`/`model`/`lastSeen` always refresh. A recycled
