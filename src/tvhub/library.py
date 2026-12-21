@@ -365,6 +365,7 @@ def sync_services(conn: sqlite3.Connection, rules: Sequence[ServiceRule], seed: 
     unknown = [s for s in seed if s not in known]
     if unknown:
         raise ValueError(f"unknown service(s) in seed: {', '.join(unknown)}; known: {', '.join(sorted(known))}")
+    empty = conn.execute("SELECT 1 FROM service LIMIT 1").fetchone() is None
     for rule in rules:
         conn.execute(
             """INSERT INTO service (id, name, roku_channel_id, subscribed, priority) VALUES (?, ?, ?, 0, 1000)
@@ -373,7 +374,7 @@ def sync_services(conn: sqlite3.Connection, rules: Sequence[ServiceRule], seed: 
                  roku_channel_id = COALESCE(excluded.roku_channel_id, service.roku_channel_id)""",
             (rule.id, rule.name, rule.channel_id),
         )
-    if conn.execute("SELECT 1 FROM service WHERE subscribed = 1 LIMIT 1").fetchone() is None:
+    if empty:
         set_subscribed(conn, seed)
 
 

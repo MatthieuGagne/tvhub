@@ -106,6 +106,14 @@ def test_set_subscribed_orders_and_clears(conn) -> None:
     assert library.get_service(conn, "tubi").priority == 1000
 
 
+def test_sync_services_does_not_reseed_cleared_selection(conn) -> None:
+    with conn:
+        library.set_subscribed(conn, [])
+    with conn:
+        library.sync_services(conn, RULES, ["tubi", "prime"])
+    assert library.list_services(conn, subscribed_only=True) == []
+
+
 def test_sync_services_rejects_unknown(conn) -> None:
     with pytest.raises(ValueError, match="netflix"):
         library.sync_services(conn, RULES, ["netflix"])

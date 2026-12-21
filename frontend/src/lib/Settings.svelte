@@ -112,6 +112,7 @@
     found = [];
     selectedIp = null;
     refresh();
+    void loadServices();
     if (isNew) {
       prompting = f;
       locationInput = '';
@@ -195,6 +196,7 @@
   function use(d: Device) {
     tv.select(d.mac);
     refresh();
+    void loadServices();
     tvNote = `TV set to ${d.name}.`;
     onSaved();
   }
@@ -404,6 +406,7 @@
             <span>{services.find((s) => s.id === id)?.name ?? id}</span>
             <button type="button" onclick={() => moveService(id, -1)}>↑</button>
             <button type="button" onclick={() => moveService(id, 1)}>↓</button>
+            <button type="button" onclick={() => toggleService(id)}>×</button>
           </li>
         {/each}
       </ol>
