@@ -31,6 +31,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
 | #64 Availability on playlist cards | Needs per-film storage and a background refresh | L | — |
 | **Later** ||||
+| #122 Store device/network info in the backend DB | Make the #73 device store durable: survive reinstall, share across devices | M | #73 |
 | #74 YouTube search from the phone | Researched: Data API search + video deep link | M | — |
 | #12 Crave search fallback | The `Lit_` key approach is fragile | M | — |
 | #44 VF badge and rental fallback | Nice to have | M | — |
