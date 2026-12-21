@@ -147,6 +147,11 @@ export const tv = {
       .map((a) => ({ id: a.id, name: a.name, subscribed: rank.has(a.id) }));
   },
 
+  async installedApps(): Promise<{ id: string; name: string }[]> {
+    if (!isNative()) return [];
+    return withTv((r) => r.apps());
+  },
+
   iconUrl(appId: string): Promise<string> {
     if (!isNative()) return Promise.resolve(api.appIconUrl(appId));
     let pending = iconCache.get(appId);

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, describe } from './api';
+  import { api, describe, type ServiceInfo } from './api';
   import { confirm, type FoundTv } from './discovery';
   import { deviceByMac, groupByLocation, loadDevices, updateDevice, upsertDevice, type Device } from './devices';
   import { pushDevice, pushForget, syncDevices } from './devices-sync';
@@ -8,6 +8,7 @@
   import { isNative } from './platform';
   import { loadSettings, resolveToken, saveSettings } from './settings';
   import { tv } from './tv';
+  import { ruleForApp, servicesSaveBody, type InstalledApp } from './services';
 
   let { onSaved }: { onSaved: () => void } = $props();
 
@@ -34,6 +35,62 @@
   let editing = $state<Device | null>(null);
   let editName = $state('');
   let editLocation = $state('');
+
+  let services = $state<ServiceInfo[]>([]);
+  let installedApps = $state<InstalledApp[]>([]);
+  let serviceOrder = $state<string[]>([]);
+  let servicesNote = $state<string | null>(null);
+  let servicesBusy = $state(false);
+
+  async function loadServices() {
+    servicesNote = null;
+    try {
+      services = await api.services();
+      serviceOrder = services
+        .filter((s) => s.subscribed)
+        .sort((a, b) => a.priority - b.priority)
+        .map((s) => s.id);
+    } catch (e) {
+      servicesNote = describe(e);
+    }
+    if (currentTv?.ip) {
+      try {
+        installedApps = await tv.installedApps();
+      } catch {
+        installedApps = [];
+        servicesNote = 'TV unreachable; showing saved services.';
+      }
+    } else {
+      installedApps = [];
+    }
+  }
+
+  async function saveServices() {
+    if (servicesBusy) return;
+    servicesBusy = true;
+    servicesNote = null;
+    try {
+      services = await api.setServices(servicesSaveBody(serviceOrder, services, installedApps).services);
+      servicesNote = 'Saved.';
+    } catch (e) {
+      servicesNote = describe(e);
+    } finally {
+      servicesBusy = false;
+    }
+  }
+
+  function toggleService(id: string) {
+    serviceOrder = serviceOrder.includes(id) ? serviceOrder.filter((s) => s !== id) : [...serviceOrder, id];
+  }
+
+  function moveService(id: string, dir: -1 | 1) {
+    const i = serviceOrder.indexOf(id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= serviceOrder.length) return;
+    const next = [...serviceOrder];
+    [next[i], next[j]] = [next[j], next[i]];
+    serviceOrder = next;
+  }
 
   function refresh() {
     known = loadDevices();
@@ -172,6 +229,7 @@
   onMount(() => {
     refresh();
     void syncDevices();
+    void loadServices();
     if (native && loadSettings().baseUrl) {
       if (!loadSettings().tvMac) void findTv();
     }
@@ -318,6 +376,41 @@
 
     {#if tvNote}<p class="muted">{tvNote}</p>{/if}
   </div>
+
+  <div class="card services">
+    <span class="muted">Streaming services</span>
+    <p class="muted">Apps on this TV, refreshed on every connection. Pick and order what tvhub uses.</p>
+    <button type="button" onclick={() => void loadServices()} disabled={servicesBusy}>Refresh apps</button>
+    {#if installedApps.length > 0}
+      <ul class="apps">
+        {#each installedApps as app (app.id)}
+          {@const rule = ruleForApp(app.name, services)}
+          <li>
+            <span>{app.name}</span>
+            <span class="muted">{rule ? (rule.deep_linkable ? 'plays directly' : 'opens the app') : "tvhub can't launch films here"}</span>
+            {#if rule}
+              <label><input type="checkbox" checked={serviceOrder.includes(rule.id)} onchange={() => toggleService(rule.id)}> use</label>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="muted">No apps read yet. Connect to the TV and refresh.</p>
+    {/if}
+    {#if serviceOrder.length > 0}
+      <ol class="order">
+        {#each serviceOrder as id (id)}
+          <li>
+            <span>{services.find((s) => s.id === id)?.name ?? id}</span>
+            <button type="button" onclick={() => moveService(id, -1)}>↑</button>
+            <button type="button" onclick={() => moveService(id, 1)}>↓</button>
+          </li>
+        {/each}
+      </ol>
+    {/if}
+    <button class="primary" type="button" onclick={() => void saveServices()} disabled={servicesBusy}>Save services</button>
+    {#if servicesNote}<p class="muted">{servicesNote}</p>{/if}
+  </div>
 {/if}
 
 <style>
@@ -353,4 +446,11 @@
   .chip { padding: 0.2rem 0.55rem; }
   .locate { display: grid; gap: 0.5rem; }
   .locate .row { justify-content: flex-start; }
+  .services { gap: 0.5rem; }
+  .apps, .order { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
+  .apps li, .order li { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+  .apps li > span:first-child, .order li > span:first-child { flex: 1; min-width: 0; }
+  .apps label { display: flex; align-items: center; gap: 0.35rem; }
+  .apps input[type='checkbox'] { width: auto; }
+  .order button { min-height: 32px; padding: 0.25rem 0.55rem; }
 </style>
