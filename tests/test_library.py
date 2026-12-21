@@ -434,3 +434,22 @@ def test_watched_films_flags_abandoned(tmp_path: Path) -> None:
         library.add_diary_entry(conn, kept, LogRequest(watched_date=date(2026, 12, 1), rating=4.0), origin="app")
     flags = {r["tmdb_id"]: r["abandoned"] for r in library.watched_films(conn)}
     assert flags == {31: 1, 32: 0}
+
+
+def test_device_upsert_and_list(conn) -> None:
+    with conn:
+        library.upsert_device(conn, "aa:bb:cc:dd:ee:ff", name="Salon", location="Home", model="Sharp", now=NOW)
+    rows = library.list_devices(conn)
+    assert len(rows) == 1
+    assert (rows[0]["name"], rows[0]["location"], rows[0]["model"]) == ("Salon", "Home", "Sharp")
+    with conn:
+        library.upsert_device(conn, "aa:bb:cc:dd:ee:ff", location="Mom's Home", now=LATER)
+    row = library.list_devices(conn)[0]
+    assert (row["name"], row["location"], row["model"], row["updated_at"]) == ("Salon", "Mom's Home", "Sharp", LATER)
+
+
+def test_device_delete(conn) -> None:
+    with conn:
+        library.upsert_device(conn, "aa:bb:cc:dd:ee:ff", now=NOW)
+        library.delete_device(conn, "aa:bb:cc:dd:ee:ff")
+    assert library.list_devices(conn) == []

@@ -399,6 +399,36 @@ def set_channel_id(conn: sqlite3.Connection, service_id: str, channel_id: str) -
     conn.execute("UPDATE service SET roku_channel_id = ? WHERE id = ?", (channel_id, service_id))
 
 
+def list_devices(conn: sqlite3.Connection) -> list[dict]:
+    return [dict(r) for r in conn.execute(
+        "SELECT mac, name, location, model, updated_at FROM device ORDER BY mac"
+    )]
+
+
+def upsert_device(
+    conn: sqlite3.Connection,
+    mac: str,
+    *,
+    name: str | None = None,
+    location: str | None = None,
+    model: str | None = None,
+    now: str,
+) -> None:
+    conn.execute(
+        """INSERT INTO device (mac, name, location, model, updated_at) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(mac) DO UPDATE SET
+             name = COALESCE(excluded.name, device.name),
+             location = COALESCE(excluded.location, device.location),
+             model = COALESCE(excluded.model, device.model),
+             updated_at = excluded.updated_at""",
+        (mac, name, location, model, now),
+    )
+
+
+def delete_device(conn: sqlite3.Connection, mac: str) -> None:
+    conn.execute("DELETE FROM device WHERE mac = ?", (mac,))
+
+
 def upsert_auto_link(
     conn: sqlite3.Connection, film_id: int, service_id: str, content_id: str, media_type: str
 ) -> None:

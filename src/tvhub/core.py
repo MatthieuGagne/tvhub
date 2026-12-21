@@ -662,6 +662,22 @@ class Hub:
         self.roku().launch(channel_id, params)
         return result
 
+    def devices(self) -> list[dict]:
+        with self._db() as conn:
+            return library.list_devices(conn)
+
+    def upsert_device(self, mac: str, name: str | None, location: str | None, model: str | None) -> dict:
+        with self._db() as conn:
+            library.upsert_device(conn, mac, name=name, location=location, model=model, now=self.now())
+            row = conn.execute(
+                "SELECT mac, name, location, model, updated_at FROM device WHERE mac = ?", (mac,)
+            ).fetchone()
+        return dict(row)
+
+    def delete_device(self, mac: str) -> None:
+        with self._db() as conn:
+            library.delete_device(conn, mac)
+
     # --- remote --------------------------------------------------------------
 
     def press(self, key: str) -> None:

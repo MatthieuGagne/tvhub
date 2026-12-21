@@ -873,3 +873,16 @@ def test_api_json_is_not_cached_but_icons_are(setup) -> None:
     assert client.get("/api/diary").headers["cache-control"] == "no-store"
     assert client.get("/api/remote/apps/13/icon").headers["cache-control"] == "max-age=86400"
     assert client.get("/").headers["cache-control"] == "no-cache"
+
+
+def test_devices_endpoints(setup) -> None:
+    client, _ = setup
+    assert client.get("/api/devices").json() == []
+    r = client.put("/api/devices/aa:bb:cc:dd:ee:ff", json={"name": "Salon", "location": "Home", "model": "Sharp"})
+    assert r.status_code == 200
+    assert r.json()["name"] == "Salon"
+    assert client.get("/api/devices").json()[0]["mac"] == "aa:bb:cc:dd:ee:ff"
+    r = client.put("/api/devices/aa:bb:cc:dd:ee:ff", json={"location": "Mom's Home"})
+    assert r.json()["name"] == "Salon" and r.json()["location"] == "Mom's Home"
+    assert client.delete("/api/devices/aa:bb:cc:dd:ee:ff").json() == {"deleted": "aa:bb:cc:dd:ee:ff"}
+    assert client.get("/api/devices").json() == []
