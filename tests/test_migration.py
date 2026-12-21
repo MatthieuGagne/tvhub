@@ -231,3 +231,18 @@ def test_silent_migration_failure_raises(tmp_path: Path) -> None:
     with pytest.raises(db.MigrationError, match="migration script did not apply; database unchanged"):
         db.migrate_v1(proxy)
     assert conn.execute("SELECT name FROM sqlite_master WHERE name = 'schema_version'").fetchone() is None
+
+
+def test_v5_db_migrates_to_v6_with_device_table(tmp_path: Path) -> None:
+    db.connect(tmp_path / "t.db").close()
+    conn = db.connect(tmp_path / "t.db")
+    conn.execute("UPDATE schema_version SET version = 5")
+    conn.commit()
+    conn.close()
+    conn = db.connect(tmp_path / "t.db")
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 6
+    assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'device'").fetchone() is not None
+    conn.execute(
+        "INSERT INTO device (mac, name, updated_at) VALUES ('aa:bb:cc:dd:ee:ff', 'Salon', '2026-12-20T00:00:00+00:00')"
+    )
+    assert conn.execute("SELECT name FROM device WHERE mac = 'aa:bb:cc:dd:ee:ff'").fetchone()[0] == "Salon"

@@ -27,6 +27,13 @@ CREATE TABLE IF NOT EXISTS service (
     subscribed INTEGER NOT NULL DEFAULT 0,
     priority INTEGER NOT NULL DEFAULT 1000
 );
+CREATE TABLE IF NOT EXISTS device (
+    mac TEXT PRIMARY KEY,
+    name TEXT,
+    location TEXT,
+    model TEXT,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS content_link (
     film_id INTEGER NOT NULL REFERENCES film(id),
     service_id TEXT NOT NULL REFERENCES service(id),
@@ -161,7 +168,7 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 _MERGED_INTO_WATCHLIST = ("À voir", "From seen sessions")
 
@@ -207,6 +214,20 @@ def migrate_v5(conn: Any) -> None:
         if column not in existing:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
     conn.execute("UPDATE schema_version SET version = 5")
+
+
+def migrate_v6(conn: Any) -> None:
+    """Add the device table for backend-stored device records (issue #122)."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS device (
+            mac TEXT PRIMARY KEY,
+            name TEXT,
+            location TEXT,
+            model TEXT,
+            updated_at TEXT NOT NULL
+        )"""
+    )
+    conn.execute("UPDATE schema_version SET version = 6")
 
 
 class MigrationError(Exception):
@@ -432,6 +453,8 @@ def init_schema(conn: Any) -> None:
         migrate_v4(conn)
     if version < 5:
         migrate_v5(conn)
+    if version < 6:
+        migrate_v6(conn)
     conn.commit()
 
 
