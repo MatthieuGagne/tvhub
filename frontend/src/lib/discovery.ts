@@ -1,8 +1,9 @@
 import { ECP_PORT, type Http } from './roku';
+import { macFrom } from './devices';
 
 export type MdnsService = { addresses: string[]; txt: Record<string, string> };
 export type Mdns = { browse(onService: (s: MdnsService) => void): () => void };
-export type FoundTv = { ip: string; name: string };
+export type FoundTv = { ip: string; name: string; model: string | null; mac: string | null };
 
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const DEFAULT_SUBNETS = ['192.168.1', '192.168.0', '10.0.0'];
@@ -23,7 +24,15 @@ export async function confirm(ip: string, http: Http): Promise<FoundTv | null> {
     if (res.status !== 200 || !res.text.includes('<device-info')) return null;
     const doc = new DOMParser().parseFromString(res.text, 'application/xml');
     const pick = (t: string) => doc.getElementsByTagName(t)[0]?.textContent?.trim();
-    return { ip, name: pick('user-device-name') || pick('friendly-device-name') || pick('model-name') || ip };
+    const info = Object.fromEntries(
+      [...doc.getElementsByTagName('device-info')[0].children].map((c) => [c.tagName, c.textContent ?? '']),
+    );
+    return {
+      ip,
+      name: pick('user-device-name') || pick('friendly-device-name') || pick('model-name') || ip,
+      model: pick('model-name') || null,
+      mac: macFrom(info),
+    };
   } catch {
     return null;
   }
