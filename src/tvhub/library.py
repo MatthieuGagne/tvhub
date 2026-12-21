@@ -555,6 +555,18 @@ def close_unfinished_sessions(
     return cur.rowcount
 
 
+def delete_unfinished_sessions(conn: sqlite3.Connection, film_ids: Sequence[int]) -> int:
+    """Delete every unfinished session of the given films; returns how many were removed."""
+    if not film_ids:
+        return 0
+    placeholders = ",".join("?" * len(film_ids))
+    cur = conn.execute(
+        f"DELETE FROM play_session WHERE status = 'unfinished' AND film_id IN ({placeholders})",
+        tuple(film_ids),
+    )
+    return cur.rowcount
+
+
 def add_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str) -> int:
     cur = conn.execute(
         """INSERT INTO diary_entry (film_id, watched_date, rating, liked, rewatch, review_text, tags, origin)

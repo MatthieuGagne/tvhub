@@ -198,6 +198,23 @@ def test_close_unfinished_sessions(conn) -> None:
     assert library.get_session(conn, s2)["status"] == "finished"
 
 
+def test_delete_unfinished_sessions_keeps_finished(conn) -> None:
+    with conn:
+        a = library.find_or_create_film(conn, title="Alien", year=1979, letterboxd_slug="alien")
+        b = library.find_or_create_film(conn, title="Aliens", year=1986, letterboxd_slug="aliens")
+        sa = library.create_session(conn, a, "tubi", "open", NOW)
+        library.close_session(conn, sa, "unfinished", NOW)
+        sb = library.create_session(conn, b, "tubi", "open", NOW)
+        library.close_session(conn, sb, "unfinished", NOW)
+        sf = library.create_session(conn, a, "tubi", "open", LATER)
+        library.close_session(conn, sf, "finished", LATER)
+        n = library.delete_unfinished_sessions(conn, [a, b])
+    assert n == 2
+    assert library.get_session(conn, sa) is None
+    assert library.get_session(conn, sb) is None
+    assert library.get_session(conn, sf)["status"] == "finished"
+
+
 def test_diary_pending_roundtrip(conn) -> None:
     req = LogRequest(date(2026, 12, 16), rating=4.5, review="Wow", liked=True, tags=("horror", "remake"))
     with conn:
