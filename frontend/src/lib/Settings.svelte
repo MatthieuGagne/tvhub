@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, describe } from './api';
-  import { deviceByMac } from './devices';
   import { confirm, type FoundTv } from './discovery';
+  import { deviceByMac, groupByLocation, loadDevices, updateDevice, type Device } from './devices';
   import { nativeHttp } from './nativeHttp';
   import { isNative } from './platform';
   import { loadSettings, resolveToken, saveSettings } from './settings';
@@ -18,26 +18,40 @@
   let busy = $state(false);
   let status = $state<{ ok: boolean; text: string } | null>(null);
 
-  const initialDevice = initial.tvMac ? deviceByMac(initial.tvMac) : undefined;
-  let currentTv = $state<FoundTv | null>(
-    initialDevice
-      ? { ip: initialDevice.ip ?? '', name: initialDevice.name, model: initialDevice.model, mac: initialDevice.mac }
-      : null,
-  );
+  let currentTv = $state<Device | null>(null);
+  let known = $state<Device[]>([]);
+  let statuses = $state<Record<string, 'online' | 'standby' | 'unreachable'>>({});
   let finding = $state(false);
   let found = $state<FoundTv[]>([]);
   let selectedIp = $state<string | null>(null);
   let tvNote = $state<string | null>(null);
   let manualIp = $state('');
   let manualBusy = $state(false);
+  let prompting = $state<FoundTv | null>(null);
+  let locationInput = $state('');
+  let editing = $state<Device | null>(null);
+  let editName = $state('');
+  let editLocation = $state('');
+
+  function refresh() {
+    known = loadDevices();
+    const mac = loadSettings().tvMac;
+    currentTv = mac ? deviceByMac(mac) ?? null : null;
+  }
 
   function pick(f: FoundTv) {
+    const isNew = f.mac ? !deviceByMac(f.mac) : false;
     tv.choose(f);
-    currentTv = f;
     found = [];
     selectedIp = null;
-    tvNote = `TV set to ${f.name} (${f.ip}).`;
-    onSaved();
+    refresh();
+    if (isNew) {
+      prompting = f;
+      locationInput = '';
+    } else {
+      tvNote = `TV set to ${f.name} (${f.ip}).`;
+      onSaved();
+    }
   }
 
   async function findTv() {
@@ -87,8 +101,52 @@
     }
   }
 
+  function saveLocation(event: SubmitEvent) {
+    event.preventDefault();
+    if (prompting?.mac) updateDevice(prompting.mac, { location: locationInput.trim() });
+    prompting = null;
+    locationInput = '';
+    refresh();
+    tvNote = 'TV set.';
+    onSaved();
+  }
+
+  function use(d: Device) {
+    tv.select(d.mac);
+    refresh();
+    tvNote = `TV set to ${d.name}.`;
+    onSaved();
+  }
+
+  function startEdit(d: Device) {
+    editing = d;
+    editName = d.name;
+    editLocation = d.location;
+  }
+
+  function saveEdit(event: SubmitEvent) {
+    event.preventDefault();
+    if (editing) updateDevice(editing.mac, { name: editName.trim(), location: editLocation.trim() });
+    editing = null;
+    refresh();
+  }
+
+  function forget(d: Device) {
+    tv.forget(d.mac);
+    refresh();
+  }
+
+  async function probeStatuses() {
+    const results = await Promise.all(known.map(async (d) => [d.mac, await tv.statusOf(d)] as const));
+    statuses = Object.fromEntries(results);
+  }
+
   onMount(() => {
-    if (native && loadSettings().baseUrl && !loadSettings().tvMac) void findTv();
+    refresh();
+    if (native && loadSettings().baseUrl) {
+      if (!loadSettings().tvMac) void findTv();
+      void probeStatuses();
+    }
   });
 
   async function save(event: SubmitEvent) {
@@ -140,7 +198,7 @@
     {#if currentTv}
       <p class="current">
         <strong>{currentTv.name}</strong>
-        <span class="muted">{currentTv.ip}</span>
+        <span class="muted">{currentTv.location || 'Unknown'} · {currentTv.ip ?? 'no IP'}</span>
       </p>
     {:else}
       <p class="muted">No TV selected yet.</p>
@@ -164,6 +222,56 @@
         {/each}
       </div>
       <button type="button" onclick={chooseSelected} disabled={!selectedIp}>Use this TV</button>
+    {/if}
+
+    {#if prompting}
+      <form class="locate" onsubmit={saveLocation}>
+        <span class="muted">Which network is this?</span>
+        <input bind:value={locationInput} placeholder="e.g. Home, Mom's Home" />
+        <div class="chips">
+          {#each [...new Set(known.map((d) => d.location).filter(Boolean))] as loc (loc)}
+            <button type="button" class="chip" onclick={() => (locationInput = loc)}>{loc}</button>
+          {/each}
+        </div>
+        <div class="row">
+          <button type="submit">Save</button>
+          <button type="button" onclick={() => (prompting = null)}>Skip</button>
+        </div>
+      </form>
+    {/if}
+
+    {#if editing}
+      <form class="locate" onsubmit={saveEdit}>
+        <span class="muted">Edit device</span>
+        <label>
+          <span class="muted">Name</span>
+          <input bind:value={editName} />
+        </label>
+        <label>
+          <span class="muted">Location</span>
+          <input bind:value={editLocation} />
+        </label>
+        <div class="row">
+          <button type="submit">Save</button>
+          <button type="button" onclick={() => (editing = null)}>Cancel</button>
+        </div>
+      </form>
+    {/if}
+
+    {#if known.length > 0}
+      {#each groupByLocation(known) as group (group.location)}
+        <p class="group">{group.location}</p>
+        {#each group.devices as d (d.mac)}
+          <div class="device">
+            <span class="dot {statuses[d.mac] ?? ''}"></span>
+            <span class="name">{d.name}</span>
+            <span class="muted">{d.ip ?? 'no IP'}</span>
+            <button type="button" onclick={() => use(d)}>Use</button>
+            <button type="button" onclick={() => startEdit(d)}>Edit</button>
+            <button type="button" onclick={() => forget(d)}>Forget</button>
+          </div>
+        {/each}
+      {/each}
     {/if}
 
     <form class="manual" onsubmit={saveManual}>
@@ -197,4 +305,20 @@
     animation: spin 0.8s linear infinite;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .group { margin: 0.4rem 0 0.2rem; font-weight: 600; }
+  .device { display: flex; align-items: center; gap: 0.5rem; }
+  .device .name { flex: 1; }
+  .dot {
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+    background: var(--muted, #888);
+  }
+  .dot.online { background: var(--success, #2e7d32); }
+  .dot.standby { background: var(--warning, #b26a00); }
+  .dot.unreachable { background: var(--error, #b3261e); }
+  .chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .chip { padding: 0.2rem 0.55rem; }
+  .locate { display: grid; gap: 0.5rem; }
+  .locate .row { justify-content: flex-start; }
 </style>
