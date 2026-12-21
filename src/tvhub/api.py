@@ -91,6 +91,15 @@ class ReasonBody(BaseModel):
     reason: Literal["known", "genre", "mood", "weak"]
 
 
+class ServiceItem(BaseModel):
+    id: str
+    channel_id: str | None = None
+
+
+class ServicesBody(BaseModel):
+    services: list[ServiceItem]
+
+
 # FastAPI picks the handler of the most specific class in the exception's MRO.
 _ERRORS: list[tuple[type[Exception], int, str]] = [
     (DbUnreachable, 503, "db_unreachable"),
@@ -294,6 +303,16 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     def delete_device(mac: str) -> dict:
         hub.delete_device(mac)
         return {"deleted": mac}
+
+    @app.get("/api/services")
+    def services() -> list[dict]:
+        return hub.services()
+
+    @app.put("/api/services")
+    def set_services(body: ServicesBody) -> list[dict]:
+        ids = [it.id for it in body.services]
+        channels = {it.id: it.channel_id for it in body.services if it.channel_id}
+        return hub.set_services(ids, channels)
 
     @app.get("/api/remote/context")
     def remote_context() -> dict:

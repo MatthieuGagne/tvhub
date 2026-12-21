@@ -886,3 +886,18 @@ def test_devices_endpoints(setup) -> None:
     assert r.json()["name"] == "Salon" and r.json()["location"] == "Mom's Home"
     assert client.delete("/api/devices/aa:bb:cc:dd:ee:ff").json() == {"deleted": "aa:bb:cc:dd:ee:ff"}
     assert client.get("/api/devices").json() == []
+
+
+def test_services_endpoints(setup) -> None:
+    client, _ = setup
+    services = client.get("/api/services").json()
+    tubi = next(s for s in services if s["id"] == "tubi")
+    assert tubi["subscribed"] is True and tubi["deep_linkable"] is True and tubi["channel_id"] == "41468"
+    crave = next(s for s in services if s["id"] == "crave")
+    assert crave["deep_linkable"] is False
+    r = client.put("/api/services", json={"services": [{"id": "crave", "channel_id": "12"}, {"id": "tubi"}]})
+    assert r.status_code == 200
+    assert [s["id"] for s in r.json() if s["subscribed"]] == ["crave", "tubi"]
+    assert next(s for s in r.json() if s["id"] == "crave")["channel_id"] == "12"
+    r = client.put("/api/services", json={"services": [{"id": "netflix"}]})
+    assert (r.status_code, r.json()["error"]) == (400, "bad_request")

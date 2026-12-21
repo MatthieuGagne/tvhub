@@ -6,7 +6,7 @@ import re
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
@@ -712,6 +712,34 @@ class Hub:
         with self._db() as conn:
             subscribed = [s.channel_id for s in library.list_services(conn, subscribed_only=True) if s.channel_id]
         return {"subscribed_channels": subscribed}
+
+    def services(self) -> list[dict]:
+        with self._db() as conn:
+            states = {s.id: s for s in library.list_services(conn)}
+        out = []
+        for rule in RULES:
+            st = states.get(rule.id)
+            out.append({
+                "id": rule.id,
+                "name": rule.name,
+                "channel_id": st.channel_id if st else rule.channel_id,
+                "app_name_re": rule.app_name_re,
+                "deep_linkable": rule.url_re != "(?!)",
+                "subscribed": st.subscribed if st else False,
+                "priority": st.priority if st else 1000,
+            })
+        return sorted(out, key=lambda s: s["priority"])
+
+    def set_services(self, ids: Sequence[str], channels: Mapping[str, str]) -> list[dict]:
+        known = {r.id for r in RULES}
+        unknown = [s for s in ids if s not in known]
+        if unknown:
+            raise ValueError(f"unknown service(s): {', '.join(unknown)}")
+        with self._db() as conn:
+            library.set_subscribed(conn, ids)
+            for service_id, channel_id in channels.items():
+                library.set_channel_id(conn, service_id, channel_id)
+        return self.services()
 
     def now_playing(self) -> dict:
         """TV state only; the client matches it against the open session."""
