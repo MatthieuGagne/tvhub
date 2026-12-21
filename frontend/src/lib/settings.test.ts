@@ -37,6 +37,15 @@ describe('settings token saving', () => {
     expect(loadSettings()).toEqual({ baseUrl: 'https://x', token: 't', tvMac: 'd8:31:34:aa:bb:cc' });
   });
 
+  it('persists the migrated tvMac and drops the legacy tvIp', () => {
+    localStorage.setItem('tvhub.devices', JSON.stringify([
+      { mac: 'd8:31:34:aa:bb:cc', ip: '192.168.1.66', name: 'Salon', lastSeen: 1 },
+    ]));
+    localStorage.setItem('tvhub.settings', JSON.stringify({ baseUrl: 'https://x', token: 't', tvIp: '192.168.1.66', tvName: 'Salon' }));
+    expect(loadSettings().tvMac).toBe('d8:31:34:aa:bb:cc');
+    expect(localStorage.getItem('tvhub.settings')).not.toContain('"tvIp"');
+  });
+
   it('leaves tvMac null when a legacy tvIp has no device record', () => {
     localStorage.setItem('tvhub.settings', JSON.stringify({ baseUrl: '', token: '', tvIp: '192.168.1.99', tvName: 'Salon' }));
     expect(loadSettings().tvMac).toBeNull();

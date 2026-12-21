@@ -240,6 +240,36 @@ describe('tv façade (native)', () => {
     expect(deviceByMac('d8:31:34:aa:bb:cc')).toMatchObject({ ip: '192.168.1.66', name: 'Sharp Roku TV' });
   });
 
+  it('select stores the MAC in settings', () => {
+    tv.select('aa:bb:cc:dd:ee:ff');
+    expect(loadSettings().tvMac).toBe('aa:bb:cc:dd:ee:ff');
+  });
+
+  it('forget clears tvMac and removes the device when forgetting the current TV', () => {
+    setTv();
+    tv.forget('d8:31:34:aa:bb:cc');
+    expect(loadSettings().tvMac).toBeNull();
+    expect(deviceByMac('d8:31:34:aa:bb:cc')).toBeUndefined();
+  });
+
+  it('forget leaves tvMac alone when forgetting another device', () => {
+    setTv();
+    tv.forget('aa:bb:cc:dd:ee:ff');
+    expect(loadSettings().tvMac).toBe('d8:31:34:aa:bb:cc');
+  });
+
+  it('press re-discovers when the remembered device lost its IP to a recycled lease', async () => {
+    upsertDevice({ mac: 'd8:31:34:aa:bb:cc', ip: '192.168.1.66', name: 'Salon', model: null });
+    saveSettings({ tvMac: 'd8:31:34:aa:bb:cc' });
+    upsertDevice({ mac: 'aa:bb:cc:dd:ee:ff', ip: '192.168.1.66', name: 'Chambre', model: null });
+    expect(deviceByMac('d8:31:34:aa:bb:cc')?.ip).toBeNull();
+    discoverMock.mockResolvedValue([{ ip: '192.168.1.70', name: 'Salon', model: null, mac: 'd8:31:34:aa:bb:cc' }]);
+    httpMock.post.mockResolvedValue({ status: 200, text: '' });
+    await tv.press('Home');
+    expect(httpMock.post.mock.calls.map((c) => c[0])).toEqual(['http://192.168.1.70:8060/keypress/Home']);
+    expect(deviceByMac('d8:31:34:aa:bb:cc')?.ip).toBe('192.168.1.70');
+  });
+
   const DEVICE_INFO =
     '<device-info><network-type>wifi</network-type><wifi-mac>d8:31:34:aa:bb:cc</wifi-mac><user-device-name>Salon</user-device-name></device-info>';
 

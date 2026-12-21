@@ -17,6 +17,7 @@ export function loadSettings(): Settings {
   // Migrate the pre-#73 single-IP selection: resolve the MAC of the device that held it.
   if (!tvMac && typeof raw.tvIp === 'string') {
     tvMac = loadDevices().find((d) => d.ip === raw.tvIp)?.mac ?? null;
+    localStorage.setItem(KEY, JSON.stringify({ baseUrl, token, tvMac }));
   }
   return { baseUrl, token, tvMac };
 }

@@ -47,13 +47,13 @@ async function resolveIp(): Promise<string> {
   const { tvMac } = loadSettings();
   if (!tvMac) throw new RokuUnreachable('no TV chosen');
   const found = await discover({ http: nativeHttp, mdns: zeroconfMdns, cachedIp: device?.ip ?? null });
-  const same = found.find((t) => t.mac === tvMac) ?? (found.length === 1 ? found[0] : undefined);
+  const same = found.find((t) => t.mac === tvMac) ?? (found.length === 1 && !found[0].mac ? found[0] : undefined);
   if (!same) throw new RokuUnreachable('TV not found on this network');
   upsertDevice({ mac: same.mac ?? tvMac, ip: same.ip, name: same.name, model: same.model });
   return same.ip;
 }
 
-/** One automatic re-discovery and one retry when the cached IP stops answering (spec §6). */
+/** One automatic re-discovery and one retry when the cached IP stops answering. */
 async function withTv<T>(fn: (r: RokuClient) => Promise<T>): Promise<T> {
   const ip = await resolveIp();
   try {
@@ -63,7 +63,7 @@ async function withTv<T>(fn: (r: RokuClient) => Promise<T>): Promise<T> {
     const found = await discover({ http: nativeHttp, mdns: zeroconfMdns, cachedIp: ip });
     const { tvMac } = loadSettings();
     if (!tvMac) throw e;
-    const same = found.find((t) => t.mac === tvMac) ?? (found.length === 1 ? found[0] : undefined);
+    const same = found.find((t) => t.mac === tvMac) ?? (found.length === 1 && !found[0].mac ? found[0] : undefined);
     if (!same) throw e;
     upsertDevice({ mac: same.mac ?? tvMac, ip: same.ip, name: same.name, model: same.model });
     return fn(roku(same.ip));
@@ -238,9 +238,10 @@ export const tv = {
     } catch (e) {
       if (!(e instanceof RokuUnreachable)) throw e;
     }
-    if (!device.ip) throw new RokuUnreachable('TV IP unknown: connect to the TV once while it is on');
-    await sendWake(device.mac, device.ip);
-    const r = roku(device.ip);
+    const ip = currentDevice()?.ip;
+    if (!ip) throw new RokuUnreachable('TV IP unknown: connect to the TV once while it is on');
+    await sendWake(device.mac, ip);
+    const r = roku(ip);
     for (const end = Date.now() + WAKE_TIMEOUT_MS; Date.now() < end; await sleep(WAKE_POLL_MS)) {
       try {
         await r.deviceInfo();

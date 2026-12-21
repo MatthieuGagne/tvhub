@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api, describe } from './api';
   import { confirm, type FoundTv } from './discovery';
-  import { deviceByMac, groupByLocation, loadDevices, updateDevice, type Device } from './devices';
+  import { deviceByMac, groupByLocation, loadDevices, updateDevice, upsertDevice, type Device } from './devices';
   import { nativeHttp } from './nativeHttp';
   import { isNative } from './platform';
   import { loadSettings, resolveToken, saveSettings } from './settings';
@@ -24,6 +24,7 @@
   let finding = $state(false);
   let found = $state<FoundTv[]>([]);
   let selectedIp = $state<string | null>(null);
+  let newMacs = $state<Set<string>>(new Set());
   let tvNote = $state<string | null>(null);
   let manualIp = $state('');
   let manualBusy = $state(false);
@@ -37,10 +38,17 @@
     known = loadDevices();
     const mac = loadSettings().tvMac;
     currentTv = mac ? deviceByMac(mac) ?? null : null;
+    void probeStatuses();
   }
 
   function pick(f: FoundTv) {
-    const isNew = f.mac ? !deviceByMac(f.mac) : false;
+    if (!f.mac) {
+      tvNote = 'TV did not report a MAC; cannot remember this device.';
+      found = [];
+      selectedIp = null;
+      return;
+    }
+    const isNew = newMacs.has(f.mac) || !deviceByMac(f.mac);
     tv.choose(f);
     found = [];
     selectedIp = null;
@@ -60,15 +68,25 @@
     tvNote = null;
     found = [];
     selectedIp = null;
+    newMacs = new Set();
     try {
       const results = await tv.find();
       if (results.length === 0) {
         tvNote = 'No TV found. Check that the TV is on and on the same Wi-Fi.';
-      } else if (results.length === 1) {
-        pick(results[0]);
       } else {
-        found = results;
-        selectedIp = results[0].ip;
+        for (const t of results) {
+          if (t.mac) {
+            if (!deviceByMac(t.mac)) newMacs.add(t.mac);
+            upsertDevice({ mac: t.mac, ip: t.ip, name: t.name, model: t.model });
+          }
+        }
+        refresh();
+        if (results.length === 1) {
+          pick(results[0]);
+        } else {
+          found = results;
+          selectedIp = results[0].ip;
+        }
       }
     } catch (e) {
       tvNote = describe(e);
@@ -145,7 +163,6 @@
     refresh();
     if (native && loadSettings().baseUrl) {
       if (!loadSettings().tvMac) void findTv();
-      void probeStatuses();
     }
   });
 
