@@ -230,7 +230,6 @@ def make_engine(
         tm,
         llm,
         cfg,
-        subscribed=["tubi"],
     )
     engine.now = lambda: "2026-12-20T12:00:00+00:00"
     conn = db.connect(tmp_path / "r.db")

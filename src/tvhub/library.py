@@ -360,22 +360,34 @@ def set_film_poster(conn: sqlite3.Connection, film_id: int, poster_url: str | No
     conn.execute("UPDATE film SET poster_url = ? WHERE id = ?", (poster_url, film_id))
 
 
-def sync_services(conn: sqlite3.Connection, rules: Sequence[ServiceRule], subscribed: Sequence[str]) -> None:
+def sync_services(conn: sqlite3.Connection, rules: Sequence[ServiceRule], seed: Sequence[str]) -> None:
     known = {r.id for r in rules}
-    unknown = [s for s in subscribed if s not in known]
+    unknown = [s for s in seed if s not in known]
     if unknown:
-        raise ValueError(f"unknown service(s) in config: {', '.join(unknown)}; known: {', '.join(sorted(known))}")
-    order = list(subscribed)
+        raise ValueError(f"unknown service(s) in seed: {', '.join(unknown)}; known: {', '.join(sorted(known))}")
+    empty = conn.execute("SELECT 1 FROM service LIMIT 1").fetchone() is None
     for rule in rules:
-        is_sub = rule.id in order
         conn.execute(
-            """INSERT INTO service (id, name, roku_channel_id, subscribed, priority) VALUES (?, ?, ?, ?, ?)
+            """INSERT INTO service (id, name, roku_channel_id, subscribed, priority) VALUES (?, ?, ?, 0, 1000)
                ON CONFLICT(id) DO UPDATE SET
                  name = excluded.name,
-                 roku_channel_id = COALESCE(excluded.roku_channel_id, service.roku_channel_id),
-                 subscribed = excluded.subscribed, priority = excluded.priority""",
-            (rule.id, rule.name, rule.channel_id, int(is_sub), order.index(rule.id) if is_sub else 1000),
+                 roku_channel_id = COALESCE(excluded.roku_channel_id, service.roku_channel_id)""",
+            (rule.id, rule.name, rule.channel_id),
         )
+    if empty:
+        set_subscribed(conn, seed)
+
+
+def subscribed_ids(conn: sqlite3.Connection) -> list[str]:
+    return [r["id"] for r in conn.execute(
+        "SELECT id FROM service WHERE subscribed = 1 ORDER BY priority, id"
+    )]
+
+
+def set_subscribed(conn: sqlite3.Connection, ids: Sequence[str]) -> None:
+    conn.execute("UPDATE service SET subscribed = 0, priority = 1000")
+    for i, service_id in enumerate(ids):
+        conn.execute("UPDATE service SET subscribed = 1, priority = ? WHERE id = ?", (i, service_id))
 
 
 def _service(row: sqlite3.Row) -> ServiceState:
@@ -397,6 +409,36 @@ def get_service(conn: sqlite3.Connection, service_id: str) -> ServiceState | Non
 
 def set_channel_id(conn: sqlite3.Connection, service_id: str, channel_id: str) -> None:
     conn.execute("UPDATE service SET roku_channel_id = ? WHERE id = ?", (channel_id, service_id))
+
+
+def list_devices(conn: sqlite3.Connection) -> list[dict]:
+    return [dict(r) for r in conn.execute(
+        "SELECT mac, name, location, model, updated_at FROM device ORDER BY mac"
+    )]
+
+
+def upsert_device(
+    conn: sqlite3.Connection,
+    mac: str,
+    *,
+    name: str | None = None,
+    location: str | None = None,
+    model: str | None = None,
+    now: str,
+) -> None:
+    conn.execute(
+        """INSERT INTO device (mac, name, location, model, updated_at) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(mac) DO UPDATE SET
+             name = COALESCE(excluded.name, device.name),
+             location = COALESCE(excluded.location, device.location),
+             model = COALESCE(excluded.model, device.model),
+             updated_at = excluded.updated_at""",
+        (mac, name, location, model, now),
+    )
+
+
+def delete_device(conn: sqlite3.Connection, mac: str) -> None:
+    conn.execute("DELETE FROM device WHERE mac = ?", (mac,))
 
 
 def upsert_auto_link(

@@ -58,4 +58,17 @@ describe('api layer', () => {
     await expect(p).rejects.toMatchObject({ code: 'server_unreachable' });
     vi.useRealTimers();
   });
+
+  it('sends PUT for upsertDevice', async () => {
+    saveSettings({ baseUrl: 'https://x.run.app', token: 'tok' });
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response('{"mac":"aa:bb:cc:dd:ee:ff","name":"Salon","location":null,"model":null,"updated_at":"x"}', { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await api.upsertDevice('aa:bb:cc:dd:ee:ff', { name: 'Salon' });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://x.run.app/api/devices/aa:bb:cc:dd:ee:ff');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body)).toEqual({ name: 'Salon' });
+  });
 });

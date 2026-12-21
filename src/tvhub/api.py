@@ -71,6 +71,12 @@ class ProgressBody(BaseModel):
     duration_s: int | None = None
 
 
+class DeviceBody(BaseModel):
+    name: str | None = None
+    location: str | None = None
+    model: str | None = None
+
+
 class FeedbackBody(BaseModel):
     status: Literal["seen", "not_seen", "dismissed"]
     watched_date: date | None = None
@@ -83,6 +89,15 @@ class FeedbackBody(BaseModel):
 
 class ReasonBody(BaseModel):
     reason: Literal["known", "genre", "mood", "weak"]
+
+
+class ServiceItem(BaseModel):
+    id: str
+    channel_id: str | None = None
+
+
+class ServicesBody(BaseModel):
+    services: list[ServiceItem]
 
 
 # FastAPI picks the handler of the most specific class in the exception's MRO.
@@ -275,6 +290,29 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     @app.post("/api/toutv/titles/{kind}/{slug}/launch")
     def toutv_launch(kind: Literal["film", "serie"], slug: str) -> dict:
         return hub.launch_toutv(kind, slug)
+
+    @app.get("/api/devices")
+    def devices() -> list[dict]:
+        return hub.devices()
+
+    @app.put("/api/devices/{mac}")
+    def upsert_device(mac: str, body: DeviceBody) -> dict:
+        return hub.upsert_device(mac, body.name, body.location, body.model)
+
+    @app.delete("/api/devices/{mac}")
+    def delete_device(mac: str) -> dict:
+        hub.delete_device(mac)
+        return {"deleted": mac}
+
+    @app.get("/api/services")
+    def services() -> list[dict]:
+        return hub.services()
+
+    @app.put("/api/services")
+    def set_services(body: ServicesBody) -> list[dict]:
+        ids = [it.id for it in body.services]
+        channels = {it.id: it.channel_id for it in body.services if it.channel_id}
+        return hub.set_services(ids, channels)
 
     @app.get("/api/remote/context")
     def remote_context() -> dict:

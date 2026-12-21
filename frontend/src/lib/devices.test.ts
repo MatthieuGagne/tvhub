@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  deviceByMac, forgetDevice, groupByLocation, loadDevices, macFrom,
+  deviceByMac, forgetDevice, groupByLocation, loadDevices, macFrom, mergeRemoteDevices,
   rememberDevice, updateDevice,
 } from './devices';
 
@@ -72,6 +72,16 @@ describe('devices', () => {
     rememberDevice('192.168.1.66', info());
     forgetDevice('d8:31:34:aa:bb:cc');
     expect(loadDevices()).toEqual([]);
+  });
+
+  it('merges backend devices, backend winning durable fields', () => {
+    rememberDevice('192.168.1.66', info());
+    mergeRemoteDevices([
+      { mac: 'd8:31:34:aa:bb:cc', name: 'Renamed', location: 'Home', model: 'Sharp' },
+      { mac: 'aa:bb:cc:dd:ee:ff', name: 'Other', location: "Mom's Home", model: 'TCL' },
+    ]);
+    expect(deviceByMac('d8:31:34:aa:bb:cc')).toMatchObject({ name: 'Renamed', location: 'Home', model: 'Sharp', ip: '192.168.1.66' });
+    expect(deviceByMac('aa:bb:cc:dd:ee:ff')).toMatchObject({ name: 'Other', location: "Mom's Home", ip: null });
   });
 
   it('groups by location, unlabelled under Unknown', () => {

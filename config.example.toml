@@ -4,9 +4,6 @@ tv_ip = "192.168.1.100"
 host = "0.0.0.0"
 port = 8765
 db_path = "data/tvhub.db"
-# Services you subscribe to, most preferred first: position = preference.
-# A service that can play the film directly always comes before one that can only open its app.
-services = ["tubi", "prime", "crave"]
 # lbd executable name or full path
 lbd = "lbd"
 # JustWatch country for streaming availability (ISO 3166-1 alpha-2)

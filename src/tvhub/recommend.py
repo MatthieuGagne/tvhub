@@ -237,7 +237,6 @@ class RecommendationEngine:
         tmdb: Tmdb,
         llm: Any,
         config: RecommendConfig,
-        subscribed: Sequence[str],
         *,
         now: Callable[[], str] | None = None,
         turso: TursoConfig | None = None,
@@ -248,7 +247,6 @@ class RecommendationEngine:
         self.tmdb = tmdb
         self.llm = llm
         self.config = config
-        self.subscribed = tuple(subscribed)
         self._note: str | None = None
         self._last_stats: dict[str, Any] | None = None
         self.now = now or (lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
@@ -261,6 +259,10 @@ class RecommendationEngine:
                 yield conn
         finally:
             conn.close()
+
+    def _subscribed_ids(self) -> list[str]:
+        with self._db() as conn:
+            return library.subscribed_ids(conn)
 
     def _future(self, days: int) -> str:
         return (datetime.fromisoformat(self.now()) + timedelta(days=days)).isoformat(timespec="seconds")
@@ -385,6 +387,7 @@ class RecommendationEngine:
             raise
 
     def _run(self, batch_id: int) -> tuple[list[Pick], dict]:
+        subscribed = self._subscribed_ids()
         excluded_tmdb, excluded_titles = self._collect_exclusions()
         with self._db() as conn:
             seeds = library.seed_films(conn, SEED_LIMIT)
@@ -530,7 +533,7 @@ class RecommendationEngine:
             if resolved.tmdb_id in picked_tmdb_ids:
                 drops["duplicate"] += 1
                 return False
-            available_ids = tuple(sid for sid in resolved.available if sid in self.subscribed)
+            available_ids = tuple(sid for sid in resolved.available if sid in subscribed)
             if not available_ids:
                 drops["unavailable"] += 1
                 return False

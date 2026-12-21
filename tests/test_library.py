@@ -85,13 +85,33 @@ def test_add_playlist_entry_appends_once(conn) -> None:
     assert added_at == NOW  # a repeat add leaves the existing entry alone
 
 
-def test_sync_services_subscription_and_priority(conn) -> None:
+def test_sync_services_seeds_only_on_fresh_db(conn) -> None:
     tubi = library.get_service(conn, "tubi")
     assert (tubi.subscribed, tubi.priority, tubi.channel_id) == (True, 0, "41468")
+    # A second sync with a different seed must NOT clobber the existing selection.
     with conn:
-        library.sync_services(conn, RULES, [])
+        library.sync_services(conn, RULES, ["prime"])
+    assert library.get_service(conn, "tubi").subscribed is True
+    assert library.get_service(conn, "prime").subscribed is False
+
+
+def test_set_subscribed_orders_and_clears(conn) -> None:
+    with conn:
+        library.set_subscribed(conn, ["crave", "tubi"])
+    assert [s.id for s in library.list_services(conn, subscribed_only=True)] == ["crave", "tubi"]
+    assert library.get_service(conn, "tubi").priority == 1
+    with conn:
+        library.set_subscribed(conn, [])
     assert library.list_services(conn, subscribed_only=True) == []
     assert library.get_service(conn, "tubi").priority == 1000
+
+
+def test_sync_services_does_not_reseed_cleared_selection(conn) -> None:
+    with conn:
+        library.set_subscribed(conn, [])
+    with conn:
+        library.sync_services(conn, RULES, ["tubi", "prime"])
+    assert library.list_services(conn, subscribed_only=True) == []
 
 
 def test_sync_services_rejects_unknown(conn) -> None:
@@ -434,3 +454,22 @@ def test_watched_films_flags_abandoned(tmp_path: Path) -> None:
         library.add_diary_entry(conn, kept, LogRequest(watched_date=date(2026, 12, 1), rating=4.0), origin="app")
     flags = {r["tmdb_id"]: r["abandoned"] for r in library.watched_films(conn)}
     assert flags == {31: 1, 32: 0}
+
+
+def test_device_upsert_and_list(conn) -> None:
+    with conn:
+        library.upsert_device(conn, "aa:bb:cc:dd:ee:ff", name="Salon", location="Home", model="Sharp", now=NOW)
+    rows = library.list_devices(conn)
+    assert len(rows) == 1
+    assert (rows[0]["name"], rows[0]["location"], rows[0]["model"]) == ("Salon", "Home", "Sharp")
+    with conn:
+        library.upsert_device(conn, "aa:bb:cc:dd:ee:ff", location="Mom's Home", now=LATER)
+    row = library.list_devices(conn)[0]
+    assert (row["name"], row["location"], row["model"], row["updated_at"]) == ("Salon", "Mom's Home", "Sharp", LATER)
+
+
+def test_device_delete(conn) -> None:
+    with conn:
+        library.upsert_device(conn, "aa:bb:cc:dd:ee:ff", now=NOW)
+        library.delete_device(conn, "aa:bb:cc:dd:ee:ff")
+    assert library.list_devices(conn) == []

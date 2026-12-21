@@ -250,5 +250,5 @@ def test_v4_database_gains_feedback_reason_and_genre_penalty(tmp_path: Path) -> 
     assert {"feedback_reason", "genre_penalty"} <= cols
     row = conn.execute("SELECT title, feedback_reason, genre_penalty FROM recommendation_item").fetchone()
     assert tuple(row) == ("A", None, None)
-    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 5
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
     conn.close()

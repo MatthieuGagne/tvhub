@@ -1,11 +1,9 @@
-# Cloud Run backend. `services` MUST match the PC's config.toml: both sides run
-# sync_services against the same Turso database at startup.
+# Cloud Run backend. Service selection lives in the shared Turso database (chosen from the phone).
 # No [letterboxd] section: Letterboxd sync runs on the PC only.
 roku_mode = "remote"
 host = "0.0.0.0"
 port = 8080
 db_path = "/tmp/tvhub.db"
-services = ["crave", "shudder", "tubi", "appletv", "disney", "prime", "telequebec", "tv5", "nfb", "toutv", "midnightpulp", "pluto", "plex", "fawesome", "youtube"]
 
 [turso]
 url = "libsql://tvhub-matthieugagne.aws-ca-central-1.turso.io"

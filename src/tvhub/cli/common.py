@@ -42,7 +42,7 @@ def make_tmdb(config: Config) -> Tmdb:
 
 def make_hub(config: Config) -> Hub:
     return Hub(
-        config.db_path, make_letterboxd(config), make_justwatch(config), lambda: make_roku(config), config.services,
+        config.db_path, make_letterboxd(config), make_justwatch(config), lambda: make_roku(config),
         toutv=make_toutv(),
         tmdb=make_tmdb(config),
         deepseek=DeepSeekClient(model=config.recommend.model),
