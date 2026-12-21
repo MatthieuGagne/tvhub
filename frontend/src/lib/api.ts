@@ -102,6 +102,24 @@ export type LogResult = { diary_entry_id: number; lb_sync_state: 'pending' };
 export type LetterboxdStatus = { enabled: boolean; counts: Record<string, number> };
 export type LetterboxdSyncResult = { synced: number; failed: { id: number; error: string }[] };
 
+export type DeviceRecord = {
+  mac: string;
+  name: string | null;
+  location: string | null;
+  model: string | null;
+  updated_at: string;
+};
+export type ServiceInfo = {
+  id: string;
+  name: string;
+  channel_id: string | null;
+  app_name_re: string;
+  deep_linkable: boolean;
+  subscribed: boolean;
+  priority: number;
+};
+export type ServiceSave = { id: string; channel_id?: string };
+
 export type PlaylistSummary = {
   id: number;
   name: string;
@@ -232,7 +250,7 @@ export function apiUrl(path: string): string {
   return loadSettings().baseUrl + path;
 }
 
-async function request<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: BodyInit, contentType?: string): Promise<T> {
+async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: BodyInit, contentType?: string): Promise<T> {
   const { token } = loadSettings();
   const headers: Record<string, string> = {};
   if (contentType) headers['content-type'] = contentType;
@@ -254,7 +272,7 @@ async function request<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?
   return parse<T>(res);
 }
 
-const call = <T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown) =>
+const call = <T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) =>
   request<T>(method, path, body === undefined ? undefined : JSON.stringify(body), body === undefined ? undefined : 'application/json');
 
 export const api = {
@@ -326,6 +344,13 @@ export const api = {
       'POST',
       `/api/toutv/titles/${kind}/${encodeURIComponent(slug)}/launch`,
     ),
+  devices: () => call<DeviceRecord[]>('GET', '/api/devices'),
+  upsertDevice: (mac: string, body: { name?: string | null; location?: string | null; model?: string | null }) =>
+    call<DeviceRecord>('PUT', `/api/devices/${encodeURIComponent(mac).replace(/%3A/gi, ':')}`, body),
+  deleteDevice: (mac: string) =>
+    call<{ deleted: string }>('DELETE', `/api/devices/${encodeURIComponent(mac).replace(/%3A/gi, ':')}`),
+  services: () => call<ServiceInfo[]>('GET', '/api/services'),
+  setServices: (services: ServiceSave[]) => call<ServiceInfo[]>('PUT', '/api/services', { services }),
 };
 
 export const MESSAGES: Record<string, string> = {
