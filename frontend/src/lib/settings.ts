@@ -1,14 +1,25 @@
-export type Settings = { baseUrl: string; token: string; tvIp: string | null; tvName: string | null };
+import { loadDevices } from './devices';
+
+export type Settings = { baseUrl: string; token: string; tvMac: string | null };
 
 const KEY = 'tvhub.settings';
-const DEFAULTS: Settings = { baseUrl: '', token: '', tvIp: null, tvName: null };
 
 export function loadSettings(): Settings {
+  let raw: Record<string, unknown>;
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+    raw = JSON.parse(localStorage.getItem(KEY) ?? '{}');
   } catch {
-    return { ...DEFAULTS };
+    raw = {};
   }
+  const baseUrl = typeof raw.baseUrl === 'string' ? raw.baseUrl : '';
+  const token = typeof raw.token === 'string' ? raw.token : '';
+  let tvMac = typeof raw.tvMac === 'string' ? raw.tvMac : null;
+  // Migrate the pre-#73 single-IP selection: resolve the MAC of the device that held it.
+  if (!tvMac && typeof raw.tvIp === 'string') {
+    tvMac = loadDevices().find((d) => d.ip === raw.tvIp)?.mac ?? null;
+    localStorage.setItem(KEY, JSON.stringify({ baseUrl, token, tvMac }));
+  }
+  return { baseUrl, token, tvMac };
 }
 
 /** A blank token input keeps the saved token; a non-blank value replaces it. */

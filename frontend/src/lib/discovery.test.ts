@@ -29,13 +29,22 @@ describe('discovery', () => {
     expect(scanSubnets(['192.168.1.66', '10.0.0.5'])).toEqual(['192.168.1', '10.0.0', '192.168.0']);
   });
 
-  it('confirm falls back to model-name then ip', async () => {
+  it('confirm returns name, model and MAC', async () => {
     const h: Http = {
-      get: async () => ({ status: 200, text: '<device-info><model-name>Sharp Roku TV</model-name></device-info>' }),
+      get: async () => ({ status: 200, text: '<device-info><network-type>wifi</network-type><wifi-mac>d8:31:34:aa:bb:cc</wifi-mac><model-name>Sharp Roku TV</model-name></device-info>' }),
       post: async () => ({ status: 200, text: '' }),
       getDataUrl: async () => '',
     };
-    expect(await confirm('10.0.0.2', h)).toEqual({ ip: '10.0.0.2', name: 'Sharp Roku TV' });
+    expect(await confirm('10.0.0.2', h)).toEqual({ ip: '10.0.0.2', name: 'Sharp Roku TV', model: 'Sharp Roku TV', mac: 'd8:31:34:aa:bb:cc' });
+  });
+
+  it('confirm falls back to the IP when there is no name or model', async () => {
+    const h: Http = {
+      get: async () => ({ status: 200, text: '<device-info><wifi-mac>d8:31:34:aa:bb:cc</wifi-mac></device-info>' }),
+      post: async () => ({ status: 200, text: '' }),
+      getDataUrl: async () => '',
+    };
+    expect(await confirm('10.0.0.2', h)).toEqual({ ip: '10.0.0.2', name: '10.0.0.2', model: null, mac: 'd8:31:34:aa:bb:cc' });
   });
 
   it('confirm rejects non-Roku device-info', async () => {
@@ -50,13 +59,13 @@ describe('discovery', () => {
   it('mDNS hit confirmed by device-info', async () => {
     const h = http({ '192.168.1.66': 'Salon' });
     const found = await discover({ http: h, mdns: mdnsOf({ addresses: ['192.168.1.66'], txt: { integrator: 'Roku' } }), cachedIp: null, mdnsWaitMs: 10 });
-    expect(found).toEqual([{ ip: '192.168.1.66', name: 'Salon' }]);
+    expect(found).toEqual([{ ip: '192.168.1.66', name: 'Salon', model: null, mac: null }]);
   });
 
   it('mDNS service that is not a Roku on 8060 is dropped, then scan finds it', async () => {
     const h = http({ '192.168.1.70': 'Chambre' });
     const found = await discover({ http: h, mdns: mdnsOf({ addresses: ['192.168.1.66'], txt: { integrator: 'Roku' } }), cachedIp: null, mdnsWaitMs: 10, concurrency: 64 });
-    expect(found).toEqual([{ ip: '192.168.1.70', name: 'Chambre' }]);
+    expect(found).toEqual([{ ip: '192.168.1.70', name: 'Chambre', model: null, mac: null }]);
     expect(h.hits.every((u) => u.includes(':8060/query/device-info'))).toBe(true);
   });
 

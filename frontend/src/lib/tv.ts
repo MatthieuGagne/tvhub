@@ -8,7 +8,7 @@ import {
   type TouTvKind,
   type TvState,
 } from './api';
-import { deviceAt, rememberDevice } from './devices';
+import { deviceByMac, forgetDevice, rememberDevice, upsertDevice, type Device } from './devices';
 import { discover, type FoundTv } from './discovery';
 import { runAction, verify } from './launch';
 import { zeroconfMdns } from './mdns';
@@ -31,23 +31,42 @@ const POLL_MS = 2000;
 const WAKE_TIMEOUT_MS = 15_000; // the real TV answered ~8 s after WoL (#71)
 const WAKE_POLL_MS = 1000;
 
-function roku(): RokuClient {
-  const { tvIp } = loadSettings();
-  if (!tvIp) throw new RokuUnreachable('no TV chosen');
-  return new RokuClient(tvIp, nativeHttp);
+function currentDevice(): Device | undefined {
+  const { tvMac } = loadSettings();
+  return tvMac ? deviceByMac(tvMac) : undefined;
 }
 
-/** One automatic re-discovery and one retry when the cached IP stops answering (spec §6). */
+function roku(ip: string): RokuClient {
+  return new RokuClient(ip, nativeHttp);
+}
+
+/** Resolve the selected device's current IP, discovering once if it isn't known. */
+async function resolveIp(): Promise<string> {
+  const device = currentDevice();
+  if (device?.ip) return device.ip;
+  const { tvMac } = loadSettings();
+  if (!tvMac) throw new RokuUnreachable('no TV chosen');
+  const found = await discover({ http: nativeHttp, mdns: zeroconfMdns, cachedIp: device?.ip ?? null });
+  const same = found.find((t) => t.mac === tvMac) ?? (found.length === 1 && !found[0].mac ? found[0] : undefined);
+  if (!same) throw new RokuUnreachable('TV not found on this network');
+  upsertDevice({ mac: same.mac ?? tvMac, ip: same.ip, name: same.name, model: same.model });
+  return same.ip;
+}
+
+/** One automatic re-discovery and one retry when the cached IP stops answering. */
 async function withTv<T>(fn: (r: RokuClient) => Promise<T>): Promise<T> {
+  const ip = await resolveIp();
   try {
-    return await fn(roku());
+    return await fn(roku(ip));
   } catch (e) {
     if (!(e instanceof RokuUnreachable)) throw e;
-    const found = await discover({ http: nativeHttp, mdns: zeroconfMdns, cachedIp: loadSettings().tvIp });
-    const same = found.find((t) => t.name === loadSettings().tvName) ?? (found.length === 1 ? found[0] : undefined);
+    const found = await discover({ http: nativeHttp, mdns: zeroconfMdns, cachedIp: ip });
+    const { tvMac } = loadSettings();
+    if (!tvMac) throw e;
+    const same = found.find((t) => t.mac === tvMac) ?? (found.length === 1 && !found[0].mac ? found[0] : undefined);
     if (!same) throw e;
-    saveSettings({ tvIp: same.ip, tvName: same.name });
-    return fn(roku());
+    upsertDevice({ mac: same.mac ?? tvMac, ip: same.ip, name: same.name, model: same.model });
+    return fn(roku(same.ip));
   }
 }
 
@@ -71,11 +90,12 @@ async function nativePlay(
 ): Promise<void> {
   const res = await api.play(filmId, plan); // session is recorded server-side first
   onSession(await api.session(res.session_id));
-  if (!res.action) return; // direct-mode backend already launched
+  const action = res.action;
+  if (!action) return; // direct-mode backend already launched
   let check = { ok: false, position_s: null as number | null, duration_s: null as number | null };
   try {
-    await withTv((r) => runAction(r, res.action as EcpAction, sleep));
-    check = await verify(roku(), res.action.channel_id, sleep);
+    await withTv((r) => runAction(r, action as EcpAction, sleep));
+    check = await withTv((r) => verify(r, action.channel_id, sleep));
   } finally {
     onSession(await api.launchCheck(res.session_id, { ...check, link_source: res.plan.link_source ?? null }));
   }
@@ -86,21 +106,20 @@ function mapBrowserStatus(state: TvState): TvStatus {
 }
 
 async function nativeStatus(): Promise<TvStatus> {
-  if (!loadSettings().tvIp) return 'not_set';
+  if (!currentDevice()) return 'not_set';
   try {
     const info = await withTv((r) => r.deviceInfo());
+    const ip = currentDevice()?.ip;
     try {
-      rememberDevice(loadSettings().tvIp as string, info); // withTv may have moved tvIp
+      if (ip) rememberDevice(ip, info);
     } catch {
       /* the device store is a cache */
     }
-    // Screen off but network up ("Fast TV Start"): DisplayOff or Ready. Older firmware omits power-mode.
     const mode = info['power-mode'];
     return mode && mode !== 'PowerOn' ? 'standby' : 'connected';
   } catch (e) {
     if (e instanceof RokuControlDisabled) return 'control_disabled';
-    const { tvIp } = loadSettings();
-    return tvIp && deviceAt(tvIp) ? 'standby' : 'unreachable';
+    return 'standby'; // a known device with a MAC: unreachable means standby (wakeable)
   }
 }
 
@@ -177,27 +196,52 @@ export const tv = {
 
   find(): Promise<FoundTv[]> {
     if (!isNative()) return Promise.resolve([]);
-    return discover({ http: nativeHttp, mdns: zeroconfMdns, cachedIp: loadSettings().tvIp });
+    return discover({ http: nativeHttp, mdns: zeroconfMdns, cachedIp: currentDevice()?.ip ?? null });
   },
 
   choose(found: FoundTv): void {
-    saveSettings({ tvIp: found.ip, tvName: found.name });
+    if (!found.mac) return;
+    upsertDevice({ mac: found.mac, ip: found.ip, name: found.name, model: found.model });
+    saveSettings({ tvMac: found.mac });
+  },
+
+  select(mac: string): void {
+    saveSettings({ tvMac: mac });
+  },
+
+  forget(mac: string): void {
+    forgetDevice(mac);
+    if (loadSettings().tvMac === mac) saveSettings({ tvMac: null });
+  },
+
+  async statusOf(device: Device): Promise<'online' | 'standby' | 'unreachable'> {
+    if (!device.ip) return 'unreachable';
+    try {
+      const info = await roku(device.ip).deviceInfo();
+      const mode = info['power-mode'];
+      return mode && mode !== 'PowerOn' ? 'standby' : 'online';
+    } catch (e) {
+      if (e instanceof RokuControlDisabled) return 'online';
+      return 'unreachable';
+    }
   },
 
   /** Android app: turn the screen on; when the TV's network is asleep too, Wake-on-LAN first (#71). */
   async wake(): Promise<void> {
+    const device = currentDevice();
+    if (!device) throw new RokuUnreachable('no TV chosen');
     try {
-      await roku().deviceInfo();
-      await roku().keypress('PowerOn'); // screen off, network up: no WoL needed
+      const r = roku(await resolveIp());
+      await r.deviceInfo();
+      await r.keypress('PowerOn'); // screen off, network up: no WoL needed
       return;
     } catch (e) {
       if (!(e instanceof RokuUnreachable)) throw e;
     }
-    const { tvIp } = loadSettings();
-    const device = tvIp ? deviceAt(tvIp) : undefined;
-    if (!tvIp || !device) throw new RokuUnreachable('TV MAC unknown: connect to the TV once while it is on');
-    await sendWake(device.mac, tvIp);
-    const r = roku();
+    const ip = currentDevice()?.ip;
+    if (!ip) throw new RokuUnreachable('TV IP unknown: connect to the TV once while it is on');
+    await sendWake(device.mac, ip);
+    const r = roku(ip);
     for (const end = Date.now() + WAKE_TIMEOUT_MS; Date.now() < end; await sleep(WAKE_POLL_MS)) {
       try {
         await r.deviceInfo();
