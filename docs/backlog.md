@@ -12,6 +12,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | **Next: recommendations** ||||
 | #120 "Not my genre" penalty too broad on mixed-genre films | One answer on a horror-action film pushes down horror, a genre I love | S | — |
 | #115 Squash DB migrations + remove dead code (python-multipart, no-op try/except, batch_size, pool_score/llm_confidence) | Do right after slice 3 lands: squash v1–v6 into one baseline and make `SCHEMA_VERSION` the real gate before slice 4 or #117 adds another migration. Turso is golden, so the old chain is dead | S | — |
+| #126 Recommendation pool with 10-card chunks | Persistent queue of availability-verified films; ends the empty-batch starvation and the JustWatch/TMDB call floods | M | #115 |
 | **Then: quick UX wins** ||||
 | #86 Labels, empty screens, search box | Cheap | S | — |
 | #87 Loading feedback | Cheap; blank areas and dimmed buttons look broken | S | — |
