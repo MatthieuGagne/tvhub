@@ -10,7 +10,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #120 "Not my genre" penalty too broad on mixed-genre films | One answer on a horror-action film pushes down horror, a genre I love | S | — |
 | #126 Recommendation pool with 10-card chunks | Persistent queue of availability-verified films; ends the empty-batch starvation and the JustWatch/TMDB call floods | M | — |
 | **Then: quick UX wins** ||||
-| #86 Labels, empty screens, search box | Cheap | S | — |
 | #131 Match a film: relink a wrong match, keep the search field above the keyboard | Follow-up to #86; relink needs a link_source flag + migration, keyboard bug is frontend-only | S/M | — |
 | #87 Loading feedback | Cheap; blank areas and dimmed buttons look broken | S | — |
 | #39 Same service order everywhere | Small consistency fix | S | — |
