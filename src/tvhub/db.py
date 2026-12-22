@@ -71,7 +71,8 @@ CREATE TABLE IF NOT EXISTS play_session (
     last_position_s INTEGER,
     duration_s INTEGER,
     launch_check TEXT NOT NULL CHECK (launch_check IN ('pending', 'ok', 'failed')),
-    diary_entry_id INTEGER REFERENCES diary_entry(id)
+    diary_entry_id INTEGER REFERENCES diary_entry(id),
+    manual INTEGER NOT NULL DEFAULT 0  -- matched by hand ("Match a film"), not launched by tvhub
 );
 CREATE TABLE IF NOT EXISTS playlist (
     id INTEGER PRIMARY KEY,
@@ -191,7 +192,7 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 
 def _migrate_v7(conn: Any) -> None:
@@ -310,10 +311,18 @@ def _migrate_v8(conn: Any) -> None:
     )
 
 
+def _migrate_v9(conn: Any) -> None:
+    """Flag hand-matched sessions; older ones can't be told apart, so they stay unflagged."""
+    # SCHEMA's CREATE TABLE already has the column when play_session was created by this version's code.
+    if not any(r[1] == "manual" for r in conn.execute("PRAGMA table_info(play_session)").fetchall()):
+        conn.execute("ALTER TABLE play_session ADD COLUMN manual INTEGER NOT NULL DEFAULT 0")
+    conn.execute("UPDATE schema_version SET version = 9")
+
+
 # Forward migrations, keyed by the schema version they bring the database TO.
 # To add a migration, bump SCHEMA_VERSION and add an entry here; init_schema runs every entry
 # above the database's current version in order. Each migration must update schema_version itself.
-MIGRATIONS: dict[int, Callable[[Any], None]] = {7: _migrate_v7, 8: _migrate_v8}
+MIGRATIONS: dict[int, Callable[[Any], None]] = {7: _migrate_v7, 8: _migrate_v8, 9: _migrate_v9}
 
 
 def _seed_defaults(conn: Any) -> None:

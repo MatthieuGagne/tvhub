@@ -47,6 +47,7 @@ const session = (over: Partial<Session> = {}): Session => ({
   last_position_s: null,
   duration_s: null,
   launch_check: 'pending',
+  manual: 0,
   title: 'Film',
   poster_url: null,
   year: null,

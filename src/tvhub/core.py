@@ -533,7 +533,7 @@ class Hub:
                 raise Conflict(f"no subscribed service plays on channel {channel_id}")
             now = self.now()
             library.close_open_sessions(conn, "unfinished", now)
-            session_id = library.create_session(conn, film_id, service.id, "open", now)
+            session_id = library.create_session(conn, film_id, service.id, "open", now, manual=True)
             library.set_launch_check(conn, session_id, "ok")  # nothing was launched, so nothing to verify
         return self.session(session_id)
 

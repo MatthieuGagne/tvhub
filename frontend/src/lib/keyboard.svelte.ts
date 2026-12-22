@@ -8,13 +8,17 @@ export function isKeyboardOpen(height: number, baseline: number): boolean {
 
 export const keyboard = $state({ open: false });
 
-// Keeps the focused field clear of the fixed top bar once the keyboard has shrunk the page.
-function revealFocused(topInset: () => number) {
+// Keeps the focused field between the fixed top bar and the keyboard once the keyboard has shrunk the page;
+// if it can't fit, its top edge wins.
+function revealFocused(topInset: () => number, vv: VisualViewport) {
   const el = document.activeElement;
   if (!(el instanceof HTMLElement) || !el.matches('input, textarea, select, [contenteditable]')) return;
-  const top = el.getBoundingClientRect().top;
-  const clear = topInset() + 8;
-  if (top < clear) window.scrollBy({ top: top - clear });
+  const { top, bottom } = el.getBoundingClientRect();
+  const clearTop = topInset() + 8;
+  const clearBottom = vv.offsetTop + vv.height - 8;
+  let delta = bottom > clearBottom ? bottom - clearBottom : 0;
+  if (top - delta < clearTop) delta = top - clearTop;
+  if (delta !== 0) window.scrollBy({ top: delta });
 }
 
 export function watchKeyboard(topInset: () => number): () => void {
@@ -30,7 +34,7 @@ export function watchKeyboard(topInset: () => number): () => void {
     baseline = Math.max(baseline, vv.height);
     const open = isKeyboardOpen(vv.height, baseline);
     keyboard.open = open;
-    if (open) requestAnimationFrame(() => revealFocused(topInset));
+    if (open) requestAnimationFrame(() => revealFocused(topInset, vv));
   };
   vv.addEventListener('resize', update);
   return () => vv.removeEventListener('resize', update);

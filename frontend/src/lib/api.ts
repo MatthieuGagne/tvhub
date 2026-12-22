@@ -78,6 +78,8 @@ export type Session = {
   last_position_s: number | null;
   duration_s: number | null;
   launch_check: 'pending' | 'ok' | 'failed';
+  /** Matched by hand ("Match a film") rather than launched by tvhub. */
+  manual: 0 | 1;
   title: string;
   poster_url: string | null;
   year: number | null;

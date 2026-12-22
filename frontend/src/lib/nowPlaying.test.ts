@@ -14,6 +14,7 @@ const session = (over: Partial<Session> = {}): Session => ({
   last_position_s: null,
   duration_s: null,
   launch_check: 'ok',
+  manual: 0,
   title: 'Heat',
   poster_url: null,
   year: 1995,
@@ -42,6 +43,12 @@ describe('deriveNow', () => {
   it('does not match a session started on another app, and offers attach there', () => {
     const v = deriveNow(tvNow({ app: PRIME }), { open: session(), continue_watching: [] }, ['41468', '13'], NOW);
     expect(v.matched).toBe(false);
+    expect(v.can_attach).toBe(true);
+  });
+
+  it('keeps attach for a hand-matched session so a wrong match can be replaced', () => {
+    const v = deriveNow(tvNow(), { open: session({ manual: 1 }), continue_watching: [] }, ['41468'], NOW);
+    expect(v.matched).toBe(true);
     expect(v.can_attach).toBe(true);
   });
 

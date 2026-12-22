@@ -488,11 +488,13 @@ def mark_verified(conn: sqlite3.Connection, film_id: int, service_id: str, sourc
     )
 
 
-def create_session(conn: sqlite3.Connection, film_id: int, service_id: str, plan_kind: str, now: str) -> int:
+def create_session(
+    conn: sqlite3.Connection, film_id: int, service_id: str, plan_kind: str, now: str, manual: bool = False
+) -> int:
     cur = conn.execute(
-        """INSERT INTO play_session (film_id, service_id, plan, status, started_at, launch_check)
-           VALUES (?, ?, ?, 'playing', ?, 'pending')""",
-        (film_id, service_id, plan_kind, now),
+        """INSERT INTO play_session (film_id, service_id, plan, status, started_at, launch_check, manual)
+           VALUES (?, ?, ?, 'playing', ?, 'pending', ?)""",
+        (film_id, service_id, plan_kind, now, int(manual)),
     )
     return cur.lastrowid
 

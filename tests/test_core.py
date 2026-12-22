@@ -518,6 +518,7 @@ def test_attach_creates_open_session_and_closes_previous(env) -> None:
     assert (session["service_id"], session["plan"], session["launch_check"], session["status"]) == (
         "prime", "open", "ok", "playing",
     )
+    assert (session["manual"], hub.session(earlier)["manual"]) == (1, 0)
     assert hub.session(earlier)["status"] == "unfinished"
     assert hub.current_sessions()["open"]["id"] == session["id"]
     assert fake.calls == []  # attaching never talks to the TV

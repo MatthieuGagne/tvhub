@@ -152,7 +152,7 @@ def test_migrate_v7_to_v8_drops_genre_penalty(tmp_path: Path) -> None:
         reasons = [tuple(r) for r in conn.execute(
             "SELECT feedback, feedback_reason FROM recommendation_item ORDER BY position")]
         pool = [dict(r) for r in conn.execute("SELECT film_id, code_score FROM recommendation_pool")]
-    assert version == 8
+    assert version == db.SCHEMA_VERSION
     assert "genre_penalty" not in item_cols
     assert "genre_penalty" not in pool_cols
     assert reasons == [("dismissed", None), ("dismissed", "known")]
