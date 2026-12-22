@@ -210,11 +210,27 @@ def test_film_detail_uses_cache_and_stored_justwatch_id(env) -> None:
 
 def test_film_offer_cache_skips_justwatch_and_round_trips(env) -> None:
     hub, *_ = env
+    hub.justwatch.film_details = JustWatchDetails(("Horror",), ("US",), 7.8, 140000, 7.5, 0.91)
     first = hub.film_detail(TMDB_REF)
     second = hub.film_detail(TMDB_REF)
     assert hub.justwatch.title_calls == ["tm1"]
     assert second["plans"] == first["plans"]
     assert second["where_to_watch"] == first["where_to_watch"]
+    assert second["details"] == first["details"]
+    assert second["details"]["genres"] == ("Horror",)
+
+
+def test_film_offer_cache_without_details_refetches_and_backfills(env) -> None:
+    hub, *_ = env
+    hub.justwatch.film_details = JustWatchDetails(("Horror",), ("US",), 7.8, 140000, 7.5, 0.91)
+    with hub._db() as conn:
+        library.put_film_offer(conn, "tm1", "[]", "2026-12-16T20:00:00+00:00")
+    detail = hub.film_detail(TMDB_REF)
+    assert hub.justwatch.title_calls == ["tm1"]
+    assert detail["details"]["genres"] == ("Horror",)
+    assert detail["plans"][0]["service_id"] == "tubi"
+    with hub._db() as conn:
+        assert library.get_film_offer_details(conn, "tm1", "2026-12-16T19:00:00+00:00") is not None
 
 
 def test_film_offer_cache_fetches_missing_and_stale_rows(env) -> None:

@@ -1025,11 +1025,14 @@ def pool_film_ids(conn: sqlite3.Connection) -> set[int]:
     return {r["film_id"] for r in conn.execute("SELECT film_id FROM recommendation_pool")}
 
 
-def put_film_offer(conn: sqlite3.Connection, justwatch_id: str, offers: str, now: str) -> None:
+def put_film_offer(
+    conn: sqlite3.Connection, justwatch_id: str, offers: str, now: str, details: str | None = None
+) -> None:
     conn.execute(
-        "INSERT INTO film_offer (justwatch_id, offers, fetched_at) VALUES (?, ?, ?) "
-        "ON CONFLICT(justwatch_id) DO UPDATE SET offers=excluded.offers, fetched_at=excluded.fetched_at",
-        (justwatch_id, offers, now),
+        "INSERT INTO film_offer (justwatch_id, offers, details, fetched_at) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT(justwatch_id) DO UPDATE SET "
+        "offers=excluded.offers, details=excluded.details, fetched_at=excluded.fetched_at",
+        (justwatch_id, offers, details, now),
     )
 
 
@@ -1039,6 +1042,14 @@ def get_film_offer(conn: sqlite3.Connection, justwatch_id: str, fresh_after: str
         (justwatch_id, fresh_after),
     ).fetchone()
     return row["offers"] if row else None
+
+
+def get_film_offer_details(conn: sqlite3.Connection, justwatch_id: str, fresh_after: str) -> str | None:
+    row = conn.execute(
+        "SELECT details FROM film_offer WHERE justwatch_id = ? AND fetched_at > ?",
+        (justwatch_id, fresh_after),
+    ).fetchone()
+    return row["details"] if row else None
 
 
 def put_tmdb_miss(conn: sqlite3.Connection, key: str, now: str) -> None:

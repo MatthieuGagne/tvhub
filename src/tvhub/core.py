@@ -67,6 +67,22 @@ def _load_offers(raw: str) -> list[StreamOffer]:
     return [StreamOffer(**item) for item in json.loads(raw)]
 
 
+def _dump_details(details: JustWatchDetails) -> str:
+    return json.dumps(asdict(details))
+
+
+def _load_details(raw: str) -> JustWatchDetails:
+    data = json.loads(raw)
+    return JustWatchDetails(
+        genres=tuple(data.get("genres", ())),
+        countries=tuple(data.get("countries", ())),
+        imdb_score=data.get("imdb_score"),
+        imdb_votes=data.get("imdb_votes"),
+        tmdb_score=data.get("tmdb_score"),
+        jw_score=data.get("jw_score"),
+    )
+
+
 def wait_for_channel(roku: Roku, channel_id: str, *, sleep: Callable[[float], None]) -> bool:
     """Poll active-app until the launched channel is active, up to POST_LAUNCH_CHANNEL_TIMEOUT_S."""
     polls = round(POST_LAUNCH_CHANNEL_TIMEOUT_S / POST_LAUNCH_POLL_INTERVAL_S)
@@ -349,13 +365,16 @@ class Hub:
             fresh_after = (datetime.fromisoformat(now) - FILM_OFFER_TTL).isoformat(timespec="seconds")
             with self._db() as conn:
                 cached = library.get_film_offer(conn, film["justwatch_id"], fresh_after)
-            if cached is not None:
-                offers, jw = _load_offers(cached), JustWatchDetails()
+                cached_details = library.get_film_offer_details(conn, film["justwatch_id"], fresh_after)
+            if cached is not None and cached_details is not None:
+                offers, jw = _load_offers(cached), _load_details(cached_details)
             else:
                 title = self.justwatch.title(film["justwatch_id"])
                 offers, jw = title.offers, title.details
                 with self._db() as conn:
-                    library.put_film_offer(conn, film["justwatch_id"], _dump_offers(offers), now)
+                    library.put_film_offer(
+                        conn, film["justwatch_id"], _dump_offers(offers), now, details=_dump_details(jw)
+                    )
         else:
             offers, jw = [], JustWatchDetails()
         subscribed = self._subscribed()

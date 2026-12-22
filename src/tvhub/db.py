@@ -182,6 +182,7 @@ CREATE TABLE IF NOT EXISTS recommendation_pool (
 CREATE TABLE IF NOT EXISTS film_offer (
     justwatch_id    TEXT PRIMARY KEY,
     offers          TEXT NOT NULL,
+    details         TEXT,
     fetched_at      TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tmdb_miss (
@@ -217,6 +218,7 @@ def _migrate_v7(conn: Any) -> None:
         CREATE TABLE IF NOT EXISTS film_offer (
             justwatch_id    TEXT PRIMARY KEY,
             offers          TEXT NOT NULL,
+            details         TEXT,
             fetched_at      TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS tmdb_miss (
