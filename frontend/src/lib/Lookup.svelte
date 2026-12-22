@@ -27,10 +27,16 @@
 
   const backLabel = $derived(originLabel(lookup.film?.origin));
 
+  let queryError = $state<string | null>(null);
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     const q = lookup.query.trim();
-    if (!q) return;
+    if (!q) {
+      queryError = 'Enter a film title to search.';
+      return;
+    }
+    queryError = null;
     lookup.error = null;
     lookup.busy = true;
     try {
@@ -38,12 +44,18 @@
       lookup.hitPanel = null;
       lookup.results = (await api.search(q)).results;
       lookup.resultsQuery = q;
+      (document.activeElement as HTMLElement | null)?.blur();
       onupdate();
     } catch (e) {
       lookup.error = describe(e);
     } finally {
       lookup.busy = false;
     }
+  }
+
+  function clearQuery() {
+    lookup.query = '';
+    queryError = null;
   }
 
   function openHit(hit: SearchHit) {
@@ -115,11 +127,13 @@
   <button type="button" class="back" onclick={onback}>{backLabel}</button>
 {/if}
 
-<form class="card" onsubmit={submit}>
+<form class="card" onsubmit={submit} novalidate>
   <div class="row">
-    <input class="grow" placeholder="Search films by title" bind:value={lookup.query} required />
+    <input class="grow" placeholder="Search films by title" bind:value={lookup.query} enterkeyhint="search" oninput={() => (queryError = null)} />
+    {#if lookup.query}<button type="button" class="clear" aria-label="Clear search" onclick={clearQuery}>×</button>{/if}
     <button class="primary" type="submit" disabled={lookup.busy}>Find</button>
   </div>
+  {#if queryError}<p class="error">{queryError}</p>{/if}
 </form>
 
 {#if lookup.film}
@@ -209,4 +223,5 @@
 <style>
   .back { justify-self: start; }
   .stale { opacity: 0.5; transition: opacity 0.15s; }
+  .clear { padding: 0 0.5rem; flex-shrink: 0; }
 </style>

@@ -19,7 +19,8 @@
   let searching = $state(false);
   let query = $state('');
   let hits = $state<SearchHit[] | null>(null);
-  backCloses(() => searching, () => ((searching = false), (hits = null)));
+  let queryError = $state<string | null>(null);
+  backCloses(() => searching, () => ((searching = false), (hits = null), (queryError = null)));
 
   const v = $derived(nowPlaying.view);
   const status = $derived(statusLabel(v, nowPlaying.tvStatus === 'standby'));
@@ -54,16 +55,26 @@
   async function search(event: SubmitEvent) {
     event.preventDefault();
     const q = query.trim();
-    if (!q) return;
+    if (!q) {
+      queryError = 'Enter a film title to search.';
+      return;
+    }
+    queryError = null;
     error = null;
     busy = true;
     try {
       hits = (await api.search(q)).results;
+      (document.activeElement as HTMLElement | null)?.blur();
     } catch (e) {
       error = describe(e);
     } finally {
       busy = false;
     }
+  }
+
+  function clearQuery() {
+    query = '';
+    queryError = null;
   }
 
   async function attach(hit: SearchHit) {
@@ -175,16 +186,16 @@
 {#if v.can_attach}
   <div class="card">
     {#if !searching}
-      <div class="row">
-        <button type="button" onclick={() => (searching = true)}>What's this?</button>
-        {#if v.open}<span class="muted">Attaching a film closes {v.open.title} as Didn't finish.</span>{/if}
-      </div>
+      <button type="button" onclick={() => (searching = true)}>Match a film</button>
     {:else}
-      <form class="row" onsubmit={search}>
-        <input class="grow" placeholder="Which film is playing?" bind:value={query} required />
+      {#if v.open}<p class="muted">Attaching a film closes {v.open.title} as Didn't finish.</p>{/if}
+      <form class="row" onsubmit={search} novalidate>
+        <input class="grow" placeholder="Which film is playing?" bind:value={query} enterkeyhint="search" oninput={() => (queryError = null)} />
+        {#if query}<button type="button" class="clear" aria-label="Clear search" onclick={clearQuery}>×</button>{/if}
         <button class="primary" type="submit" disabled={busy}>Find</button>
-        <button type="button" onclick={() => ((searching = false), (hits = null))}>Cancel</button>
+        <button type="button" onclick={() => ((searching = false), (hits = null), (queryError = null))}>Cancel</button>
       </form>
+      {#if queryError}<p class="error">{queryError}</p>{/if}
       {#if hits !== null}
         {#if hits.length === 0}
           <p class="muted">No films found</p>
@@ -205,4 +216,5 @@
   .film { display: flex; gap: 0.75rem; align-items: center; text-align: left; background: none; border: 0; padding: 0; }
   .poster { width: 64px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 4px; }
   progress { width: 100%; height: 6px; accent-color: var(--accent); }
+  .clear { padding: 0 0.5rem; flex-shrink: 0; }
 </style>
