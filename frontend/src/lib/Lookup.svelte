@@ -39,12 +39,12 @@
     queryError = null;
     lookup.error = null;
     lookup.busy = true;
+    (document.activeElement as HTMLElement | null)?.blur();
     try {
       lookup.film = null;
       lookup.hitPanel = null;
       lookup.results = (await api.search(q)).results;
       lookup.resultsQuery = q;
-      (document.activeElement as HTMLElement | null)?.blur();
       onupdate();
     } catch (e) {
       lookup.error = describe(e);
