@@ -92,7 +92,12 @@ CREATE TABLE tmdb_miss (         -- negative TMDB cache, <=1-day TTL
   `shown` exclusion TTL moves from `cooldown_days` (30) to a new
   `shown_ttl_days` (14).
 - Migration `migrate_v7` creates the three tables (no `ALTER` of existing
-  columns needed); `SCHEMA` mirrors them for fresh DBs.
+  columns needed); `SCHEMA` mirrors them for fresh DBs. It also cleans up the
+  v6 one-shot model so the pool starts fresh: deletes old
+  `recommendation_item` and `recommendation_batch` rows (a stale 15-card batch
+  would otherwise surface as a "chunk") and transient `shown` exclusions
+  (re-issued at 14 days on surface). User intent survives in `seen`/`dismissed`
+  (permanent) and `not_seen` (30-day) exclusions, `seen_film`, and `diary_entry`.
 
 ## 5. Config (`[recommend]`)
 

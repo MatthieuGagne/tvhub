@@ -95,6 +95,14 @@ def _migrate_v7(conn: Any) -> None:
             key             TEXT PRIMARY KEY,
             fetched_at      TEXT NOT NULL
         );
+        -- Clean up the v6 one-shot model so the pool starts fresh: the old 15-card
+        -- batches/items would otherwise surface as a stale "chunk" and block the
+        -- surface-on-drain flow. User intent survives in recommendation_exclusion
+        -- (seen/dismissed are permanent, not_seen is 30-day) and seen_film/diary_entry;
+        -- only the transient 'shown' rows (re-issued at 14 days on surface) are dropped.
+        DELETE FROM recommendation_item;
+        DELETE FROM recommendation_batch;
+        DELETE FROM recommendation_exclusion WHERE kind = 'shown';
         """
     )
 
@@ -116,7 +124,34 @@ def test_migrate_v6_to_v7_adds_pool_tables(tmp_path):
             "SELECT name FROM sqlite_master WHERE type='table'")}
     assert version == 7
     assert {"recommendation_pool", "film_offer", "tmdb_miss"} <= tables
+
+
+def test_migrate_v6_cleans_up_one_shot_recommendations(tmp_path):
+    path = tmp_path / "v6.db"
+    # Build a v6 database with old one-shot recommendation data: run SCHEMA, set
+    # version 6, insert a film + batch + item + shown/seen exclusions.
+    raw = sqlite3.connect(path)
+    raw.execute("PRAGMA foreign_keys = ON")
+    raw.executescript(db.SCHEMA)
+    raw.execute("DELETE FROM schema_version; INSERT INTO schema_version VALUES (6)")
+    raw.execute("INSERT INTO film (title, fetched_at) VALUES ('old', '1970-01-01T00:00:00+00:00')")
+    raw.execute("INSERT INTO recommendation_batch (created_at, status) VALUES ('2026-01-01', 'ok')")
+    raw.execute(
+        "INSERT INTO recommendation_item (batch_id, position, film_id, title, score, reason, source) "
+        "VALUES (1, 0, 1, 'old', 50.0, 'r', 'tmdb')"
+    )
+    raw.execute("INSERT INTO recommendation_exclusion (film_id, kind, created_at) VALUES (1, 'shown', '2026-01-01')")
+    raw.execute("INSERT INTO recommendation_exclusion (film_id, kind, created_at) VALUES (1, 'seen', '2026-01-01')")
+    raw.commit()
+    raw.close()
+    conn = db.connect(path)
+    assert conn.execute("SELECT COUNT(*) FROM recommendation_batch").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM recommendation_item").fetchone()[0] == 0
+    kinds = {r[0] for r in conn.execute("SELECT kind FROM recommendation_exclusion")}
+    assert kinds == {"seen"}   # 'shown' dropped, permanent 'seen' preserved
 ```
+
+(`test_migration.py` will need `import sqlite3` at the top for the raw v6 setup.)
 
 Use the actual `db.init_schema` by first creating a DB at version 6: open a raw `sqlite3.connect(path)`, run `db.SCHEMA`, then `DELETE FROM schema_version; INSERT INTO schema_version VALUES (6);`, close, then `db.connect(path)` and assert v7. (Read `tests/test_migration.py` to match its existing construction pattern exactly.)
 
