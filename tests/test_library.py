@@ -490,3 +490,142 @@ def test_device_delete(conn) -> None:
         library.upsert_device(conn, "aa:bb:cc:dd:ee:ff", now=NOW)
         library.delete_device(conn, "aa:bb:cc:dd:ee:ff")
     assert library.list_devices(conn) == []
+
+def _pool_row(film_id: int, tmdb_id: int | None, **overrides) -> library.PoolRow:
+    values = dict(
+        film_id=film_id,
+        tmdb_id=tmdb_id,
+        title=f"Film {film_id}",
+        year=2000,
+        slot="new",
+        source="both",
+        taste_score=61.5,
+        director_boost=2.0,
+        genre_penalty=-1.5,
+        code_score=50.0,
+        llm_rank_score=7.25,
+        reason="because",
+        available="tubi",
+        gathered_at=NOW,
+    )
+    values.update(overrides)
+    return library.PoolRow(**values)
+
+
+def test_bank_pool_films_round_trip_preserves_fields(conn) -> None:
+    with conn:
+        a = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
+        b = library.find_or_create_film(conn, title="B", year=2001, tmdb_id=12)
+        row_a = _pool_row(a, 11, code_score=50.0)
+        row_b = _pool_row(
+            b,
+            12,
+            title="B",
+            year=2001,
+            slot="gem",
+            source="llm",
+            taste_score=None,
+            director_boost=None,
+            genre_penalty=None,
+            code_score=80.0,
+            llm_rank_score=None,
+            reason=None,
+            available=None,
+            gathered_at=NOW,
+        )
+        library.bank_pool_films(conn, [row_a, row_b])
+    rows = library.pool_films(conn, "2026-12-16T19:00:00+00:00")
+    assert [r["film_id"] for r in rows] == [b, a]
+    assert tuple(rows[0]) == row_b
+    assert tuple(rows[1]) == row_a
+    assert library.pool_films(conn, LATER) == []
+    assert library.pool_count(conn) == 2
+    assert library.pool_film_ids(conn) == {a, b}
+
+
+def test_bank_pool_films_upserts_existing_film(conn) -> None:
+    with conn:
+        a = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
+        library.bank_pool_films(conn, [_pool_row(a, 11)])
+        library.bank_pool_films(
+            conn, [_pool_row(a, 99, title="Updated", code_score=90.0, gathered_at=LATER)]
+        )
+    assert library.pool_count(conn) == 1
+    row = library.pool_films(conn, NOW)[0]
+    assert (row["film_id"], row["tmdb_id"], row["title"], row["code_score"], row["gathered_at"]) == (
+        a,
+        99,
+        "Updated",
+        90.0,
+        LATER,
+    )
+
+
+def test_delete_pool_films_removes_only_given_ids(conn) -> None:
+    with conn:
+        a = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
+        b = library.find_or_create_film(conn, title="B", year=2000, tmdb_id=12)
+        c = library.find_or_create_film(conn, title="C", year=2000, tmdb_id=13)
+        library.bank_pool_films(conn, [_pool_row(a, 11), _pool_row(b, 12), _pool_row(c, 13)])
+        library.delete_pool_films(conn, [a, a, b])
+    assert library.pool_film_ids(conn) == {c}
+    assert library.pool_count(conn) == 1
+
+
+def test_drop_stale_pool_removes_old_rows_only(conn) -> None:
+    with conn:
+        old = library.find_or_create_film(conn, title="Old", year=2000, tmdb_id=11)
+        fresh = library.find_or_create_film(conn, title="Fresh", year=2000, tmdb_id=12)
+        library.bank_pool_films(
+            conn,
+            [
+                _pool_row(old, 11, gathered_at="2026-12-01T00:00:00+00:00"),
+                _pool_row(fresh, 12, gathered_at=NOW),
+            ],
+        )
+        removed = library.drop_stale_pool(conn, "2026-12-10T00:00:00+00:00")
+    assert removed == 1
+    assert library.pool_film_ids(conn) == {fresh}
+
+
+def test_bank_and_delete_pool_films_use_chunked_statements(conn) -> None:
+    with conn:
+        films = [
+            library.find_or_create_film(conn, title=f"F{i}", year=2000, tmdb_id=1000 + i)
+            for i in range(101)
+        ]
+        rows = [_pool_row(film, 1000 + i) for i, film in enumerate(films)]
+        spy = _StatementSpy(conn)
+        with conn:
+            library.bank_pool_films(spy, rows)
+        assert len(spy.writes) == 2
+        assert library.pool_count(conn) == 101
+        spy = _StatementSpy(conn)
+        with conn:
+            library.delete_pool_films(spy, films)
+        assert len(spy.writes) == 2
+        assert library.pool_count(conn) == 0
+
+
+def test_film_offer_round_trip_and_freshness(conn) -> None:
+    assert library.get_film_offer(conn, "jw1", NOW) is None
+    with conn:
+        library.put_film_offer(conn, "jw1", '{"offers":[]}', NOW)
+    assert library.get_film_offer(conn, "jw1", "2026-12-16T19:00:00+00:00") == '{"offers":[]}'
+    assert library.get_film_offer(conn, "jw1", LATER) is None
+    assert library.get_film_offer(conn, "missing", "2026-12-16T19:00:00+00:00") is None
+    with conn:
+        library.put_film_offer(conn, "jw1", '{"offers":[1]}', LATER)
+    assert library.get_film_offer(conn, "jw1", NOW) == '{"offers":[1]}'
+
+
+def test_tmdb_miss_round_trip_and_ttl(conn) -> None:
+    assert library.get_tmdb_miss(conn, "tt123", NOW) is False
+    with conn:
+        library.put_tmdb_miss(conn, "tt123", NOW)
+    assert library.get_tmdb_miss(conn, "tt123", "2026-12-16T19:00:00+00:00") is True
+    assert library.get_tmdb_miss(conn, "tt123", LATER) is False
+    assert library.get_tmdb_miss(conn, "other", "2026-12-16T19:00:00+00:00") is False
+    with conn:
+        library.put_tmdb_miss(conn, "tt123", LATER)
+    assert library.get_tmdb_miss(conn, "tt123", NOW) is True
