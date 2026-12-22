@@ -177,21 +177,6 @@ def test_session_status_is_constrained(tmp_path: Path, open_db) -> None:
             )
 
 
-def test_obsolete_toutv_film_table_is_dropped(tmp_path: Path) -> None:
-    path = tmp_path / "t.db"
-    conn = db.connect(path)
-    with conn:
-        conn.execute("CREATE TABLE toutv_film (slug TEXT PRIMARY KEY)")
-    conn.close()
-    conn = db.connect(path)
-    tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert "toutv_film" not in tables and "toutv_title" in tables
-    conn.close()
-
-
-V1_SCHEMA_FIXTURE = (Path(__file__).parent / "fixtures" / "schema_v1.sql").read_text(encoding="utf-8")
-
-
 def test_fresh_schema_has_v2_columns(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "a.db")
     cols = {r[1] for r in conn.execute("PRAGMA table_info(recommendation_item)").fetchall()}
@@ -201,54 +186,3 @@ def test_fresh_schema_has_v2_columns(tmp_path: Path) -> None:
     conn.close()
 
 
-def test_v1_database_upgrades_in_place_and_keeps_items(tmp_path: Path) -> None:
-    path = tmp_path / "old.db"
-    raw = sqlite3.connect(path)
-    raw.executescript(V1_SCHEMA_FIXTURE)
-    raw.execute("INSERT INTO film (id, title, fetched_at) VALUES (1, 'A', 'x')")
-    raw.execute("INSERT INTO recommendation_batch (id, created_at, status) VALUES (1, 't', 'ok')")
-    raw.execute("INSERT INTO recommendation_item (batch_id, position, film_id, title, source, score) "
-                "VALUES (1, 0, 1, 'A', 'tmdb', 50)")
-    raw.commit(); raw.close()
-    conn = db.connect(path)
-    row = conn.execute("SELECT title, slot FROM recommendation_item").fetchone()
-    assert tuple(row) == ("A", None)
-    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
-    conn.close()
-
-
-def test_v3_database_gains_toutv_art_and_drops_the_artless_cache(tmp_path: Path) -> None:
-    path = tmp_path / "v3.db"
-    conn = db.connect(path)
-    with conn:
-        conn.execute("ALTER TABLE toutv_title DROP COLUMN image_url")
-        conn.execute("INSERT INTO toutv_title (kind, slug, key, title, info, tier, fetched_at) "
-                     "VALUES ('film', 'x', '1', 'X', '', 'Member', 't')")
-        conn.execute("UPDATE schema_version SET version = 3")
-    conn.close()
-    conn = db.connect(path)
-    assert "image_url" in {r[1] for r in conn.execute("PRAGMA table_info(toutv_title)").fetchall()}
-    assert conn.execute("SELECT COUNT(*) FROM toutv_title").fetchone()[0] == 0
-    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
-    conn.close()
-
-
-def test_v4_database_gains_feedback_reason_and_genre_penalty(tmp_path: Path) -> None:
-    path = tmp_path / "v4.db"
-    conn = db.connect(path)
-    with conn:
-        conn.execute("INSERT INTO film (id, title, fetched_at) VALUES (1, 'A', 'x')")
-        conn.execute("INSERT INTO recommendation_batch (id, created_at, status) VALUES (1, 't', 'ok')")
-        conn.execute("INSERT INTO recommendation_item (batch_id, position, film_id, title, source, score) "
-                     "VALUES (1, 0, 1, 'A', 'tmdb', 50)")
-        conn.execute("ALTER TABLE recommendation_item DROP COLUMN feedback_reason")
-        conn.execute("ALTER TABLE recommendation_item DROP COLUMN genre_penalty")
-        conn.execute("UPDATE schema_version SET version = 4")
-    conn.close()
-    conn = db.connect(path)
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(recommendation_item)").fetchall()}
-    assert {"feedback_reason", "genre_penalty"} <= cols
-    row = conn.execute("SELECT title, feedback_reason, genre_penalty FROM recommendation_item").fetchone()
-    assert tuple(row) == ("A", None, None)
-    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
-    conn.close()

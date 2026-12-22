@@ -11,7 +11,7 @@ def test_missing_file_gives_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert cfg == Config()
     assert cfg.port == 8765
     assert cfg.country == "CA"
-    assert cfg.recommend.batch_size == 15
+    assert cfg.recommend.slot_new + cfg.recommend.slot_gem + cfg.recommend.slot_classic == 15
     assert cfg.recommend.favourite_directors == (
         "Quentin Tarantino",
         "Martin Scorsese",
@@ -69,7 +69,7 @@ def test_recommend_section_is_read(tmp_path: Path) -> None:
     assert cfg.recommend.slot_new == 2
     assert cfg.recommend.slot_gem == 5
     assert cfg.recommend.slot_classic == 3
-    assert cfg.recommend.batch_size == 10
+    assert cfg.recommend.slot_new + cfg.recommend.slot_gem + cfg.recommend.slot_classic == 10
     assert cfg.recommend.fame_votes == 4000
     assert cfg.recommend.new_window_years == 3
     assert cfg.recommend.new_min_votes == 60
@@ -83,7 +83,7 @@ def test_slot_gem_alone_keeps_other_slot_defaults(tmp_path: Path) -> None:
     p.write_text('[recommend]\nslot_gem = 6\n', encoding="utf-8")
     cfg = load_config(p)
     assert cfg.recommend.slot_gem == 6
-    assert cfg.recommend.batch_size == 13
+    assert cfg.recommend.slot_new + cfg.recommend.slot_gem + cfg.recommend.slot_classic == 13
 
 
 def test_service_rank_is_rejected_with_fix(tmp_path: Path) -> None:

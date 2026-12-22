@@ -50,10 +50,6 @@ class RecommendConfig:
     favourite_directors: tuple[str, ...] = DEFAULT_FAVOURITE_DIRECTORS
     cooldown_days: int = 30
 
-    @property
-    def batch_size(self) -> int:
-        return self.slot_new + self.slot_gem + self.slot_classic
-
 
 @dataclass(frozen=True)
 class TursoConfig:
