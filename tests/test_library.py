@@ -432,6 +432,32 @@ def test_new_feedback_clears_the_reason(tmp_path: Path) -> None:
     assert library.get_recommendation_item(conn, item)["feedback_reason"] is None
 
 
+def test_duplicate_dismissal_preserves_reason(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "l.db")
+    with conn:
+        batch = library.create_recommendation_batch(conn, "2026-12-01T00:00:00+00:00", "m")
+        film = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
+        item = _item(conn, film, batch)
+        library.set_recommendation_feedback(conn, item, "dismissed", "2026-12-10T00:00:00+00:00")
+        library.set_feedback_reason(conn, item, "genre")
+        # duplicate/retried dismissal arrives
+        library.set_recommendation_feedback(conn, item, "dismissed", "2026-12-11T00:00:00+00:00")
+    assert library.get_recommendation_item(conn, item)["feedback_reason"] == "genre"
+
+
+def test_feedback_reason_only_writes_while_dismissed(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "l.db")
+    with conn:
+        batch = library.create_recommendation_batch(conn, "2026-12-01T00:00:00+00:00", "m")
+        film = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
+        item = _item(conn, film, batch)
+        library.set_recommendation_feedback(conn, item, "dismissed", "2026-12-10T00:00:00+00:00")
+        assert library.set_feedback_reason(conn, item, "genre") == 1
+        library.set_recommendation_feedback(conn, item, "not_seen", "2026-12-11T00:00:00+00:00")
+        assert library.set_feedback_reason(conn, item, "weak") == 0
+    assert library.get_recommendation_item(conn, item)["feedback_reason"] is None
+
+
 def test_want_films_are_listed_and_not_excluded(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "l.db")
     with conn:

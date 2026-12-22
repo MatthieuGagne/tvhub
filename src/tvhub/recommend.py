@@ -356,7 +356,8 @@ class RecommendationEngine:
                     conn, item["film_id"], "not_seen", now, self._future(self.config.cooldown_days)
                 )
             else:
-                library.set_feedback_reason(conn, item_id, reason)
+                if library.set_feedback_reason(conn, item_id, reason) == 0:
+                    raise Conflict("a reason only follows Not interested")
             updated = library.get_recommendation_item(conn, item_id)
         return {"item": dict(updated) if updated else None}
 

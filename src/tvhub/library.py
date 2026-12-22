@@ -818,15 +818,22 @@ def get_recommendation_item(conn: sqlite3.Connection, item_id: int) -> sqlite3.R
 def set_recommendation_feedback(
     conn: sqlite3.Connection, item_id: int, status: str, now: str
 ) -> None:
-    """Record feedback; a new answer clears any earlier Not interested reason."""
+    """Record feedback; a *changed* answer clears an earlier reason, a re-post of the
+    same status keeps it (fixes the concurrent-refresh reason race, #126 R8)."""
     conn.execute(
-        "UPDATE recommendation_item SET feedback = ?, feedback_at = ?, feedback_reason = NULL WHERE id = ?",
-        (status, now, item_id),
+        "UPDATE recommendation_item SET feedback = ?, feedback_at = ?, "
+        "feedback_reason = CASE WHEN feedback = ? THEN feedback_reason ELSE NULL END "
+        "WHERE id = ?",
+        (status, now, status, item_id),
     )
 
 
-def set_feedback_reason(conn: sqlite3.Connection, item_id: int, reason: str) -> None:
-    conn.execute("UPDATE recommendation_item SET feedback_reason = ? WHERE id = ?", (reason, item_id))
+def set_feedback_reason(conn: sqlite3.Connection, item_id: int, reason: str) -> int:
+    cur = conn.execute(
+        "UPDATE recommendation_item SET feedback_reason = ? WHERE id = ? AND feedback = 'dismissed'",
+        (reason, item_id),
+    )
+    return cur.rowcount
 
 
 def genre_feedback(conn: sqlite3.Connection, since: str) -> list[sqlite3.Row]:
