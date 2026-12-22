@@ -88,7 +88,7 @@ class FeedbackBody(BaseModel):
 
 
 class ReasonBody(BaseModel):
-    reason: Literal["known", "genre", "mood", "weak"]
+    reason: Literal["known", "mood", "weak"]
 
 
 class ServiceItem(BaseModel):

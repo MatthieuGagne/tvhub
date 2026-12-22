@@ -133,8 +133,7 @@ CREATE TABLE IF NOT EXISTS recommendation_item (
     llm_rank_score REAL,
     vote_average REAL,
     vote_count INTEGER,
-    feedback_reason TEXT CHECK (feedback_reason IN ('known', 'genre', 'weak')),
-    genre_penalty REAL
+    feedback_reason TEXT CHECK (feedback_reason IN ('known', 'weak'))
 );
 CREATE TABLE IF NOT EXISTS recommendation_exclusion (
     film_id INTEGER PRIMARY KEY REFERENCES film(id),
@@ -172,7 +171,6 @@ CREATE TABLE IF NOT EXISTS recommendation_pool (
     source          TEXT NOT NULL CHECK (source IN ('llm','tmdb','both')),
     taste_score     REAL,
     director_boost  REAL,
-    genre_penalty   REAL,
     code_score      REAL NOT NULL,
     llm_rank_score  REAL,
     reason          TEXT,
@@ -193,7 +191,7 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 
 def _migrate_v7(conn: Any) -> None:
@@ -238,10 +236,84 @@ def _migrate_v7(conn: Any) -> None:
     )
 
 
+def _migrate_v8(conn: Any) -> None:
+    """Drop the "Not my genre" penalty: no genre_penalty column, no 'genre' reason."""
+    conn.executescript(
+        """
+        CREATE TABLE recommendation_item_new (
+            id INTEGER PRIMARY KEY,
+            batch_id INTEGER NOT NULL REFERENCES recommendation_batch(id),
+            position INTEGER NOT NULL,
+            film_id INTEGER NOT NULL REFERENCES film(id),
+            title TEXT NOT NULL,
+            year INTEGER,
+            poster_url TEXT,
+            available TEXT,
+            source TEXT NOT NULL CHECK (source IN ('llm', 'letterboxd', 'tmdb', 'both')),
+            score REAL NOT NULL,
+            pool_score REAL,
+            llm_confidence REAL,
+            reason TEXT NOT NULL DEFAULT '',
+            feedback TEXT CHECK (feedback IN ('seen', 'not_seen', 'dismissed')),
+            feedback_at TEXT,
+            slot TEXT CHECK (slot IN ('new', 'gem', 'classic')),
+            taste_score REAL,
+            director_boost REAL,
+            llm_rank_score REAL,
+            vote_average REAL,
+            vote_count INTEGER,
+            feedback_reason TEXT CHECK (feedback_reason IN ('known', 'weak'))
+        );
+        INSERT INTO recommendation_item_new
+            (id, batch_id, position, film_id, title, year, poster_url, available, source, score,
+             pool_score, llm_confidence, reason, feedback, feedback_at, slot, taste_score,
+             director_boost, llm_rank_score, vote_average, vote_count, feedback_reason)
+        SELECT id, batch_id, position, film_id, title, year, poster_url, available, source, score,
+               pool_score, llm_confidence, reason, feedback, feedback_at, slot, taste_score,
+               director_boost, llm_rank_score, vote_average, vote_count,
+               CASE WHEN feedback_reason = 'genre' THEN NULL ELSE feedback_reason END
+        FROM recommendation_item;
+        DROP TABLE recommendation_item;
+        ALTER TABLE recommendation_item_new RENAME TO recommendation_item;
+
+        -- The old code_score already had the genre penalty subtracted; restore it before
+        -- dropping the column so banked pool entries keep their real score.
+        UPDATE recommendation_pool
+           SET code_score = CASE WHEN taste_score IS NOT NULL
+                                 THEN MIN(100.0, taste_score + COALESCE(director_boost, 0.0))
+                                 ELSE code_score END;
+        CREATE TABLE recommendation_pool_new (
+            film_id         INTEGER PRIMARY KEY REFERENCES film(id),
+            tmdb_id         INTEGER,
+            title           TEXT NOT NULL,
+            year            INTEGER,
+            slot            TEXT NOT NULL CHECK (slot IN ('new','gem','classic')),
+            source          TEXT NOT NULL CHECK (source IN ('llm','tmdb','both')),
+            taste_score     REAL,
+            director_boost  REAL,
+            code_score      REAL NOT NULL,
+            llm_rank_score  REAL,
+            reason          TEXT,
+            available       TEXT,
+            gathered_at     TEXT NOT NULL
+        );
+        INSERT INTO recommendation_pool_new
+            (film_id, tmdb_id, title, year, slot, source, taste_score, director_boost,
+             code_score, llm_rank_score, reason, available, gathered_at)
+        SELECT film_id, tmdb_id, title, year, slot, source, taste_score, director_boost,
+               code_score, llm_rank_score, reason, available, gathered_at
+        FROM recommendation_pool;
+        DROP TABLE recommendation_pool;
+        ALTER TABLE recommendation_pool_new RENAME TO recommendation_pool;
+        UPDATE schema_version SET version = 8;
+        """
+    )
+
+
 # Forward migrations, keyed by the schema version they bring the database TO.
 # To add a migration, bump SCHEMA_VERSION and add an entry here; init_schema runs every entry
 # above the database's current version in order. Each migration must update schema_version itself.
-MIGRATIONS: dict[int, Callable[[Any], None]] = {7: _migrate_v7}
+MIGRATIONS: dict[int, Callable[[Any], None]] = {7: _migrate_v7, 8: _migrate_v8}
 
 
 def _seed_defaults(conn: Any) -> None:

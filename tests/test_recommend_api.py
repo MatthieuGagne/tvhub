@@ -247,11 +247,18 @@ def _dismissed_item(client: TestClient) -> int:
 def test_reason_is_stored_and_can_be_replaced(tmp_path: Path) -> None:
     client = make_client(tmp_path, FakeLLM(RESPONSES), [])
     item_id = _dismissed_item(client)
-    r = client.post(f"/api/recommendations/{item_id}/reason", json={"reason": "genre"})
+    r = client.post(f"/api/recommendations/{item_id}/reason", json={"reason": "known"})
     assert r.status_code == 200
-    assert (r.json()["item"]["feedback"], r.json()["item"]["feedback_reason"]) == ("dismissed", "genre")
+    assert (r.json()["item"]["feedback"], r.json()["item"]["feedback_reason"]) == ("dismissed", "known")
     r = client.post(f"/api/recommendations/{item_id}/reason", json={"reason": "weak"})
     assert r.json()["item"]["feedback_reason"] == "weak"
+
+
+def test_genre_reason_is_no_longer_accepted(tmp_path: Path) -> None:
+    client = make_client(tmp_path, FakeLLM(RESPONSES), [])
+    item_id = _dismissed_item(client)
+    r = client.post(f"/api/recommendations/{item_id}/reason", json={"reason": "genre"})
+    assert r.status_code == 422
 
 
 def test_not_in_the_mood_moves_the_film_to_maybe_later(tmp_path: Path) -> None:

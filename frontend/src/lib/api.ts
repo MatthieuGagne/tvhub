@@ -177,8 +177,7 @@ export type RecommendationItem = {
   llm_rank_score: number | null;
   vote_average: number | null;
   vote_count: number | null;
-  feedback_reason: 'known' | 'genre' | 'weak' | null;
-  genre_penalty: number | null;
+  feedback_reason: 'known' | 'weak' | null;
   feedback: 'seen' | 'not_seen' | 'dismissed' | null;
   feedback_at: string | null;
   batch_created_at?: string;
@@ -206,7 +205,7 @@ export type Recommendations = {
   maybe_later: RecommendationItem[];
   queue_size: number;
 };
-export type NotInterestedReason = 'known' | 'genre' | 'mood' | 'weak';
+export type NotInterestedReason = 'known' | 'mood' | 'weak';
 export type RecommendationFeedbackBody = {
   status: 'seen' | 'not_seen' | 'dismissed';
   watched_date?: string;

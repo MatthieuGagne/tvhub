@@ -397,27 +397,8 @@ def _item(conn, film_id: int, batch_id: int) -> int:
         position=1, film_id=film_id, title="T", year=2000, poster_url=None, available=None,
         source="tmdb", score=50.0, pool_score=None, llm_confidence=None, reason="r", slot="gem",
         taste_score=50.0, director_boost=0.0, llm_rank_score=None, vote_average=7.0, vote_count=500,
-        genre_penalty=None,
     )])
     return conn.execute("SELECT MAX(id) FROM recommendation_item").fetchone()[0]
-
-
-def test_genre_feedback_lists_recent_genre_dismissals_only(tmp_path: Path) -> None:
-    conn = db.connect(tmp_path / "l.db")
-    with conn:
-        batch = library.create_recommendation_batch(conn, "2026-12-01T00:00:00+00:00", "m")
-        a = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
-        b = library.find_or_create_film(conn, title="B", year=2000, tmdb_id=12)
-        c = library.find_or_create_film(conn, title="C", year=2000, tmdb_id=13)
-        ia, ib, ic = _item(conn, a, batch), _item(conn, b, batch), _item(conn, c, batch)
-        library.set_recommendation_feedback(conn, ia, "dismissed", "2026-12-10T00:00:00+00:00")
-        library.set_feedback_reason(conn, ia, "genre")
-        library.set_recommendation_feedback(conn, ib, "dismissed", "2026-12-10T00:00:00+00:00")
-        library.set_feedback_reason(conn, ib, "weak")
-        library.set_recommendation_feedback(conn, ic, "dismissed", "2026-09-01T00:00:00+00:00")
-        library.set_feedback_reason(conn, ic, "genre")
-    rows = library.genre_feedback(conn, "2026-10-21T00:00:00+00:00")
-    assert [(r["tmdb_id"], r["feedback_at"]) for r in rows] == [(11, "2026-12-10T00:00:00+00:00")]
 
 
 def test_new_feedback_clears_the_reason(tmp_path: Path) -> None:
@@ -427,7 +408,7 @@ def test_new_feedback_clears_the_reason(tmp_path: Path) -> None:
         film = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
         item = _item(conn, film, batch)
         library.set_recommendation_feedback(conn, item, "dismissed", "2026-12-10T00:00:00+00:00")
-        library.set_feedback_reason(conn, item, "genre")
+        library.set_feedback_reason(conn, item, "weak")
         library.set_recommendation_feedback(conn, item, "not_seen", "2026-12-11T00:00:00+00:00")
     assert library.get_recommendation_item(conn, item)["feedback_reason"] is None
 
@@ -439,10 +420,10 @@ def test_duplicate_dismissal_preserves_reason(tmp_path: Path) -> None:
         film = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
         item = _item(conn, film, batch)
         library.set_recommendation_feedback(conn, item, "dismissed", "2026-12-10T00:00:00+00:00")
-        library.set_feedback_reason(conn, item, "genre")
+        library.set_feedback_reason(conn, item, "weak")
         # duplicate/retried dismissal arrives
         library.set_recommendation_feedback(conn, item, "dismissed", "2026-12-11T00:00:00+00:00")
-    assert library.get_recommendation_item(conn, item)["feedback_reason"] == "genre"
+    assert library.get_recommendation_item(conn, item)["feedback_reason"] == "weak"
 
 
 def test_feedback_reason_only_writes_while_dismissed(tmp_path: Path) -> None:
@@ -452,7 +433,7 @@ def test_feedback_reason_only_writes_while_dismissed(tmp_path: Path) -> None:
         film = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
         item = _item(conn, film, batch)
         library.set_recommendation_feedback(conn, item, "dismissed", "2026-12-10T00:00:00+00:00")
-        assert library.set_feedback_reason(conn, item, "genre") == 1
+        assert library.set_feedback_reason(conn, item, "weak") == 1
         library.set_recommendation_feedback(conn, item, "not_seen", "2026-12-11T00:00:00+00:00")
         assert library.set_feedback_reason(conn, item, "weak") == 0
     assert library.get_recommendation_item(conn, item)["feedback_reason"] is None
@@ -527,7 +508,6 @@ def _pool_row(film_id: int, tmdb_id: int | None, **overrides) -> library.PoolRow
         source="both",
         taste_score=61.5,
         director_boost=2.0,
-        genre_penalty=-1.5,
         code_score=50.0,
         llm_rank_score=7.25,
         reason="because",
@@ -552,7 +532,6 @@ def test_bank_pool_films_round_trip_preserves_fields(conn) -> None:
             source="llm",
             taste_score=None,
             director_boost=None,
-            genre_penalty=None,
             code_score=80.0,
             llm_rank_score=None,
             reason=None,

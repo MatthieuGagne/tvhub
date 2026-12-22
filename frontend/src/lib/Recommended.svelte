@@ -28,7 +28,6 @@
   const WHY_MS = 6000;
   const REASONS: [NotInterestedReason, string][] = [
     ['known', 'Already know it'],
-    ['genre', 'Not my genre'],
     ['mood', 'Not in the mood'],
     ['weak', 'Looks weak'],
   ];

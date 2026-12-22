@@ -1,5 +1,5 @@
 from tvhub.library import FilmMeta
-from tvhub.taste import DiaryFilm, build_weights, genre_penalties, genre_penalty, love_seeds, normalized_fits, raw_fit
+from tvhub.taste import DiaryFilm, build_weights, love_seeds, normalized_fits, raw_fit
 
 
 def m(i, directors=(), cast=(), keywords=(), release="1990-01-01"):
@@ -77,25 +77,3 @@ def test_malformed_release_date_yields_no_decade():
 def test_abandoned_film_weighs_minus_three_even_when_rated():
     w = build_weights([DiaryFilm(m(1, keywords=((1, "a"),)), 4.5, True, "Quit", abandoned=True)])
     assert w.keywords[1] == -3.0
-
-
-def test_genre_penalty_fades_linearly_over_60_days():
-    assert genre_penalties([(("Romance",), 0)]) == {"Romance": 1.0}
-    assert genre_penalties([(("Romance",), 30)]) == {"Romance": 0.5}
-    assert genre_penalties([(("Romance",), 60)]) == {}
-
-
-def test_genre_penalty_splits_across_genres_and_stacks():
-    p = genre_penalties([(("Comedy", "Romance"), 0), (("Romance",), 0)])
-    assert p == {"Comedy": 0.5, "Romance": 1.5}
-    assert genre_penalty(("Horror", "Comedy"), p) == 10.0
-    assert genre_penalty(("Romance",), p) == 30.0
-
-
-def test_genre_penalty_is_capped_at_40():
-    p = genre_penalties([(("Romance",), 0)] * 5)
-    assert genre_penalty(("Romance",), p) == 40.0
-
-
-def test_answer_without_genres_is_ignored():
-    assert genre_penalties([((), 0)]) == {}

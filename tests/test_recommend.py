@@ -937,53 +937,11 @@ def test_persist_batches_item_and_exclusion_inserts(tmp_path: Path, monkeypatch,
     exclusion_inserts = [sql for sql in final if "INSERT INTO recommendation_exclusion" in sql]
     pool_deletes = [sql for sql in final if "DELETE FROM recommendation_pool" in sql]
     assert len(item_inserts) == 1
-    assert item_inserts[0].count("?") == 19 * count
+    assert item_inserts[0].count("?") == 18 * count
     assert len(exclusion_inserts) == 1
     assert exclusion_inserts[0].count("?") == 4 * count
     assert len(pool_deletes) == 1
     assert pool_deletes[0].count("?") == count
-
-
-def _two_gems(tmdb: StubTmdb):
-    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
-    recs = [
-        add_movie(tmdb, 301, "Romcom", 1999, votes=500, release_date="1999-01-01"),
-        add_movie(tmdb, 302, "Thriller", 1998, votes=500, release_date="1998-01-01"),
-    ]
-    tmdb.movies[301] = replace(tmdb.movies[301], genres=("Romance",))
-    tmdb.movies[302] = replace(tmdb.movies[302], genres=("Thriller",))
-    tmdb.recs[1] = recs
-    return recs
-
-
-def test_not_my_genre_penalises_that_genre_in_later_batches(tmp_path: Path):
-    tmdb = StubTmdb()
-    recs = _two_gems(tmdb)
-    tmdb.movies[401] = make_details(401, "Old Romance", 1995, votes=500)
-    tmdb.movies[401] = replace(tmdb.movies[401], genres=("Romance",))
-    jw = FakeJustWatch(jw_hits(*[(m.tmdb_id, m.title, m.year, (TUBI,)) for m in recs]))
-    llm = FakeLLM([{"proposals": []}, DeepSeekError("down")])
-    cfg = RecommendConfig(
-        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30,
-        chunk_size=2, pool_floor=2,
-    )
-    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
-    seed_film(tmp_path)
-    conn = db.connect(tmp_path / "r.db")
-    with conn:
-        batch = library.create_recommendation_batch(conn, "2026-12-10T00:00:00+00:00", "m")
-        film = library.find_or_create_film(conn, title="Old Romance", year=1995, tmdb_id=401)
-        library.add_recommendation_items(conn, batch, [library.ItemRow(
-            1, film, "Old Romance", 1995, None, None, "tmdb", 50.0, None, None, "", "gem",
-            50.0, 0.0, None, 7.0, 500, None)])
-        item = conn.execute("SELECT MAX(id) FROM recommendation_item").fetchone()[0]
-        library.set_recommendation_feedback(conn, item, "dismissed", "2026-12-20T12:00:00+00:00")
-        library.set_feedback_reason(conn, item, "genre")
-    conn.close()
-    items = {i["title"]: i for i in engine.refresh()["items"]}
-    assert items["Romcom"]["genre_penalty"] == 20.0
-    assert items["Thriller"]["genre_penalty"] == 0.0
-    assert items["Romcom"]["score"] < items["Thriller"]["score"]
 
 
 def test_abandoned_film_counts_against_its_features(tmp_path: Path):
@@ -1208,7 +1166,6 @@ def bank_pool(
                         source="tmdb",
                         taste_score=80.0,
                         director_boost=0.0,
-                        genre_penalty=0.0,
                         code_score=80.0 - i,
                         llm_rank_score=100.0 - i,
                         reason=f"reason {i}",

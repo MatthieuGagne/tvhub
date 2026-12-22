@@ -10,10 +10,21 @@ STUB = "1970-01-01T00:00:00+00:00"
 
 
 def _make_v6_database(path: Path) -> None:
-    """Create a v6 database by running SCHEMA without the v7 tables, pinned at version 6."""
+    """Create a v6 database by running SCHEMA without the v7 tables, pinned at version 6.
+
+    The recommendation_item definition is put back to the v7-era shape (genre reason and
+    genre_penalty column) so the forward migrations still see the columns they rewrite.
+    """
     pool = db.SCHEMA.index("CREATE TABLE IF NOT EXISTS recommendation_pool")
     version = db.SCHEMA.index("CREATE TABLE IF NOT EXISTS schema_version")
     v6_schema = db.SCHEMA[:pool] + db.SCHEMA[version:]
+    new_tail = "    feedback_reason TEXT CHECK (feedback_reason IN ('known', 'weak'))\n);"
+    old_tail = (
+        "    feedback_reason TEXT CHECK (feedback_reason IN ('known', 'genre', 'weak')),\n"
+        "    genre_penalty REAL\n);"
+    )
+    assert new_tail in v6_schema
+    v6_schema = v6_schema.replace(new_tail, old_tail, 1)
     raw = sqlite3.connect(path)
     raw.executescript(v6_schema)
     raw.execute("DELETE FROM schema_version")
@@ -72,7 +83,7 @@ def test_migrate_v6_to_v7_adds_pool_tables(tmp_path: Path) -> None:
         version = conn.execute("SELECT version FROM schema_version").fetchone()["version"]
         tables = {r["name"] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table'")}
-    assert version == 7
+    assert version == db.SCHEMA_VERSION
     assert {"recommendation_pool", "film_offer", "tmdb_miss"} <= tables
 
 
@@ -81,7 +92,7 @@ def test_fresh_database_has_v7_pool_tables(tmp_path: Path) -> None:
     version = conn.execute("SELECT version FROM schema_version").fetchone()["version"]
     tables = {r["name"] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
-    assert version == 7
+    assert version == db.SCHEMA_VERSION
     assert {"recommendation_pool", "film_offer", "tmdb_miss"} <= tables
 
 
@@ -106,3 +117,43 @@ def test_migrate_v6_cleans_up_one_shot_recommendations(tmp_path: Path) -> None:
     assert conn.execute("SELECT COUNT(*) FROM recommendation_item").fetchone()[0] == 0
     kinds = {r[0] for r in conn.execute("SELECT kind FROM recommendation_exclusion")}
     assert kinds == {"seen"}  # 'shown' dropped, permanent 'seen' preserved
+
+
+def test_migrate_v7_to_v8_drops_genre_penalty(tmp_path: Path) -> None:
+    path = tmp_path / "v7.db"
+    _make_v6_database(path)
+    raw = sqlite3.connect(path)
+    db.MIGRATIONS[7](raw)
+    raw.execute("PRAGMA foreign_keys = ON")
+    raw.execute("INSERT INTO film (title, tmdb_id, fetched_at) VALUES ('A', 11, ?)", (STUB,))
+    raw.execute("INSERT INTO film (title, tmdb_id, fetched_at) VALUES ('B', 12, ?)", (STUB,))
+    raw.execute("INSERT INTO recommendation_batch (created_at, status) VALUES ('2026-12-01', 'ok')")
+    raw.execute(
+        "INSERT INTO recommendation_item (batch_id, position, film_id, title, score, reason, source, "
+        "feedback, feedback_reason, genre_penalty) "
+        "VALUES (1, 0, 1, 'A', 50.0, 'r', 'tmdb', 'dismissed', 'genre', 20.0)"
+    )
+    raw.execute(
+        "INSERT INTO recommendation_item (batch_id, position, film_id, title, score, reason, source, "
+        "feedback, feedback_reason) VALUES (1, 1, 2, 'B', 60.0, 'r', 'tmdb', 'dismissed', 'known')"
+    )
+    raw.execute(
+        "INSERT INTO recommendation_pool (film_id, tmdb_id, title, slot, source, taste_score, "
+        "director_boost, genre_penalty, code_score, gathered_at) "
+        "VALUES (2, 12, 'B', 'gem', 'tmdb', 70.0, 5.0, 15.0, 60.0, '2026-12-01T00:00:00+00:00')"
+    )
+    raw.commit()
+    raw.close()
+    conn = db.connect(path)
+    with conn:
+        version = conn.execute("SELECT version FROM schema_version").fetchone()[0]
+        item_cols = {r[1] for r in conn.execute("PRAGMA table_info(recommendation_item)")}
+        pool_cols = {r[1] for r in conn.execute("PRAGMA table_info(recommendation_pool)")}
+        reasons = [tuple(r) for r in conn.execute(
+            "SELECT feedback, feedback_reason FROM recommendation_item ORDER BY position")]
+        pool = [dict(r) for r in conn.execute("SELECT film_id, code_score FROM recommendation_pool")]
+    assert version == 8
+    assert "genre_penalty" not in item_cols
+    assert "genre_penalty" not in pool_cols
+    assert reasons == [("dismissed", None), ("dismissed", "known")]
+    assert pool == [{"film_id": 2, "code_score": 75.0}]

@@ -2,7 +2,7 @@
 
 Ordered list of open GitHub issues; work top-down (row order is the priority). GitHub holds the details, this file holds the order.
 
-Keep it current: when an issue closes, delete its row; when one is filed, insert it at its rank. Last full review: 2026-12-20.
+Keep it current: when an issue closes, delete its row; when one is filed, insert it at its rank. Last full review: 2026-12-21.
 
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
@@ -26,7 +26,10 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
 | #64 Availability on playlist cards | Needs per-film storage and a background refresh | L | — |
 | **Later** ||||
+| **Music & YouTube on the TV** ||||
 | #74 YouTube search from the phone | Researched: Data API search + video deep link | M | — |
+| #132 Open a YouTube Music playlist on the TV | Play my music without the remote; needs playlist source + playlist deep-link check | M | #74 |
+| #133 Now Playing shows music casting from my phone | Notification listener; the phone is the only source of "what's playing" | M | — |
 | #12 Crave search fallback | The `Lit_` key approach is fragile | M | — |
 | #44 VF badge and rental fallback | Nice to have | M | — |
 | #91 Share to tvhub | Low priority | M | #52 |
