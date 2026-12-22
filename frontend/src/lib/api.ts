@@ -204,6 +204,7 @@ export type Recommendations = {
   batch: RecommendationBatch | null;
   items: RecommendationItem[];
   maybe_later: RecommendationItem[];
+  queue_size: number;
 };
 export type NotInterestedReason = 'known' | 'genre' | 'mood' | 'weak';
 export type RecommendationFeedbackBody = {
