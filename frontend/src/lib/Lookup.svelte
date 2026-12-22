@@ -131,6 +131,8 @@
   <div class="row">
     <input class="grow" placeholder="Search films by title" bind:value={lookup.query} enterkeyhint="search" oninput={() => (queryError = null)} />
     {#if lookup.query}<button type="button" class="clear" aria-label="Clear search" onclick={clearQuery}>×</button>{/if}
+  </div>
+  <div class="row">
     <button class="primary" type="submit" disabled={lookup.busy}>Find</button>
   </div>
   {#if queryError}<p class="error">{queryError}</p>{/if}

@@ -189,11 +189,15 @@
       <button type="button" onclick={() => (searching = true)}>Match a film</button>
     {:else}
       {#if v.open}<p class="muted">Attaching a film closes {v.open.title} as Didn't finish.</p>{/if}
-      <form class="row" onsubmit={search} novalidate>
-        <input class="grow" placeholder="Which film is playing?" bind:value={query} enterkeyhint="search" oninput={() => (queryError = null)} />
-        {#if query}<button type="button" class="clear" aria-label="Clear search" onclick={clearQuery}>×</button>{/if}
-        <button class="primary" type="submit" disabled={busy}>Find</button>
-        <button type="button" onclick={() => ((searching = false), (hits = null), (queryError = null))}>Cancel</button>
+      <form class="find-form" onsubmit={search} novalidate>
+        <div class="row">
+          <input class="grow" placeholder="Which film is playing?" bind:value={query} enterkeyhint="search" oninput={() => (queryError = null)} />
+          {#if query}<button type="button" class="clear" aria-label="Clear search" onclick={clearQuery}>×</button>{/if}
+        </div>
+        <div class="row">
+          <button class="primary" type="submit" disabled={busy}>Find</button>
+          <button type="button" onclick={() => ((searching = false), (hits = null), (queryError = null))}>Cancel</button>
+        </div>
       </form>
       {#if queryError}<p class="error">{queryError}</p>{/if}
       {#if hits !== null}
@@ -217,4 +221,5 @@
   .poster { width: 64px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 4px; }
   progress { width: 100%; height: 6px; accent-color: var(--accent); }
   .clear { padding: 0 0.5rem; flex-shrink: 0; }
+  .find-form { display: grid; gap: 0.5rem; min-width: 0; }
 </style>
