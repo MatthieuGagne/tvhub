@@ -1,4 +1,5 @@
 import json
+import threading
 from collections import Counter
 from dataclasses import replace
 from datetime import date
@@ -1246,18 +1247,52 @@ def test_chunk_never_surfaces_below_ten(tmp_path: Path, monkeypatch):
     conn.close()
 
     assert engine._surface() is None
-    refilled: list[bool] = []
-    monkeypatch.setattr(engine, "_refill", lambda: refilled.append(True))
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_pipeline(batch_id: int, *, return_undrained: bool) -> None:
+        assert return_undrained is False
+        started.set()
+        release.wait(5)
+
+    monkeypatch.setattr(engine, "_run_pipeline", fake_pipeline)
     latest = engine.latest()
     assert latest["status"] == "running"
     assert latest["items"] == []
-    assert refilled == [True]
+    assert started.wait(5)
+    assert not release.is_set()
+    release.set()
     conn = db.connect(tmp_path / "r.db")
     try:
         assert conn.execute("SELECT COUNT(*) AS n FROM recommendation_item").fetchone()["n"] == 0
         assert library.pool_count(conn) == 9
     finally:
         conn.close()
+
+
+def test_previous_failed_attempt_does_not_block_auto_surface(tmp_path: Path):
+    cfg = RecommendConfig(favourite_directors=())
+    engine, _, _ = make_engine(tmp_path, FakeLLM([]), config=cfg)
+    conn = db.connect(tmp_path / "r.db")
+    with conn:
+        ok_id = library.create_recommendation_batch(conn, engine.now(), cfg.model)
+        library.finish_recommendation_batch(conn, ok_id, "ok")
+        failed_id = library.create_recommendation_batch(conn, engine.now(), cfg.model)
+        library.finish_recommendation_batch(conn, failed_id, "failed", "refill boom")
+    conn.close()
+    bank_pool(
+        tmp_path,
+        engine,
+        10,
+        slots=["new"] * 3 + ["gem"] * 5 + ["classic"] * 2,
+    )
+
+    latest = engine.latest()
+    assert latest["status"] == "ok"
+    assert latest["batch"]["id"] not in (ok_id, failed_id)
+    assert latest["batch"]["status"] == "ok"
+    assert len(latest["items"]) == 10
+    assert latest["queue_size"] == 0
 
 
 def test_drained_chunk_auto_surfaces_next_chunk(tmp_path: Path):

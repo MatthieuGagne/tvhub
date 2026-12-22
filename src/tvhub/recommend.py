@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import sqlite3
+import threading
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -303,13 +304,7 @@ class RecommendationEngine:
         batch = dict(ok) if ok else None
         if batch is not None and batch["stats"] is not None:
             batch["stats"] = json.loads(batch["stats"])
-        if (
-            running is None
-            and ok is not None
-            and not items
-            and attempt is not None
-            and attempt["status"] == "ok"
-        ):
+        if running is None and ok is not None and not items:
             # Current chunk drained: surface the next one, else refill first.
             surfaced = self._surface()
             if surfaced is None:
@@ -413,12 +408,22 @@ class RecommendationEngine:
             raise
 
     def _start_refill_in_background(self) -> None:
-        """Auto-refill after a drained chunk. Runs synchronously for the GET; the frontend polls."""
+        """Auto-refill after a drained chunk without blocking the GET; the frontend polls."""
         try:
             batch_id = self.start_refresh()
-            self._run_pipeline(batch_id, return_undrained=False)
         except Exception as e:
-            log.warning("automatic recommendation refill failed: %s", e)
+            log.warning("automatic recommendation refill failed to start: %s", e)
+            return
+
+        def run() -> None:
+            try:
+                self._run_pipeline(batch_id, return_undrained=False)
+            except Exception as e:
+                log.warning("automatic recommendation refill %d failed: %s", batch_id, e)
+
+        threading.Thread(
+            target=run, name=f"recommend-refill-{batch_id}", daemon=True
+        ).start()
 
     def _queue_size(self) -> int:
         with self._db() as conn:
