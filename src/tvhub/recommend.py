@@ -963,42 +963,55 @@ class RecommendationEngine:
             slot: (self.config.refill_budget * sizes[slot]) // self.config.chunk_size
             for slot in SLOTS
         }
+        target = {
+            slot: (self.config.pool_target * sizes[slot]) // self.config.chunk_size
+            for slot in SLOTS
+        }
         banked: list[library.PoolRow] = []
+        banked_per_slot: dict[Slot, int] = {slot: 0 for slot in SLOTS}
         used: set[int] = set()
         fresh_after = self._future(-self.config.pool_max_age_days)
-        for slot in SLOTS:
-            if len(banked) >= self.config.pool_target:
-                break
-            in_slot = sorted(
-                (c for c in candidates.values() if c.slot == slot),
-                key=lambda c: (-c.code_score, c.tmdb_id),
-            )
-            checked = 0
-            for c in in_slot:
-                if checked >= budget[slot] or len(banked) >= self.config.pool_target:
+        # One connection across the availability loop (mirrors _persist's commit-per-film pattern):
+        # offer-cache reads/writes and film creation all happen here instead of reopening per candidate.
+        with self._db() as conn:
+            for slot in SLOTS:
+                if len(banked) >= self.config.pool_target:
                     break
-                if c.tmdb_id in used or c.tmdb_id in existing_pool_tmdb:
-                    continue
-                checked += 1
-                found = self._resolve_for_refill(c, fresh_after)
-                if found is None:
-                    continue
-                resolved, _offers = found
-                if resolved.tmdb_id in excluded_tmdb or plain(resolved.title) in excluded_titles:
-                    continue
-                if resolved.tmdb_id in used:
-                    continue
-                avail = tuple(sid for sid in resolved.available if sid in subscribed)
-                if not avail:
-                    continue
-                used.add(c.tmdb_id)
-                used.add(resolved.tmdb_id)
-                row = self._pool_row(c, resolved, avail, existing_pool)
-                if row is None:
-                    continue
-                existing_pool.add(row.film_id)
-                existing_pool_tmdb.add(c.tmdb_id)
-                banked.append(row)
+                in_slot = sorted(
+                    (c for c in candidates.values() if c.slot == slot),
+                    key=lambda c: (-c.code_score, c.tmdb_id),
+                )
+                checked = 0
+                for c in in_slot:
+                    if (
+                        checked >= budget[slot]
+                        or banked_per_slot[slot] >= target[slot]
+                        or len(banked) >= self.config.pool_target
+                    ):
+                        break
+                    if c.tmdb_id in used or c.tmdb_id in existing_pool_tmdb:
+                        continue
+                    checked += 1
+                    found = self._resolve_for_refill(conn, c, fresh_after)
+                    if found is None:
+                        continue
+                    resolved, _offers = found
+                    if resolved.tmdb_id in excluded_tmdb or plain(resolved.title) in excluded_titles:
+                        continue
+                    if resolved.tmdb_id in used:
+                        continue
+                    avail = tuple(sid for sid in resolved.available if sid in subscribed)
+                    if not avail:
+                        continue
+                    used.add(c.tmdb_id)
+                    used.add(resolved.tmdb_id)
+                    row = self._pool_row(conn, c, resolved, avail, existing_pool)
+                    if row is None:
+                        continue
+                    existing_pool.add(row.film_id)
+                    existing_pool_tmdb.add(c.tmdb_id)
+                    banked_per_slot[slot] += 1
+                    banked.append(row)
 
         ranked_rows = self._rank_pool(banked)
         with self._db() as conn:
@@ -1007,33 +1020,32 @@ class RecommendationEngine:
             library.drop_stale_pool(conn, cutoff)
 
     def _resolve_for_refill(
-        self, candidate: Candidate, fresh_after: str
+        self, conn: sqlite3.Connection, candidate: Candidate, fresh_after: str
     ) -> tuple[ResolvedFilm, list[StreamOffer]] | None:
-        with self._db() as conn:
-            film = library.get_film_by_tmdb(conn, candidate.tmdb_id)
-            if film is not None and film["justwatch_id"] is not None:
-                raw = library.get_film_offer(conn, film["justwatch_id"], fresh_after)
-                if raw is not None:
-                    offers = _load_offers(raw)
-                    resolved = ResolvedFilm(
-                        tmdb_id=candidate.tmdb_id,
-                        title=film["title"],
-                        year=film["year"],
-                        justwatch_id=film["justwatch_id"],
-                        available=tuple(sorted(offered_services(offers))),
-                        poster_url=film["poster_url"],
-                    )
-                    return resolved, offers
+        film = library.get_film_by_tmdb(conn, candidate.tmdb_id)
+        if film is not None and film["justwatch_id"] is not None:
+            raw = library.get_film_offer(conn, film["justwatch_id"], fresh_after)
+            if raw is not None:
+                offers = _load_offers(raw)
+                resolved = ResolvedFilm(
+                    tmdb_id=candidate.tmdb_id,
+                    title=film["title"],
+                    year=film["year"],
+                    justwatch_id=film["justwatch_id"],
+                    available=tuple(sorted(offered_services(offers))),
+                    poster_url=film["poster_url"],
+                )
+                return resolved, offers
         found = _resolve_pick_offers(self.justwatch, candidate.title, candidate.year)
         if found is None:
             return None
         resolved, offers = found
-        with self._db() as conn:
-            library.put_film_offer(conn, resolved.justwatch_id, _dump_offers(offers), self.now())
+        library.put_film_offer(conn, resolved.justwatch_id, _dump_offers(offers), self.now())
         return resolved, list(offers)
 
     def _pool_row(
         self,
+        conn: sqlite3.Connection,
         candidate: Candidate,
         resolved: ResolvedFilm,
         avail: tuple[str, ...],
@@ -1041,19 +1053,18 @@ class RecommendationEngine:
     ) -> library.PoolRow | None:
         film_id = self._film_ids.get(resolved.tmdb_id)
         if film_id is None:
-            with self._db() as conn:
-                film_id = library.find_or_create_film(
-                    conn,
-                    title=resolved.title,
-                    year=resolved.year,
-                    tmdb_id=resolved.tmdb_id,
-                    justwatch_id=resolved.justwatch_id,
-                    poster_url=resolved.poster_url,
-                )
-                library.set_justwatch_match(conn, film_id, resolved.justwatch_id)
-                if resolved.poster_url is not None:
-                    library.set_film_poster(conn, film_id, resolved.poster_url)
-                conn.commit()
+            film_id = library.find_or_create_film(
+                conn,
+                title=resolved.title,
+                year=resolved.year,
+                tmdb_id=resolved.tmdb_id,
+                justwatch_id=resolved.justwatch_id,
+                poster_url=resolved.poster_url,
+            )
+            library.set_justwatch_match(conn, film_id, resolved.justwatch_id)
+            if resolved.poster_url is not None:
+                library.set_film_poster(conn, film_id, resolved.poster_url)
+            conn.commit()
             self._film_ids[resolved.tmdb_id] = film_id
         if film_id in existing_pool:
             return None

@@ -1154,3 +1154,46 @@ def test_refill_reuses_cached_justwatch_offers(tmp_path: Path):
     assert len(rows) == 1
     assert rows[0]["available"] == "Tubi"
     assert rows[0]["reason"] == "cached"
+
+
+def test_refill_allocates_pool_target_per_slot(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    recs = []
+    specs = []
+    for i in range(3):
+        for base, title_prefix, year, votes, release in (
+            (400, "Fresh", 2025, 300, "2025-02-01"),
+            (410, "Gem", 1995, 600, "1995-01-01"),
+            (420, "Classic", 1970, 6000, "1970-01-01"),
+        ):
+            tmdb_id = base + i
+            title = f"{title_prefix} {i}"
+            movie = add_movie(tmdb, tmdb_id, title, year, votes=votes, release_date=release)
+            recs.append(movie)
+            specs.append((tmdb_id, title, year, (TUBI,)))
+    tmdb.recs[1] = recs
+    jw = FakeJustWatch(jw_hits(*specs))
+    all_ids = [m.tmdb_id for m in recs]
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {
+            "new": [{"id": i, "reason": "new fit"} for i in all_ids if 400 <= i < 410],
+            "gem": [{"id": i, "reason": "gem fit"} for i in all_ids if 410 <= i < 420],
+            "classic": [{"id": i, "reason": "classic fit"} for i in all_ids if 420 <= i < 430],
+        }},
+    ])
+    cfg = RecommendConfig(
+        slot_new=1, slot_gem=1, slot_classic=1, pool_target=3, chunk_size=3,
+        refill_budget=9, favourite_directors=(), cooldown_days=30,
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    engine._refill()
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        rows = library.pool_films(conn, "2000-01-01")
+    finally:
+        conn.close()
+    assert Counter(r["slot"] for r in rows) == {"new": 1, "gem": 1, "classic": 1}
+    assert len(jw.search_calls) <= cfg.refill_budget
