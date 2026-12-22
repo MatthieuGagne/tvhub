@@ -645,6 +645,14 @@ def test_film_offer_round_trip_and_freshness(conn) -> None:
     assert library.get_film_offer(conn, "jw1", NOW) == '{"offers":[1]}'
 
 
+def test_film_offer_details_survive_offers_only_write(conn) -> None:
+    with conn:
+        library.put_film_offer(conn, "jw1", '{"offers":[]}', NOW, details='{"genres":["Horror"]}')
+        library.put_film_offer(conn, "jw1", '{"offers":[1]}', LATER)
+    assert library.get_film_offer(conn, "jw1", NOW) == '{"offers":[1]}'
+    assert library.get_film_offer_details(conn, "jw1", NOW) == '{"genres":["Horror"]}'
+
+
 def test_tmdb_miss_round_trip_and_ttl(conn) -> None:
     assert library.get_tmdb_miss(conn, "tt123", NOW) is False
     with conn:

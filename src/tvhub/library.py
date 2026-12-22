@@ -1031,7 +1031,8 @@ def put_film_offer(
     conn.execute(
         "INSERT INTO film_offer (justwatch_id, offers, details, fetched_at) VALUES (?, ?, ?, ?) "
         "ON CONFLICT(justwatch_id) DO UPDATE SET "
-        "offers=excluded.offers, details=excluded.details, fetched_at=excluded.fetched_at",
+        "offers=excluded.offers, details=COALESCE(excluded.details, film_offer.details), "
+        "fetched_at=excluded.fetched_at",
         (justwatch_id, offers, details, now),
     )
 
