@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub.config import DEFAULT_FAVOURITE_DIRECTORS, Config, load_config
+from tvhub.config import DEFAULT_FAVOURITE_DIRECTORS, Config, RecommendConfig, load_config
 
 
 def test_missing_file_gives_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -11,7 +11,7 @@ def test_missing_file_gives_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert cfg == Config()
     assert cfg.port == 8765
     assert cfg.country == "CA"
-    assert cfg.recommend.slot_new + cfg.recommend.slot_gem + cfg.recommend.slot_classic == 15
+    assert (cfg.recommend.slot_new, cfg.recommend.slot_gem, cfg.recommend.slot_classic) == (3, 5, 2)
     assert cfg.recommend.favourite_directors == (
         "Quentin Tarantino",
         "Martin Scorsese",
@@ -61,7 +61,8 @@ def test_recommend_section_is_read(tmp_path: Path) -> None:
         '[recommend]\nmodel = "deepseek-reasoner"\nslot_new = 2\nslot_gem = 5\nslot_classic = 3\n'
         'fame_votes = 4000\nnew_window_years = 3\nnew_min_votes = 60\ngem_min_votes = 200\n'
         'favourite_directors = ["Wong Kar-wai", "Denis Villeneuve"]\n'
-        'cooldown_days = 14\n',
+        'cooldown_days = 14\nshown_ttl_days = 21\npool_target = 40\npool_floor = 12\n'
+        'chunk_size = 8\nrefill_budget = 80\npool_max_age_days = 45\n',
         encoding="utf-8",
     )
     cfg = load_config(p)
@@ -76,6 +77,12 @@ def test_recommend_section_is_read(tmp_path: Path) -> None:
     assert cfg.recommend.gem_min_votes == 200
     assert cfg.recommend.favourite_directors == ("Wong Kar-wai", "Denis Villeneuve")
     assert cfg.recommend.cooldown_days == 14
+    assert cfg.recommend.shown_ttl_days == 21
+    assert cfg.recommend.pool_target == 40
+    assert cfg.recommend.pool_floor == 12
+    assert cfg.recommend.chunk_size == 8
+    assert cfg.recommend.refill_budget == 80
+    assert cfg.recommend.pool_max_age_days == 45
 
 
 def test_slot_gem_alone_keeps_other_slot_defaults(tmp_path: Path) -> None:
@@ -83,7 +90,38 @@ def test_slot_gem_alone_keeps_other_slot_defaults(tmp_path: Path) -> None:
     p.write_text('[recommend]\nslot_gem = 6\n', encoding="utf-8")
     cfg = load_config(p)
     assert cfg.recommend.slot_gem == 6
-    assert cfg.recommend.slot_new + cfg.recommend.slot_gem + cfg.recommend.slot_classic == 13
+    assert cfg.recommend.slot_new + cfg.recommend.slot_gem + cfg.recommend.slot_classic == 11
+
+
+def test_recommend_defaults() -> None:
+    rec = RecommendConfig()
+    assert (rec.slot_new, rec.slot_gem, rec.slot_classic) == (3, 5, 2)
+    assert rec.shown_ttl_days == 14
+    assert rec.cooldown_days == 30
+    assert rec.pool_target == 30
+    assert rec.pool_floor == 10
+    assert rec.chunk_size == 10
+    assert rec.refill_budget == 100
+    assert rec.pool_max_age_days == 60
+
+
+def test_rate_limit_defaults() -> None:
+    cfg = Config()
+    assert cfg.justwatch_rate_rps == 2.0
+    assert cfg.tmdb_rate_rps == 2.0
+    assert cfg.toutv_rate_rps == 2.0
+
+
+def test_rate_limits_are_read(tmp_path: Path) -> None:
+    p = tmp_path / "config.toml"
+    p.write_text(
+        "justwatch_rate_rps = 1.5\ntmdb_rate_rps = 0.5\ntoutv_rate_rps = 3\n",
+        encoding="utf-8",
+    )
+    cfg = load_config(p, env_file=tmp_path / "none.env")
+    assert cfg.justwatch_rate_rps == 1.5
+    assert cfg.tmdb_rate_rps == 0.5
+    assert cfg.toutv_rate_rps == 3.0
 
 
 def test_service_rank_is_rejected_with_fix(tmp_path: Path) -> None:

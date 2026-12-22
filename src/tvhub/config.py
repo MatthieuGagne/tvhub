@@ -40,15 +40,21 @@ DEFAULT_FAVOURITE_DIRECTORS: tuple[str, ...] = (
 @dataclass(frozen=True)
 class RecommendConfig:
     model: str = "deepseek-chat"
-    slot_new: int = 4
-    slot_gem: int = 8
-    slot_classic: int = 3
+    slot_new: int = 3
+    slot_gem: int = 5
+    slot_classic: int = 2
     fame_votes: int = 5000
     new_window_years: int = 2
     new_min_votes: int = 50
     gem_min_votes: int = 150
     favourite_directors: tuple[str, ...] = DEFAULT_FAVOURITE_DIRECTORS
     cooldown_days: int = 30
+    shown_ttl_days: int = 14
+    pool_target: int = 30
+    pool_floor: int = 10
+    chunk_size: int = 10
+    refill_budget: int = 100
+    pool_max_age_days: int = 60
 
 
 @dataclass(frozen=True)
@@ -71,6 +77,9 @@ class Config:
     tmdb_api_key: str | None = field(default=None, repr=False)
     roku_mode: RokuMode = "direct"
     api_token: str | None = field(default=None, repr=False)
+    justwatch_rate_rps: float = 2.0
+    tmdb_rate_rps: float = 2.0
+    toutv_rate_rps: float = 2.0
 
 
 def _secret(name: str, env_file: Path) -> str | None:
@@ -104,6 +113,12 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
             str(d) for d in rec.get("favourite_directors", rec_defaults.favourite_directors)
         ),
         cooldown_days=int(rec.get("cooldown_days", rec_defaults.cooldown_days)),
+        shown_ttl_days=int(rec.get("shown_ttl_days", rec_defaults.shown_ttl_days)),
+        pool_target=int(rec.get("pool_target", rec_defaults.pool_target)),
+        pool_floor=int(rec.get("pool_floor", rec_defaults.pool_floor)),
+        chunk_size=int(rec.get("chunk_size", rec_defaults.chunk_size)),
+        refill_budget=int(rec.get("refill_budget", rec_defaults.refill_budget)),
+        pool_max_age_days=int(rec.get("pool_max_age_days", rec_defaults.pool_max_age_days)),
     )
     turso = None
     if (section := data.get("turso")) is not None:
@@ -146,4 +161,7 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         tmdb_api_key=_secret("TMDB_API_KEY", env_file),
         roku_mode=roku_mode,
         api_token=_secret("TVHUB_API_TOKEN", env_file),
+        justwatch_rate_rps=float(data.get("justwatch_rate_rps", defaults.justwatch_rate_rps)),
+        tmdb_rate_rps=float(data.get("tmdb_rate_rps", defaults.tmdb_rate_rps)),
+        toutv_rate_rps=float(data.get("toutv_rate_rps", defaults.toutv_rate_rps)),
     )
