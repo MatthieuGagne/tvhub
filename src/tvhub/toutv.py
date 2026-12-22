@@ -3,6 +3,7 @@
 import httpx
 
 from .models import TouTvKind, TouTvTitle
+from .ratelimit import RateLimiter
 
 TOUTV_URL = "https://services.radio-canada.ca/ott/catalog/v2/toutv/category"
 TOUTV_KINDS: tuple[TouTvKind, ...] = ("film", "serie")
@@ -26,10 +27,12 @@ class TouTvError(Exception):
 
 
 class TouTv:
-    def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(self, transport: httpx.BaseTransport | None = None, rate: float = 0.0) -> None:
         self._transport = transport
+        self._limiter = RateLimiter(rate)
 
     def _fetch_page(self, client: httpx.Client, kind: TouTvKind, page: int) -> tuple[list[TouTvTitle], int]:
+        self._limiter.acquire()
         try:
             resp = client.get(
                 f"{TOUTV_URL}/{kind}",

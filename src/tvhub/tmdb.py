@@ -7,6 +7,8 @@ from typing import Any
 
 import httpx
 
+from .ratelimit import RateLimiter
+
 BASE_URL = "https://api.themoviedb.org/3"
 TIMEOUT_S = 15.0
 CAST_LIMIT = 5
@@ -133,13 +135,21 @@ def _movie(raw: dict[str, Any]) -> TmdbMovie:
 
 
 class Tmdb:
-    def __init__(self, api_key: str | None, *, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        api_key: str | None,
+        *,
+        transport: httpx.BaseTransport | None = None,
+        rate: float = 0.0,
+    ) -> None:
         self.api_key = api_key
         headers = {"Authorization": f"Bearer {api_key}"} if api_key and len(api_key) > 40 else {}
         self._params = {"api_key": api_key} if api_key and not headers else {}
         self._http = httpx.Client(base_url=BASE_URL, headers=headers, timeout=TIMEOUT_S, transport=transport)
+        self._limiter = RateLimiter(rate)
 
     def _get(self, path: str, **params: Any) -> dict[str, Any]:
+        self._limiter.acquire()
         if not self.api_key:
             raise TmdbUnavailable("TMDB_API_KEY is not set")
         try:
