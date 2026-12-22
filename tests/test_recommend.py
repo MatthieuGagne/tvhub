@@ -148,6 +148,7 @@ def make_details(
     cast: tuple[tuple[int, str], ...] = SEED_CAST,
     keywords: tuple[tuple[int, str], ...] = SEED_KEYWORDS,
     release_date: str | None = None,
+    poster_url: str | None = None,
 ) -> TmdbDetails:
     return TmdbDetails(
         tmdb_id,
@@ -158,6 +159,7 @@ def make_details(
         None,
         directors=directors,
         cast=cast,
+        poster_url=poster_url,
         keywords=keywords,
         release_date=release_date or (f"{year}-01-01" if year is not None else None),
         vote_average=avg,
@@ -1096,6 +1098,29 @@ def test_refill_banks_available_candidates(tmp_path: Path):
         assert row["reason"] == "pool fit"
         assert row["gathered_at"] == "2026-12-20T12:00:00+00:00"
     assert len(jw.search_calls) <= cfg.refill_budget
+
+
+def test_refill_fetches_poster_for_banked_films(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    movie = add_movie(tmdb, 301, "Pool Film", 1999, votes=600, poster_url="https://img.example/p.jpg")
+    tmdb.recs[1] = [movie]
+    jw = FakeJustWatch(jw_hits((301, "Pool Film", 1999, (TUBI,))))
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"new": [], "gem": [{"id": 301, "reason": "pool fit"}], "classic": []}},
+    ])
+    cfg = RecommendConfig(slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30)
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    engine._refill()
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        film = library.get_film_by_tmdb(conn, 301)
+        assert film is not None
+        assert film["poster_url"] == "https://img.example/p.jpg"
+    finally:
+        conn.close()
 
 
 def test_refill_reuses_cached_justwatch_offers(tmp_path: Path):
