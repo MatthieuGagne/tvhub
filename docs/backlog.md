@@ -11,9 +11,11 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #126 Recommendation pool with 10-card chunks | Persistent queue of availability-verified films; ends the empty-batch starvation and the JustWatch/TMDB call floods | M | — |
 | **Then: quick UX wins** ||||
 | #86 Labels, empty screens, search box | Cheap | S | — |
+| #131 Match a film: relink a wrong match, keep the search field above the keyboard | Follow-up to #86; relink needs a link_source flag + migration, keyboard bug is frontend-only | S/M | — |
 | #87 Loading feedback | Cheap; blank areas and dimmed buttons look broken | S | — |
 | #39 Same service order everywhere | Small consistency fix | S | — |
 | #88 Pull-to-refresh and long-press | Reuses #83's bottom sheets | S | — |
+| #130 Now Playing shows my rating, seen status, Watchlist state | Library context on the screen used most while watching | S/M | — |
 | **Core library features** ||||
 | #47 TOU.TV films work like other services (TMDB link) | Better data before search is merged | S/M | — |
 | #107 Load long lists and search in pages | Search stops at 10 results; #89 and #84 should be built on paged results | M | — |
