@@ -426,15 +426,6 @@
   .manual { display: flex; align-items: end; gap: 0.5rem; }
   .manual label { flex: 1; min-width: 0; }
   input:not([type='radio']) { width: 100%; }
-  .spinner {
-    width: 1.1rem;
-    height: 1.1rem;
-    border: 2px solid var(--muted, #888);
-    border-top-color: transparent;
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
   .group { margin: 0.5rem 0 0; font-weight: 600; }
   .device { display: grid; gap: 0.5rem; padding: 0.6rem 0; border-top: 1px solid var(--border); }
   .device-head { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }

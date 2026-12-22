@@ -293,6 +293,7 @@ class RecommendationEngine:
             status = attempt["status"]
         else:
             status = None
+        running_since = running["created_at"] if running is not None else None
         last_error = attempt["error"] if attempt is not None and attempt["status"] == "failed" else None
         batch = dict(ok) if ok else None
         if batch is not None and batch["stats"] is not None:
@@ -319,6 +320,7 @@ class RecommendationEngine:
                     "status": "running",
                     "error": None,
                     "last_error": None,
+                    "running_since": self.now(),
                     "batch": batch,
                     "items": [],
                     "maybe_later": maybe_later,
@@ -329,6 +331,7 @@ class RecommendationEngine:
             "status": status,
             "error": last_error,
             "last_error": last_error,
+            "running_since": running_since,
             "batch": batch,
             "items": items,
             "maybe_later": maybe_later,
