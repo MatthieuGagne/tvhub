@@ -20,6 +20,7 @@ SEED_LIMIT = 30
 FOR_YOU_MIN_VOTES = 300
 ACCLAIMED_MIN_VOTES = 1500
 TOP_RATED_PAGES = 5
+RECOMMENDATION_PAGES = 2
 TOP_PEOPLE = 20
 POOL_LIMIT = 300
 PERSON_BOOST = 0.2
@@ -57,6 +58,21 @@ def build_pool(
     except TmdbError as e:
         log.warning("TMDB pools unavailable: %s", e)
         return None
+
+
+def _recommendations(tmdb: Tmdb, tmdb_id: int) -> tuple[list[TmdbMovie], bool]:
+    """Recommendation pages for a film, and whether any page succeeded."""
+    movies: list[TmdbMovie] = []
+    ok = False
+    for page in range(1, RECOMMENDATION_PAGES + 1):
+        try:
+            found = tmdb.recommendations(tmdb_id, page)
+        except TmdbError as e:
+            log.warning("TMDB film %s recommendations page %d skipped: %s", tmdb_id, page, e)
+            break
+        ok = True
+        movies.extend(found)
+    return movies, ok
 
 
 def gather(
@@ -97,12 +113,9 @@ def gather(
             people[pid] += 2
         for pid, _ in details.cast:
             people[pid] += 1
-        try:
-            recommendations = tmdb.recommendations(sid)
-        except TmdbError as e:
-            log.warning("TMDB seed %s recommendations skipped: %s", sid, e)
-            continue
-        any_ok = True
+        recommendations, ok = _recommendations(tmdb, sid)
+        if ok:
+            any_ok = True
         for m in recommendations:
             keep(m)
 
@@ -122,10 +135,8 @@ def gather(
 
     love_origin: dict[int, int] = {}
     for sid in love_seeds:
-        try:
-            recommendations = tmdb.recommendations(sid)
-        except TmdbError as e:
-            log.warning("TMDB loved film %s recommendations skipped: %s", sid, e)
+        recommendations, ok = _recommendations(tmdb, sid)
+        if not ok:
             continue
         any_ok = True
         for m in recommendations:

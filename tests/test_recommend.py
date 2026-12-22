@@ -1076,3 +1076,81 @@ def test_want_it_film_is_not_a_love_seed(tmp_path: Path):
     assert item["title"] == wanted.title
     assert item["reason"] == "On your Want list · fits"
     assert "Loved Rec" not in llm.calls[1][1]
+
+
+NETFLIX = StreamOffer("netflix", "Netflix", "https://www.netflix.com/title/1")
+
+
+def test_refill_banks_available_candidates(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    recs = []
+    specs = []
+    for i in range(12):
+        tmdb_id = 300 + i
+        title = f"Pool Film {i}"
+        movie = add_movie(tmdb, tmdb_id, title, 1995 + (i % 5), votes=600)
+        recs.append(movie)
+        offer = TUBI if i % 2 == 0 else NETFLIX
+        specs.append((tmdb_id, title, movie.year, (offer,)))
+    tmdb.recs[1] = recs
+    jw = FakeJustWatch(jw_hits(*specs))
+    tubi_ids = [300 + i for i in range(0, 12, 2)]
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"new": [], "gem": [{"id": i, "reason": "pool fit"} for i in tubi_ids], "classic": []}},
+    ])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=5, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    engine._refill()
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        rows = library.pool_films(conn, "2000-01-01")
+    finally:
+        conn.close()
+    assert {r["tmdb_id"] for r in rows} == set(tubi_ids)
+    for row in rows:
+        assert row["available"] == "Tubi"
+        assert row["llm_rank_score"] is not None
+        assert row["reason"] == "pool fit"
+        assert row["gathered_at"] == "2026-12-20T12:00:00+00:00"
+    assert len(jw.search_calls) <= cfg.refill_budget
+
+
+def test_refill_reuses_cached_justwatch_offers(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    tmdb.recs[1] = [add_movie(tmdb, 301, "Cached Film", 1999, votes=600)]
+    jw = FakeJustWatch({})
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"new": [], "gem": [{"id": 301, "reason": "cached"}], "classic": []}},
+    ])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    conn = db.connect(tmp_path / "r.db")
+    with conn:
+        film_id = library.find_or_create_film(
+            conn, title="Cached Film", year=1999, tmdb_id=301, justwatch_id="jw-cached"
+        )
+        library.set_justwatch_match(conn, film_id, "jw-cached")
+        library.put_film_offer(conn, "jw-cached", json.dumps([
+            {"service_id": "tubitv", "service_name": "Tubi TV", "target_url": "https://tubitv.com/movies/1"}
+        ]), "2026-12-20T12:00:00+00:00")
+    conn.close()
+    engine._refill()
+    assert "Cached Film" not in jw.search_calls
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        rows = library.pool_films(conn, "2000-01-01")
+    finally:
+        conn.close()
+    assert len(rows) == 1
+    assert rows[0]["available"] == "Tubi"
+    assert rows[0]["reason"] == "cached"

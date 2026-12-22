@@ -8,6 +8,8 @@ class StubTmdb:
         self.movies: dict[int, TmdbDetails] = {}
         self.search_results: dict[str, list[TmdbMovie]] = {}
         self.recs: dict[int, list[TmdbMovie]] = {}
+        self.rec_pages: dict[tuple[int, int], list[TmdbMovie]] = {}
+        self.rec_calls: list[tuple[int, int]] = []
         self.top: list[TmdbMovie] = []
         self.by_person: dict[int, list[TmdbMovie]] = {}
         self.by_keyword: dict[int, list[TmdbMovie]] = {}
@@ -36,9 +38,12 @@ class StubTmdb:
             raise TmdbNotFound(f"no movie {tmdb_id}")
         return self.movies[tmdb_id]
 
-    def recommendations(self, tmdb_id: int) -> list[TmdbMovie]:
+    def recommendations(self, tmdb_id: int, page: int = 1) -> list[TmdbMovie]:
         self._check("recommendations")
-        return self.recs.get(tmdb_id, [])
+        self.rec_calls.append((tmdb_id, page))
+        if (tmdb_id, page) in self.rec_pages:
+            return self.rec_pages[(tmdb_id, page)]
+        return self.recs.get(tmdb_id, []) if page == 1 else []
 
     def top_rated(self, page: int) -> list[TmdbMovie]:
         self._check("top_rated")

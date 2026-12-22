@@ -208,8 +208,8 @@ class Tmdb:
             vote_count=int(raw.get("vote_count") or 0),
         )
 
-    def recommendations(self, tmdb_id: int) -> list[TmdbMovie]:
-        return self._movies(f"/movie/{tmdb_id}/recommendations")
+    def recommendations(self, tmdb_id: int, page: int = 1) -> list[TmdbMovie]:
+        return self._movies(f"/movie/{tmdb_id}/recommendations", page=page)
 
     def top_rated(self, page: int) -> list[TmdbMovie]:
         return self._movies("/movie/top_rated", page=page)
