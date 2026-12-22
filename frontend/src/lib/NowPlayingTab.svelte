@@ -62,9 +62,9 @@
     queryError = null;
     error = null;
     busy = true;
+    (document.activeElement as HTMLElement | null)?.blur();
     try {
       hits = (await api.search(q)).results;
-      (document.activeElement as HTMLElement | null)?.blur();
     } catch (e) {
       error = describe(e);
     } finally {
@@ -188,7 +188,8 @@
     {#if !searching}
       <button type="button" onclick={() => (searching = true)}>Match a film</button>
     {:else}
-      {#if v.open}<p class="muted">Attaching a film closes {v.open.title} as Didn't finish.</p>{/if}
+      <p class="muted">Match the film playing on the TV so you can log it when it ends.</p>
+      {#if v.open}<p class="muted">Matching a film closes {v.open.title} as Didn't finish.</p>{/if}
       <form class="find-form" onsubmit={search} novalidate>
         <div class="row">
           <input class="grow" placeholder="Which film is playing?" bind:value={query} enterkeyhint="search" oninput={() => (queryError = null)} />
