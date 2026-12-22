@@ -13,11 +13,15 @@
     onopen,
     onplaylist,
     onclose,
+    onfind,
+    onrecommended,
   }: {
     playlist: number | null;
     onopen: (open: FilmOpen, origin: FilmOrigin) => void;
     onplaylist: (id: number) => void;
     onclose: () => void;
+    onfind: () => void;
+    onrecommended: () => void;
   } = $props();
 
   let playlists = $state<PlaylistSummary[] | null>(playlistsCache.items);
@@ -96,6 +100,10 @@
     {#if detail.playlist.description}<p class="muted">{detail.playlist.description}</p>{/if}
     {#if detail.entries.length === 0}
       <p class="muted">No films in this playlist.</p>
+      <div class="row">
+        <button onclick={onfind}>Find films</button>
+        <button onclick={onrecommended}>Browse Recommended</button>
+      </div>
     {:else}
       {#each detail.entries as entry (entry.id)}
         <FilmCard

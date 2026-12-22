@@ -241,7 +241,7 @@
   {:else if view === 'settings'}
     <Settings onSaved={() => { error = null; clearListCaches(); void nowPlaying.pollTv(); }} />
   {:else if view === 'playlists'}
-    <Playlists {playlist} onopen={openFilm} onplaylist={openPlaylist} onclose={() => nav.back()} />
+    <Playlists {playlist} onopen={openFilm} onplaylist={openPlaylist} onclose={() => nav.back()} onfind={() => go('lookup')} onrecommended={() => go('recommended')} />
   {:else if view === 'recommended'}
     <Recommended onopen={openFilm} />
   {:else if view === 'diary'}
