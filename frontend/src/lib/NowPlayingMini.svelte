@@ -9,6 +9,8 @@
   let failed = $state(false);
   const v = $derived(nowPlaying.view);
   const title = $derived(v.matched && v.open ? v.open.title : (v.tv?.app?.name ?? v.open?.title ?? ''));
+  // Compact library state for the matched film: seen tick and my rating.
+  const mine = $derived(v.matched ? (v.open?.library.my_entry ?? null) : null);
 
   onMount(() => nowPlaying.start());
 
@@ -40,7 +42,7 @@
   >
     <div class="row">
       <div class="grow">
-        <strong>{title}</strong>{#if v.open}<span class="badge" title="A session is open">●</span>{/if}
+        <strong>{title}</strong>{#if v.open}<span class="badge" title="A session is open">●</span>{/if}{#if mine}<span class="muted mine">{` ✓${mine.rating !== null ? ` ★ ${mine.rating}` : ''}`}</span>{/if}
         <div class="muted">
           {statusLabel(v, nowPlaying.tvStatus === 'standby')}{#if v.media && v.remaining_s !== null}{` · ${clock(v.remaining_s)} left`}{/if}
         </div>
@@ -54,5 +56,6 @@
 
 <style>
   .mini { padding: 0.5rem 0.75rem; cursor: pointer; }
+  .mine { margin-left: 0.4rem; font-size: 0.85rem; }
   .badge { color: var(--accent); margin-left: 0.4rem; font-size: 0.7rem; vertical-align: middle; }
 </style>

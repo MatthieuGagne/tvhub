@@ -182,6 +182,17 @@ def latest_diary_entry(conn: sqlite3.Connection, film_id: int) -> sqlite3.Row | 
     ).fetchone()
 
 
+def film_playlist_names(conn: sqlite3.Connection, film_id: int) -> list[str]:
+    return [
+        r["name"]
+        for r in conn.execute(
+            """SELECT p.name FROM playlist_entry e JOIN playlist p ON p.id = e.playlist_id
+               WHERE e.film_id = ? ORDER BY p.id""",
+            (film_id,),
+        )
+    ]
+
+
 def films_with_tmdb(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT id, title, tmdb_id, poster_url FROM film WHERE tmdb_id IS NOT NULL ORDER BY id"

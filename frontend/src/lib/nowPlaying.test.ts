@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { Session } from './api';
+import type { OpenSession } from './api';
 import { clock, deriveNow, PROGRESS_EVERY_MS, progressDue, statusLabel, type TvNow } from './nowPlaying';
 
 const NOW = Date.UTC(2026, 11, 19, 20, 0, 0);
 
-const session = (over: Partial<Session> = {}): Session => ({
+const session = (over: Partial<OpenSession> = {}): OpenSession => ({
   id: 1,
   film_id: 7,
   service_id: 'tubi',
@@ -20,6 +20,7 @@ const session = (over: Partial<Session> = {}): Session => ({
   year: 1995,
   runtime: null,
   channel_id: '41468',
+  library: { my_entry: null, playlists: [] },
   ...over,
 });
 

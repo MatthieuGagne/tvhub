@@ -11,7 +11,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #134 Match what's playing beyond subscribed services | Widen `can_attach`; pairs with #131 | S/M | — |
 | #39 Same service order everywhere | Small consistency fix | S | — |
 | #88 Pull-to-refresh and long-press | Reuses #83's bottom sheets | S | — |
-| #130 Now Playing shows my rating, seen status, Watchlist state | Library context on the screen used most while watching | S/M | — |
 | #142 Rate a film from its detail screen | Reuses the LogForm/logFilm flow already on every other surface | S | — |
 | #144 Marking a film seen removes it from all playlists | Drop `remove_when_watched` scoping; every playlist, not just Watchlist | S | — |
 | **Core library features** ||||

@@ -1,11 +1,11 @@
-import type { CurrentSessions, NowPlaying, Session } from './api';
+import type { CurrentSessions, NowPlaying, OpenSession, Session } from './api';
 
 /** TV state only; the film comes from the session, never from the TV. */
 export type TvNow = NowPlaying;
 
 export type NowView = {
   tv: TvNow | null;
-  open: Session | null;
+  open: OpenSession | null;
   /** The open session is what the TV shows. */
   matched: boolean;
   /** The open session is ≥ 90% through: "Finished" is preselected, never auto-logged. */
