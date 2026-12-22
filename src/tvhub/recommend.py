@@ -107,14 +107,6 @@ def _want_label(row: sqlite3.Row) -> str:
     return "On your Want list" if row["source"] is None else f"From {row['source']}"
 
 
-def _labelled(candidate: "Candidate") -> "Candidate":
-    if candidate.want is not None:
-        return replace(candidate, reason=f"{candidate.want} · {candidate.reason}")
-    if candidate.love is not None:
-        return replace(candidate, reason=f"Because you loved {candidate.love} · {candidate.reason}")
-    return candidate
-
-
 def rank_score(rank: int, n: int) -> float:
     if n <= 1:
         return 100.0
@@ -174,9 +166,6 @@ META_WORKERS = 8
 DROP_REASONS: tuple[str, ...] = ("excluded", "unresolved", "unavailable", "below_floor", "duplicate")
 
 DEGRADED_NOTE = "AI ranking unavailable: ranked by taste only."
-# Availability checks stop after this many candidates per slot seat,
-# bounding JustWatch calls when most candidates are not on a subscribed service.
-RESERVE_FACTOR = 10
 # "Because you loved X" is shown only when the candidate shares this many TMDB keywords with X.
 LOVE_MIN_SHARED_KEYWORDS = 2
 
@@ -195,13 +184,6 @@ class ResolvedFilm:
     justwatch_id: str
     available: tuple[str, ...]
     poster_url: str | None = None  # from TMDB, filled once the pick survives filtering
-
-
-@dataclass(frozen=True)
-class Pick:
-    candidate: Candidate
-    resolved: ResolvedFilm
-    available: tuple[str, ...]
 
 
 def _resolve_pick_offers(
@@ -297,7 +279,7 @@ class RecommendationEngine:
 
     def refresh(self) -> dict:
         batch_id = self.start_refresh()
-        self.run_refresh(batch_id)
+        self._run_pipeline(batch_id, return_undrained=True)
         return self.latest()
 
     def latest(self) -> dict:
@@ -310,6 +292,7 @@ class RecommendationEngine:
             attempt = library.latest_recommendation_batch(conn)
             items = [dict(r) for r in library.recommendation_items(conn, ok["id"])] if ok else []
             maybe_later = [dict(r) for r in library.maybe_later_items(conn, self.now())]
+            queue_size = library.pool_count(conn)
         if running is not None:
             status = "running"
         elif attempt is not None:
@@ -320,6 +303,27 @@ class RecommendationEngine:
         batch = dict(ok) if ok else None
         if batch is not None and batch["stats"] is not None:
             batch["stats"] = json.loads(batch["stats"])
+        if (
+            running is None
+            and ok is not None
+            and not items
+            and attempt is not None
+            and attempt["status"] == "ok"
+        ):
+            # Current chunk drained: surface the next one, else refill first.
+            surfaced = self._surface()
+            if surfaced is None:
+                self._start_refill_in_background()
+                return {
+                    "status": "running",
+                    "error": None,
+                    "last_error": None,
+                    "batch": batch,
+                    "items": [],
+                    "maybe_later": maybe_later,
+                    "queue_size": self._queue_size(),
+                }
+            return self.latest()
         return {
             "status": status,
             "error": last_error,
@@ -327,6 +331,7 @@ class RecommendationEngine:
             "batch": batch,
             "items": items,
             "maybe_later": maybe_later,
+            "queue_size": queue_size,
         }
 
     def feedback(
@@ -381,15 +386,21 @@ class RecommendationEngine:
     # --- refresh pipeline ----------------------------------------------------
 
     def run_refresh(self, batch_id: int) -> None:
+        self._run_pipeline(batch_id, return_undrained=False)
+
+    def _run_pipeline(self, batch_id: int, *, return_undrained: bool) -> None:
+        """Refill the pool and surface into `batch_id`; mark the batch failed on any error."""
         self._note = None
         self._last_stats = None
-        stats: dict | None = None
         try:
-            picks, stats = self._run(batch_id)
-            self._persist(batch_id, picks, stats)
+            if return_undrained:
+                self._return_undrained_to_pool()
+            self._refill()
+            if self._surface(batch_id) is None:
+                raise ValueError(self._too_few_error())
         except Exception as e:
             log.warning("recommendation refresh %d failed: %s", batch_id, e)
-            failed_stats = stats if stats is not None else self._last_stats
+            failed_stats = self._last_stats
             with self._db() as conn:
                 library.finish_recommendation_batch(
                     conn,
@@ -401,258 +412,168 @@ class RecommendationEngine:
                 )
             raise
 
-    def _run(self, batch_id: int) -> tuple[list[Pick], dict]:
-        subscribed = self._subscribed_ids()
-        excluded_tmdb, excluded_titles = self._collect_exclusions()
-        with self._db() as conn:
-            seeds = library.seed_films(conn, SEED_LIMIT)
-            want_rows = library.want_films(conn)
-        wants = {row["tmdb_id"]: row for row in want_rows}
-        diary_films = self._diary_films(want_rows)
-        weights = build_weights(diary_films)
-        seeds_by_love = love_seeds(
-            [f for f in diary_films if not f.want], self.config.favourite_directors
-        )
-        penalties = self._genre_penalties()
-        today = datetime.fromisoformat(self.now()).date()
-        gathered = gather(self.tmdb, seeds, weights, self.config, today, excluded_tmdb, list(seeds_by_love))
-        loved_keywords = {
-            f.meta.tmdb_id: {kid for kid, _ in f.meta.keywords}
-            for f in diary_films
-            if f.meta.tmdb_id in seeds_by_love
-        }
-        if gathered is None:
-            raise ValueError("TMDB unavailable: cannot build recommendations")
-        movies, gather_drops, love_origin = gathered
-        drops: Counter[str] = Counter({reason: 0 for reason in DROP_REASONS})
-        drops.update(gather_drops)
-
-        gathered_movies: dict[int, TmdbMovie] = {}
-        for tmdb_id, movie in movies.items():
-            if plain(movie.title) in excluded_titles:
-                drops["excluded"] += 1
-                continue
-            gathered_movies[tmdb_id] = movie
-        for tmdb_id, row in wants.items():
-            if tmdb_id not in excluded_tmdb:
-                gathered_movies.setdefault(tmdb_id, TmdbMovie(tmdb_id, row["title"], row["year"]))
-
-        profile = self._build_profile()
-        degraded = False
-        proposals: list[tuple[str, int | None, str]] = []
+    def _start_refill_in_background(self) -> None:
+        """Auto-refill after a drained chunk. Runs synchronously for the GET; the frontend polls."""
         try:
-            proposals = self._propose(profile)
-        except DeepSeekError as e:
-            log.warning("DeepSeek proposals unavailable: %s", e)
-            degraded = True
+            batch_id = self.start_refresh()
+            self._run_pipeline(batch_id, return_undrained=False)
+        except Exception as e:
+            log.warning("automatic recommendation refill failed: %s", e)
 
-        proposed_ids: set[int] = set()
-        resolved_proposals: list[tuple[int, TmdbMovie]] = []
-        if not degraded:
-            for title, year, _reason in proposals:
-                try:
-                    hits = self.tmdb.search(title, None)
-                except TmdbError as e:
-                    log.warning("TMDB search %r skipped: %s", title, e)
-                    drops["unresolved"] += 1
+    def _queue_size(self) -> int:
+        with self._db() as conn:
+            return library.pool_count(conn)
+
+    def _too_few_error(self) -> str:
+        drops = (self._last_stats or {}).get("drops") or {}
+        if any(drops.values()):
+            breakdown = ", ".join(f"{k}={v}" for k, v in sorted(drops.items()))
+            return f"no recommendations could be resolved ({breakdown})"
+        return "refill produced too few films"
+
+    def _return_undrained_to_pool(self) -> None:
+        """Put the latest chunk's un-feedbacked cards back in the pool and clear their shown exclusions."""
+        now = self.now()
+        with self._db() as conn:
+            ok = library.latest_recommendation_batch(conn, "ok")
+            if ok is None:
+                return
+            items = library.recommendation_items(conn, ok["id"])
+            rows: list[library.PoolRow] = []
+            for item in items:
+                film = library.get_film(conn, item["film_id"])
+                if film is None:
                     continue
-                match = None
-                for hit in hits:
-                    if not titles_match(hit.title, title):
-                        continue
-                    if year is not None and hit.year is not None and abs(hit.year - year) > 1:
-                        continue
-                    match = hit
-                    break
-                if match is None:
-                    drops["unresolved"] += 1
-                    continue
-                if match.tmdb_id in excluded_tmdb or plain(match.title) in excluded_titles:
-                    drops["excluded"] += 1
-                    continue
-                if match.tmdb_id in proposed_ids:
-                    drops["duplicate"] += 1
-                    continue
-                proposed_ids.add(match.tmdb_id)
-                resolved_proposals.append((match.tmdb_id, match))
-
-        metas = self._fill_meta(
-            list(gathered_movies) + [tmdb_id for tmdb_id, _ in resolved_proposals]
-        )
-
-        candidates: dict[int, Candidate] = {}
-        gathered_ids: set[int] = set()
-        for tmdb_id, movie in gathered_movies.items():
-            gathered_ids.add(tmdb_id)
-            meta = metas.get(tmdb_id)
-            if meta is None:
-                drops["unresolved"] += 1
-                continue
-            slot = classify(meta, today, self.config, floor=tmdb_id not in wants)
-            if slot is None:
-                drops["below_floor"] += 1
-                continue
-            candidates[tmdb_id] = Candidate(
-                tmdb_id, movie.title, movie.year, meta, slot, "tmdb", 0.0, 0.0, None, ""
-            )
-        for tmdb_id, movie in resolved_proposals:
-            if tmdb_id in candidates:
-                candidates[tmdb_id] = replace(candidates[tmdb_id], source="both")
-                continue
-            if tmdb_id in gathered_ids:
-                continue
-            meta = metas.get(tmdb_id)
-            if meta is None:
-                drops["unresolved"] += 1
-                continue
-            slot = classify(meta, today, self.config)
-            if slot is None:
-                drops["below_floor"] += 1
-                continue
-            candidates[tmdb_id] = Candidate(
-                tmdb_id, movie.title, movie.year, meta, slot, "llm", 0.0, 0.0, None, ""
-            )
-
-        if candidates:
-            fits = normalized_fits([c.meta for c in candidates.values()], weights)
-
-            def loved(candidate: Candidate) -> str | None:
-                seed = love_origin.get(candidate.tmdb_id)
-                if seed is None:
-                    return None
-                shared = loved_keywords.get(seed, set()) & {kid for kid, _ in candidate.meta.keywords}
-                return seeds_by_love[seed] if len(shared) >= LOVE_MIN_SHARED_KEYWORDS else None
-
-            candidates = {
-                tmdb_id: replace(
-                    candidate,
-                    taste=fits.get(tmdb_id, 0.0),
-                    love=loved(candidate),
-                    penalty=genre_penalty(candidate.meta.genres, penalties),
-                    want=_want_label(wants[tmdb_id]) if tmdb_id in wants else None,
-                )
-                for tmdb_id, candidate in candidates.items()
-            }
-
-        resolved_picks: dict[int, tuple[ResolvedFilm, tuple[str, ...]]] = {}
-        picked_tmdb_ids: set[int] = set()
-
-        def available(candidate: Candidate) -> bool:
-            resolved = resolve_pick(self.justwatch, candidate.title, candidate.year)
-            if resolved is None:
-                drops["unresolved"] += 1
-                return False
-            if resolved.tmdb_id in excluded_tmdb or plain(resolved.title) in excluded_titles:
-                drops["excluded"] += 1
-                return False
-            if resolved.tmdb_id in picked_tmdb_ids:
-                drops["duplicate"] += 1
-                return False
-            available_ids = tuple(sid for sid in resolved.available if sid in subscribed)
-            if not available_ids:
-                drops["unavailable"] += 1
-                return False
-            picked_tmdb_ids.add(resolved.tmdb_id)
-            resolved_picks[candidate.tmdb_id] = (
-                resolved,
-                tuple(rule_for(sid).name for sid in available_ids),
-            )
-            return True
-
-        # Availability is checked before ranking, in code-score order, so DeepSeek only ranks
-        # films on a subscribed service: up to 3x the slot size, checking at most RESERVE_FACTOR x.
-        sizes = slot_sizes(self.config)
-        shortlists: dict[Slot, list[Candidate]] = {}
-        for slot in SLOTS:
-            in_slot = sorted(
-                (c for c in candidates.values() if c.slot == slot),
-                key=lambda c: (-c.code_score, c.tmdb_id),
-            )
-            shortlists[slot] = []
-            for c in in_slot[: RESERVE_FACTOR * sizes[slot]]:
-                if len(shortlists[slot]) >= 3 * sizes[slot]:
-                    break
-                if available(c):
-                    shortlists[slot].append(c)
-        shortlist_ids = {slot: [c.tmdb_id for c in shortlists[slot]] for slot in SLOTS}
-
-        rank_lines: dict[Slot, list[RankLine]] = {
-            slot: [
-                RankLine(
-                    tmdb_id=c.tmdb_id,
-                    title=c.title,
-                    year=c.year,
-                    director=c.meta.directors[0][1] if c.meta.directors else None,
-                    keywords=tuple(name for _, name in c.meta.keywords),
-                )
-                for c in shortlists[slot]
-            ]
-            for slot in SLOTS
-        }
-        ranking: dict[Slot, list[tuple[int, str]]] = {}
-        if not degraded:
-            try:
-                ranking = self._rank(profile, rank_lines)
-            except DeepSeekError as e:
-                log.warning("DeepSeek ranking unavailable: %s", e)
-                degraded = True
-
-        if degraded:
-            self._note = DEGRADED_NOTE
-            candidates = {
-                tmdb_id: replace(candidate, reason=self._code_reason(candidate.meta))
-                for tmdb_id, candidate in candidates.items()
-            }
-        else:
-            scored: dict[int, tuple[float, str]] = {}
-            for slot in SLOTS:
-                entries = ranking.get(slot, [])
-                n = len(entries)
-                for rank, (tmdb_id, reason) in enumerate(entries, 1):
-                    scored[tmdb_id] = (rank_score(rank, n), reason)
-            updated: dict[int, Candidate] = {}
-            for tmdb_id, candidate in candidates.items():
-                if tmdb_id in scored:
-                    llm_rank, reason = scored[tmdb_id]
-                    updated[tmdb_id] = replace(
-                        candidate,
-                        llm_rank=llm_rank,
-                        reason=reason or self._code_reason(candidate.meta),
-                    )
+                llm = item["llm_rank_score"]
+                if item["pool_score"] is not None:
+                    code_score = item["pool_score"]
+                elif llm is None:
+                    code_score = item["score"]
                 else:
-                    updated[tmdb_id] = replace(
-                        candidate, llm_rank=0.0, reason=self._code_reason(candidate.meta)
+                    code_score = 2 * item["score"] - llm
+                rows.append(
+                    library.PoolRow(
+                        film_id=item["film_id"],
+                        tmdb_id=film["tmdb_id"],
+                        title=item["title"],
+                        year=item["year"],
+                        slot=item["slot"],
+                        source=item["source"],
+                        taste_score=item["taste_score"],
+                        director_boost=item["director_boost"],
+                        genre_penalty=item["genre_penalty"],
+                        code_score=code_score,
+                        llm_rank_score=llm,
+                        reason=item["reason"],
+                        available=item["available"],
+                        gathered_at=now,
                     )
-            candidates = updated
+                )
+            if not rows:
+                return
+            library.bank_pool_films(conn, rows)
+            ids = [row.film_id for row in rows]
+            for start in range(0, len(ids), 100):
+                chunk = ids[start : start + 100]
+                conn.execute(
+                    "DELETE FROM recommendation_exclusion WHERE kind = 'shown' "
+                    f"AND film_id IN ({','.join('?' * len(chunk))})",
+                    chunk,
+                )
 
-        ranked: dict[Slot, list[Candidate]] = {
-            slot: sorted(
-                (_labelled(candidates[tmdb_id]) for tmdb_id in shortlist_ids[slot]),
-                key=lambda c: (-c.score, c.tmdb_id),
-            )
-            for slot in SLOTS
-        }
-        chosen = fill(ranked, sizes, lambda c: c.score, lambda _c: True)
-        chosen.sort(key=lambda c: (-c.score, c.tmdb_id))
-        picks: list[Pick] = []
-        for candidate in chosen:
-            resolved, names = resolved_picks[candidate.tmdb_id]
-            poster = self._poster(resolved.tmdb_id)
-            if poster is not None:
-                resolved = replace(resolved, poster_url=poster)
-            picks.append(Pick(candidate=candidate, resolved=resolved, available=names))
+    def _surface(self, batch_id: int | None = None) -> int | None:
+        """Pop and persist a chunk from the pool, or None when fewer than pool_floor remain.
 
+        Zero JustWatch/DeepSeek calls: ranking already happened at refill time.
+        """
+        excluded_tmdb, excluded_titles = self._collect_exclusions()
+        now = self.now()
+        fresh_after = self._future(-self.config.pool_max_age_days)
+        with self._db() as conn:
+            rows = library.pool_films(conn, fresh_after)
+        eligible = [
+            r
+            for r in rows
+            if (r["tmdb_id"] not in excluded_tmdb) and (plain(r["title"]) not in excluded_titles)
+        ]
+        if len(eligible) < self.config.pool_floor:
+            return None
+
+        def final_score(row: sqlite3.Row) -> float:
+            llm = row["llm_rank_score"]
+            if llm is None:
+                return round(row["code_score"], 1)
+            return round(0.5 * row["code_score"] + 0.5 * llm, 1)
+
+        def sort_key(row: sqlite3.Row) -> tuple[float, int]:
+            return (-final_score(row), row["tmdb_id"] if row["tmdb_id"] is not None else -1)
+
+        ranked: dict[Slot, list[sqlite3.Row]] = {slot: [] for slot in SLOTS}
+        for row in eligible:
+            ranked[row["slot"]].append(row)
+        for slot in SLOTS:
+            ranked[slot].sort(key=sort_key)
+        chosen = fill(ranked, slot_sizes(self.config), final_score, lambda _row: True)
+        if len(chosen) < self.config.chunk_size:
+            return None
+        chosen.sort(key=sort_key)
+
+        metas = self._fill_meta([row["tmdb_id"] for row in chosen])
+        posters: dict[int, str | None] = {}
+        with self._db() as conn:
+            for row in chosen:
+                film = library.get_film(conn, row["film_id"])
+                posters[row["film_id"]] = film["poster_url"] if film is not None else None
+
+        base_stats = self._last_stats or {}
+        drops = base_stats.get("drops") or {reason: 0 for reason in DROP_REASONS}
+        degraded = bool(base_stats.get("degraded")) or any(
+            row["llm_rank_score"] is None for row in chosen
+        )
         stats = {
-            "drops": {reason: drops[reason] for reason in DROP_REASONS},
-            "slots": {slot: sum(1 for p in picks if p.candidate.slot == slot) for slot in SLOTS},
+            "drops": {reason: drops.get(reason, 0) for reason in DROP_REASONS},
+            "slots": {slot: sum(1 for row in chosen if row["slot"] == slot) for slot in SLOTS},
             "degraded": degraded,
         }
-        self._last_stats = stats
-        log.info("recommendation batch %d stats: %s", batch_id, json.dumps(stats))
-        if not picks:
-            breakdown = ", ".join(f"{k}={v}" for k, v in sorted(stats["drops"].items()))
-            raise ValueError(f"no recommendations could be resolved ({breakdown})")
-        return picks, stats
+        expires_at = self._future(self.config.shown_ttl_days)
+        with self._db() as conn:
+            if batch_id is None:
+                batch_id = library.create_recommendation_batch(conn, now, self.config.model)
+            item_rows: list[library.ItemRow] = []
+            for position, row in enumerate(chosen):
+                meta = metas.get(row["tmdb_id"]) if row["tmdb_id"] is not None else None
+                item_rows.append(
+                    library.ItemRow(
+                        position=position,
+                        film_id=row["film_id"],
+                        title=row["title"],
+                        year=row["year"],
+                        poster_url=posters.get(row["film_id"]),
+                        available=row["available"],
+                        source=row["source"],
+                        score=final_score(row),
+                        pool_score=row["code_score"],
+                        llm_confidence=None,
+                        reason=row["reason"] or "",
+                        slot=row["slot"],
+                        taste_score=row["taste_score"],
+                        director_boost=row["director_boost"],
+                        llm_rank_score=row["llm_rank_score"],
+                        vote_average=meta.vote_average if meta is not None else None,
+                        vote_count=meta.vote_count if meta is not None else None,
+                        genre_penalty=row["genre_penalty"],
+                    )
+                )
+            film_ids = [row["film_id"] for row in chosen]
+            library.add_recommendation_items(conn, batch_id, item_rows)
+            library.upsert_recommendation_exclusions(conn, film_ids, "shown", now, expires_at)
+            library.delete_pool_films(conn, film_ids)
+            library.finish_recommendation_batch(
+                conn, batch_id, "ok", note=self._note, stats=json.dumps(stats)
+            )
+        return batch_id
+
+    # --- refresh pipeline ----------------------------------------------------
 
     def _collect_exclusions(self) -> tuple[set[int], set[str]]:
         with self._db() as conn:
@@ -731,13 +652,6 @@ class RecommendationEngine:
         if meta.keywords:
             parts.append(", ".join(name for _, name in meta.keywords[:2]))
         return " · ".join(parts)
-
-    def _poster(self, tmdb_id: int) -> str | None:
-        try:
-            return self.tmdb.details(tmdb_id).poster_url
-        except TmdbError as e:
-            log.warning("no TMDB poster for %s: %s", tmdb_id, e)
-            return None
 
     def _build_profile(self) -> str:
         lines: list[str] = []
@@ -863,11 +777,19 @@ class RecommendationEngine:
         )
         if gathered is None:
             raise ValueError("TMDB unavailable: cannot refill the pool")
-        movies, _drops, _love_origin = gathered
+        movies, gather_drops, love_origin = gathered
+        drops: Counter[str] = Counter({reason: 0 for reason in DROP_REASONS})
+        drops.update(gather_drops)
+        loved_keywords = {
+            f.meta.tmdb_id: {kid for kid, _ in f.meta.keywords}
+            for f in diary_films
+            if f.meta.tmdb_id in seeds_by_love
+        }
 
         gathered_movies: dict[int, TmdbMovie] = {}
         for tmdb_id, movie in movies.items():
             if plain(movie.title) in excluded_titles:
+                drops["excluded"] += 1
                 continue
             gathered_movies[tmdb_id] = movie
         for tmdb_id, row in wants.items():
@@ -875,11 +797,13 @@ class RecommendationEngine:
                 gathered_movies.setdefault(tmdb_id, TmdbMovie(tmdb_id, row["title"], row["year"]))
 
         profile = self._build_profile()
+        degraded = False
         proposals: list[tuple[str, int | None, str]] = []
         try:
             proposals = self._propose(profile)
         except DeepSeekError as e:
             log.warning("DeepSeek proposals unavailable: %s", e)
+            degraded = True
 
         resolved_proposals: list[tuple[int, TmdbMovie]] = []
         proposed_ids: set[int] = set()
@@ -888,6 +812,7 @@ class RecommendationEngine:
                 hits = self.tmdb.search(title, None)
             except TmdbError as e:
                 log.warning("TMDB search %r skipped: %s", title, e)
+                drops["unresolved"] += 1
                 continue
             match = None
             for hit in hits:
@@ -898,10 +823,13 @@ class RecommendationEngine:
                 match = hit
                 break
             if match is None:
+                drops["unresolved"] += 1
                 continue
             if match.tmdb_id in excluded_tmdb or plain(match.title) in excluded_titles:
+                drops["excluded"] += 1
                 continue
             if match.tmdb_id in proposed_ids:
+                drops["duplicate"] += 1
                 continue
             proposed_ids.add(match.tmdb_id)
             resolved_proposals.append((match.tmdb_id, match))
@@ -916,9 +844,11 @@ class RecommendationEngine:
             gathered_ids.add(tmdb_id)
             meta = metas.get(tmdb_id)
             if meta is None:
+                drops["unresolved"] += 1
                 continue
             slot = classify(meta, today, self.config, floor=tmdb_id not in wants)
             if slot is None:
+                drops["below_floor"] += 1
                 continue
             candidates[tmdb_id] = Candidate(
                 tmdb_id, movie.title, movie.year, meta, slot, "tmdb", 0.0, 0.0, None, ""
@@ -931,9 +861,11 @@ class RecommendationEngine:
                 continue
             meta = metas.get(tmdb_id)
             if meta is None:
+                drops["unresolved"] += 1
                 continue
             slot = classify(meta, today, self.config)
             if slot is None:
+                drops["below_floor"] += 1
                 continue
             candidates[tmdb_id] = Candidate(
                 tmdb_id, movie.title, movie.year, meta, slot, "llm", 0.0, 0.0, None, ""
@@ -941,10 +873,21 @@ class RecommendationEngine:
 
         if candidates:
             fits = normalized_fits([c.meta for c in candidates.values()], weights)
+
+            def loved(candidate: Candidate) -> str | None:
+                seed = love_origin.get(candidate.tmdb_id)
+                if seed is None:
+                    return None
+                shared = loved_keywords.get(seed, set()) & {
+                    kid for kid, _ in candidate.meta.keywords
+                }
+                return seeds_by_love[seed] if len(shared) >= LOVE_MIN_SHARED_KEYWORDS else None
+
             candidates = {
                 tmdb_id: replace(
                     candidate,
                     taste=fits.get(tmdb_id, 0.0),
+                    love=loved(candidate),
                     penalty=genre_penalty(candidate.meta.genres, penalties),
                     want=_want_label(wants[tmdb_id]) if tmdb_id in wants else None,
                 )
@@ -971,7 +914,7 @@ class RecommendationEngine:
         banked_per_slot: dict[Slot, int] = {slot: 0 for slot in SLOTS}
         used: set[int] = set()
         fresh_after = self._future(-self.config.pool_max_age_days)
-        # One connection across the availability loop (mirrors _persist's commit-per-film pattern):
+        # One connection across the availability loop (commit per created film, like pool row creation):
         # offer-cache reads/writes and film creation all happen here instead of reopening per candidate.
         with self._db() as conn:
             for slot in SLOTS:
@@ -994,26 +937,40 @@ class RecommendationEngine:
                     checked += 1
                     found = self._resolve_for_refill(conn, c, fresh_after)
                     if found is None:
+                        drops["unresolved"] += 1
                         continue
                     resolved, _offers = found
                     if resolved.tmdb_id in excluded_tmdb or plain(resolved.title) in excluded_titles:
+                        drops["excluded"] += 1
                         continue
                     if resolved.tmdb_id in used:
+                        drops["duplicate"] += 1
                         continue
                     avail = tuple(sid for sid in resolved.available if sid in subscribed)
                     if not avail:
+                        drops["unavailable"] += 1
                         continue
                     used.add(c.tmdb_id)
                     used.add(resolved.tmdb_id)
                     row = self._pool_row(conn, c, resolved, avail, existing_pool)
                     if row is None:
+                        drops["duplicate"] += 1
                         continue
                     existing_pool.add(row.film_id)
                     existing_pool_tmdb.add(c.tmdb_id)
                     banked_per_slot[slot] += 1
                     banked.append(row)
 
-        ranked_rows = self._rank_pool(banked)
+        ranked_rows = self._rank_pool(banked, degraded=degraded)
+        if any(row.llm_rank_score is None for row in ranked_rows):
+            degraded = True
+        if degraded:
+            self._note = DEGRADED_NOTE
+        self._last_stats = {
+            "drops": {reason: drops[reason] for reason in DROP_REASONS},
+            "slots": {slot: 0 for slot in SLOTS},
+            "degraded": degraded,
+        }
         with self._db() as conn:
             library.bank_pool_films(conn, ranked_rows)
             cutoff = self._future(-self.config.pool_max_age_days)
@@ -1068,6 +1025,12 @@ class RecommendationEngine:
             self._film_ids[resolved.tmdb_id] = film_id
         if film_id in existing_pool:
             return None
+        if candidate.want is not None:
+            label = candidate.want
+        elif candidate.love is not None:
+            label = f"Because you loved {candidate.love}"
+        else:
+            label = None
         return library.PoolRow(
             film_id=film_id,
             tmdb_id=candidate.tmdb_id,
@@ -1080,12 +1043,14 @@ class RecommendationEngine:
             genre_penalty=candidate.penalty,
             code_score=candidate.code_score,
             llm_rank_score=None,
-            reason=None,
+            reason=label,
             available=", ".join(rule_for(sid).name for sid in avail) or None,
             gathered_at=self.now(),
         )
 
-    def _rank_pool(self, rows: Sequence[library.PoolRow]) -> list[library.PoolRow]:
+    def _rank_pool(
+        self, rows: Sequence[library.PoolRow], *, degraded: bool = False
+    ) -> list[library.PoolRow]:
         if not rows:
             return []
         metas = self._fill_meta([r.tmdb_id for r in rows if r.tmdb_id is not None])
@@ -1103,12 +1068,17 @@ class RecommendationEngine:
                     keywords=tuple(name for _, name in meta.keywords) if meta else (),
                 )
             )
-        profile = self._build_profile()
-        try:
-            ranking = self._rank(profile, rank_lines)
-        except DeepSeekError as e:
-            log.warning("DeepSeek ranking unavailable: %s", e)
-            ranking = None
+        ranking: dict[Slot, list[tuple[int, str]]] | None = None
+        if not degraded:
+            profile = self._build_profile()
+            try:
+                ranking = self._rank(profile, rank_lines)
+            except DeepSeekError as e:
+                log.warning("DeepSeek ranking unavailable: %s", e)
+                degraded = True
+        if ranking is None:
+            degraded = True
+            self._note = DEGRADED_NOTE
         scored: dict[int, tuple[float, str]] = {}
         if ranking is not None:
             for slot in SLOTS:
@@ -1121,63 +1091,17 @@ class RecommendationEngine:
             meta = metas.get(row.tmdb_id) if row.tmdb_id is not None else None
             code_reason = self._code_reason(meta) if meta is not None else None
             if ranking is None:
-                out.append(row._replace(llm_rank_score=None, reason=code_reason))
+                base_reason = code_reason
+                llm_rank = None
             elif row.tmdb_id in scored:
                 llm_rank, reason = scored[row.tmdb_id]
-                out.append(row._replace(llm_rank_score=llm_rank, reason=reason or code_reason))
+                base_reason = reason or code_reason
             else:
-                out.append(row._replace(llm_rank_score=0.0, reason=code_reason))
+                llm_rank, base_reason = 0.0, code_reason
+            prefix = row.reason
+            if prefix and base_reason:
+                final_reason = f"{prefix} · {base_reason}"
+            else:
+                final_reason = prefix or base_reason
+            out.append(row._replace(llm_rank_score=llm_rank, reason=final_reason))
         return out
-
-    def _persist(self, batch_id: int, picks: Sequence[Pick], stats: dict) -> None:
-        now = self.now()
-        expires_at = self._future(self.config.cooldown_days)
-        rows: list[library.ItemRow] = []
-        film_ids: list[int] = []
-        # Film lookups/updates need their ids and commit per pick on one connection (one Turso sync),
-        # so the final transaction stays three statements (items, shown exclusions, ok status).
-        with self._db() as conn:
-            for position, pick in enumerate(picks):
-                candidate = pick.candidate
-                resolved: ResolvedFilm = pick.resolved
-                film_id = library.find_or_create_film(
-                    conn,
-                    title=resolved.title,
-                    year=resolved.year,
-                    tmdb_id=resolved.tmdb_id,
-                    justwatch_id=resolved.justwatch_id,
-                    poster_url=resolved.poster_url,
-                )
-                library.set_justwatch_match(conn, film_id, resolved.justwatch_id)
-                if resolved.poster_url is not None:
-                    library.set_film_poster(conn, film_id, resolved.poster_url)
-                rows.append(
-                    library.ItemRow(
-                        position=position,
-                        film_id=film_id,
-                        title=resolved.title,
-                        year=resolved.year,
-                        poster_url=resolved.poster_url,
-                        available=", ".join(pick.available) or None,
-                        source=candidate.source,
-                        score=candidate.score,
-                        pool_score=None,
-                        llm_confidence=None,
-                        reason=candidate.reason,
-                        slot=candidate.slot,
-                        taste_score=candidate.taste,
-                        director_boost=candidate.boost,
-                        llm_rank_score=candidate.llm_rank,
-                        vote_average=candidate.meta.vote_average,
-                        vote_count=candidate.meta.vote_count,
-                        genre_penalty=candidate.penalty,
-                    )
-                )
-                film_ids.append(film_id)
-                conn.commit()
-        with self._db() as conn:
-            library.add_recommendation_items(conn, batch_id, rows)
-            library.upsert_recommendation_exclusions(conn, film_ids, "shown", now, expires_at)
-            library.finish_recommendation_batch(
-                conn, batch_id, "ok", note=self._note, stats=json.dumps(stats)
-            )
