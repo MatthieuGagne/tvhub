@@ -388,10 +388,12 @@ export const MESSAGES: Record<string, string> = {
 
 export function describe(e: unknown): string {
   if (e instanceof ApiError) {
-    // The raw fetch/DNS error leaks the backend host and is noise to the user; log it, don't show it.
+    // Offline is owned by the global "You're offline" banner, so there is nothing to put on a
+    // per-screen card; an empty (falsy) message keeps every `{#if error}` hidden. The raw fetch/DNS
+    // error (which leaks the backend host) goes to the log only.
     if (e.code === 'server_unreachable') {
       console.warn('server unreachable:', e.message);
-      return MESSAGES.server_unreachable;
+      return '';
     }
     return `${MESSAGES[e.code] ?? e.code} (${e.message})`;
   }

@@ -30,9 +30,9 @@ describe('api layer', () => {
     await expect(api.health()).rejects.toMatchObject({ code: 'server_unreachable', status: 0 });
   });
 
-  it('describe hides the raw host/DNS error for server_unreachable', () => {
+  it('describe returns an empty message for server_unreachable (offline banner owns it)', () => {
     const msg = describeError(new ApiError(0, 'server_unreachable', 'Unable to resolve host secret.example.com'));
-    expect(msg).toBe('Server unreachable.');
+    expect(msg).toBe('');
     expect(msg).not.toContain('secret.example.com');
   });
 
