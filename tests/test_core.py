@@ -487,6 +487,22 @@ def test_current_sessions_open_and_continue_watching(env) -> None:
     assert hub.current_sessions() == {"open": None, "continue_watching": [hub.session(session_id)]}
 
 
+def test_current_sessions_open_carries_library_state(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    hub.play(fid, "tubi", "open")
+    assert hub.current_sessions()["open"]["library"] == {"my_entry": None, "playlists": []}
+    with hub._db() as conn:
+        library.add_diary_entry(
+            conn, fid, LogRequest(date(2026, 12, 1), rating=4.5, liked=True, review="Great"), "app"
+        )
+        library.add_playlist_entry(conn, library.local_playlist_id(conn, "Watchlist"), fid, hub.now())
+    assert hub.current_sessions()["open"]["library"] == {
+        "my_entry": {"watched_date": "2026-12-01", "rating": 4.5, "liked": True, "review_text": "Great"},
+        "playlists": ["Watchlist"],
+    }
+
+
 def test_current_sessions_keeps_only_two_continue_watching(env) -> None:
     hub, *_ = env
     with hub._db() as conn:

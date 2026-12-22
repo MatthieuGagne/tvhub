@@ -126,6 +126,14 @@ def press_post_launch_key(
                 return
 
 
+def _my_entry(entry: sqlite3.Row | None) -> dict | None:
+    """The film's latest diary entry as the API shows it."""
+    if entry is None:
+        return None
+    return {"watched_date": entry["watched_date"], "rating": entry["rating"],
+            "liked": bool(entry["liked"]), "review_text": entry["review_text"]}
+
+
 def utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -389,11 +397,7 @@ class Hub:
                 "trailer_key": tmdb.trailer_key if tmdb else None,
                 **asdict(jw),
             },
-            "my_entry": (
-                {"watched_date": entry["watched_date"], "rating": entry["rating"],
-                 "liked": bool(entry["liked"]), "review_text": entry["review_text"]}
-                if entry is not None else None
-            ),
+            "my_entry": _my_entry(entry),
         }
 
     # --- playback ------------------------------------------------------------
@@ -505,10 +509,14 @@ class Hub:
                 library.delete_unfinished_sessions(
                     conn, [r["film_id"] for r in watching[CONTINUE_WATCHING_LIMIT:]]
                 )
-        return {
-            "open": dict(open_row) if open_row else None,
-            "continue_watching": [dict(r) for r in keep],
-        }
+            open_session = None
+            if open_row is not None:
+                open_session = dict(open_row)
+                open_session["library"] = {
+                    "my_entry": _my_entry(library.latest_diary_entry(conn, open_row["film_id"])),
+                    "playlists": library.film_playlist_names(conn, open_row["film_id"]),
+                }
+        return {"open": open_session, "continue_watching": [dict(r) for r in keep]}
 
     def attach(self, film_id: int, channel_id: str) -> dict:
         """Record that `film_id` is what the TV shows on `channel_id`, which tvhub did not launch."""

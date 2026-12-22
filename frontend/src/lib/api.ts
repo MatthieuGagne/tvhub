@@ -86,8 +86,12 @@ export type Session = {
   runtime: number | null;
   channel_id: string | null;
 };
+/** What the library knows about the open session's film. */
+export type SessionLibrary = { my_entry: MyEntry | null; playlists: string[] };
 
-export type CurrentSessions = { open: Session | null; continue_watching: Session[] };
+export type OpenSession = Session & { library: SessionLibrary };
+
+export type CurrentSessions = { open: OpenSession | null; continue_watching: Session[] };
 
 export type TvState = 'connected' | 'unreachable' | 'control_disabled' | 'remote';
 export type PostLaunch = { key: string; settle_s: number; attempts: number; retry_s: number };

@@ -3,6 +3,7 @@
   import { api, describe, type SearchHit, type Session } from './api';
   import { filmOpenFromSession, type FilmOpen } from './filmOrigin';
   import FilmCard from './FilmCard.svelte';
+  import { metaLine } from './filmCard';
   import LogForm from './LogForm.svelte';
   import { clock, clockTime, statusLabel } from './nowPlaying';
   import { nowPlaying } from './nowPlayingStore.svelte';
@@ -141,10 +142,18 @@
 
   {#if v.matched && v.open}
     {@const film = v.open}
+    {@const lib = film.library}
+    {@const mine = lib.my_entry}
     <button type="button" class="film" onclick={() => onopen(filmOpenFromSession(film))}>
       {#if film.poster_url}<img class="poster" src={film.poster_url} alt="" />{/if}
       <span>
         <strong>{film.title}</strong>{#if film.year}<span class="muted">{` (${film.year})`}</span>{/if}
+        <span class="muted lib">
+          {mine
+            ? metaLine([`✓ Seen ${mine.watched_date}`, mine.rating !== null && `★ ${mine.rating}`, mine.liked && '♥', !!mine.review_text && '✎ Review'])
+            : 'Not seen'}
+        </span>
+        {#if lib.playlists.length}<span class="muted lib">{lib.playlists.join(' · ')}</span>{/if}
       </span>
     </button>
   {/if}
@@ -219,6 +228,7 @@
 <style>
   .icon { height: 40px; border-radius: 6px; }
   .film { display: flex; gap: 0.75rem; align-items: center; text-align: left; background: none; border: 0; padding: 0; }
+  .lib { display: block; font-size: 0.85rem; }
   .poster { width: 64px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 4px; }
   progress { width: 100%; height: 6px; accent-color: var(--accent); }
   .clear { padding: 0 0.5rem; flex-shrink: 0; }
