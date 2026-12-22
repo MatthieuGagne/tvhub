@@ -70,6 +70,7 @@ CREATE TABLE recommendation_pool (
   director_boost  REAL,
   genre_penalty   REAL,
   code_score      REAL NOT NULL,
+  llm_rank_score  REAL,
   reason          TEXT,
   available       TEXT,          -- comma-joined subscribed service names
   gathered_at     TEXT NOT NULL
