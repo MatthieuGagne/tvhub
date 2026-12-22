@@ -238,6 +238,7 @@ class RecommendationEngine:
         self._note: str | None = None
         self._last_stats: dict[str, Any] | None = None
         self._film_ids: dict[int, int] = {}
+        self._posters: dict[int, str | None] = {}
         self.now = now or (lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
     @contextmanager
@@ -615,7 +616,9 @@ class RecommendationEngine:
         if missing:
             def fetch(tmdb_id: int) -> library.FilmMeta | None:
                 try:
-                    return library.FilmMeta.from_details(self.tmdb.details(tmdb_id))
+                    details = self.tmdb.details(tmdb_id)
+                    self._posters[details.tmdb_id] = details.poster_url
+                    return library.FilmMeta.from_details(details)
                 except TmdbError as e:
                     log.warning("TMDB details %s skipped: %s", tmdb_id, e)
                     return None
@@ -996,6 +999,22 @@ class RecommendationEngine:
             cutoff = self._future(-self.config.pool_max_age_days)
             library.drop_stale_pool(conn, cutoff)
 
+    def _fetch_poster(self, tmdb_id: int) -> str | None:
+        """Poster URL from TMDB; None when it cannot be fetched (card shows initials).
+
+        Prefers the poster already captured by ``_fill_meta`` (its details call
+        carries poster_url) so banked films get artwork without an extra API call.
+        """
+        if tmdb_id in self._posters:
+            return self._posters[tmdb_id]
+        try:
+            poster = self.tmdb.details(tmdb_id).poster_url
+            self._posters[tmdb_id] = poster
+            return poster
+        except TmdbError as e:
+            log.warning("no TMDB poster for %s: %s", tmdb_id, e)
+            return None
+
     def _resolve_for_refill(
         self, conn: sqlite3.Connection, candidate: Candidate, fresh_after: str
     ) -> tuple[ResolvedFilm, list[StreamOffer]] | None:
@@ -1010,13 +1029,17 @@ class RecommendationEngine:
                     year=film["year"],
                     justwatch_id=film["justwatch_id"],
                     available=tuple(sorted(offered_services(offers))),
-                    poster_url=film["poster_url"],
+                    poster_url=film["poster_url"] or self._fetch_poster(candidate.tmdb_id),
                 )
                 return resolved, offers
         found = _resolve_pick_offers(self.justwatch, candidate.title, candidate.year)
         if found is None:
             return None
         resolved, offers = found
+        # Fetch the poster here (no write lock is held: this runs before the
+        # put_film_offer write below), so newly banked films get artwork.
+        poster = self._fetch_poster(candidate.tmdb_id)
+        resolved = replace(resolved, poster_url=poster)
         library.put_film_offer(conn, resolved.justwatch_id, _dump_offers(offers), self.now())
         # Release the write lock before the next JustWatch network call keeps it open.
         conn.commit()
