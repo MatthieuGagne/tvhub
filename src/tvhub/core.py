@@ -1,5 +1,6 @@
 """Orchestration: the only module that combines Letterboxd, Roku and the database."""
 
+import json
 import logging
 import math
 import re
@@ -20,7 +21,7 @@ from .errors import Conflict, NotFound, RemoteModeDisabled, SyncDisabled
 from .justwatch import JustWatch, JustWatchDetails
 from .lbsync import LetterboxdSync
 from .letterboxd import Letterboxd, LbdError
-from .models import Link, LogRequest, Plan, PlanKind, SearchHit, TouTvKind
+from .models import Link, LogRequest, Plan, PlanKind, SearchHit, StreamOffer, TouTvKind
 from .recommend import RecommendationEngine
 from .resolver import (
     RULES,
@@ -54,7 +55,16 @@ POST_LAUNCH_POLL_INTERVAL_S = 0.5
 POST_LAUNCH_CHANNEL_TIMEOUT_S = 15.0
 POST_LAUNCH_PLAYER_POLL_S = 1.0
 FILM_CACHE_TTL = timedelta(days=7)
+FILM_OFFER_TTL = timedelta(days=7)
 PLAYING_STATES = {"play", "pause", "buffer"}
+
+
+def _dump_offers(offers: Sequence[StreamOffer]) -> str:
+    return json.dumps([asdict(offer) for offer in offers])
+
+
+def _load_offers(raw: str) -> list[StreamOffer]:
+    return [StreamOffer(**item) for item in json.loads(raw)]
 
 
 def wait_for_channel(roku: Roku, channel_id: str, *, sleep: Callable[[float], None]) -> bool:
@@ -335,8 +345,17 @@ class Hub:
                     library.set_justwatch_match(conn, film_id, match.id)
                 film["justwatch_id"] = match.id
         if film["justwatch_id"]:
-            title = self.justwatch.title(film["justwatch_id"])
-            offers, jw = title.offers, title.details
+            now = self.now()
+            fresh_after = (datetime.fromisoformat(now) - FILM_OFFER_TTL).isoformat(timespec="seconds")
+            with self._db() as conn:
+                cached = library.get_film_offer(conn, film["justwatch_id"], fresh_after)
+            if cached is not None:
+                offers, jw = _load_offers(cached), JustWatchDetails()
+            else:
+                title = self.justwatch.title(film["justwatch_id"])
+                offers, jw = title.offers, title.details
+                with self._db() as conn:
+                    library.put_film_offer(conn, film["justwatch_id"], _dump_offers(offers), now)
         else:
             offers, jw = [], JustWatchDetails()
         subscribed = self._subscribed()
