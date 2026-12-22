@@ -7,6 +7,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Next: quick UX wins** ||||
+| #148 Logging outside Now Playing leaves the film in Continue watching | Visible bug; one-line cause in `log_film` plus a data cleanup | S | — |
 | #141 Tap the standby banner to wake the TV | Small UX win; reuses #71's wake path | S | — |
 | #134 Match what's playing beyond subscribed services | Widen `can_attach`; pairs with #131 | S/M | — |
 | #39 Same service order everywhere | Small consistency fix | S | — |
