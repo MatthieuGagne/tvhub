@@ -1,6 +1,6 @@
 import sqlite3
 import threading
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -102,7 +102,6 @@ CREATE TABLE IF NOT EXISTS toutv_title (
     image_url TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (kind, slug)
 );
-DROP TABLE IF EXISTS toutv_film;
 CREATE TABLE IF NOT EXISTS recommendation_batch (
     id INTEGER PRIMARY KEY,
     created_at TEXT NOT NULL,
@@ -170,264 +169,25 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 
 SCHEMA_VERSION = 6
 
-_MERGED_INTO_WATCHLIST = ("À voir", "From seen sessions")
-
-_V3_COLUMNS = (
-    ("recommendation_item", "slot", "TEXT CHECK (slot IN ('new', 'gem', 'classic'))"),
-    ("recommendation_item", "taste_score", "REAL"),
-    ("recommendation_item", "director_boost", "REAL"),
-    ("recommendation_item", "llm_rank_score", "REAL"),
-    ("recommendation_item", "vote_average", "REAL"),
-    ("recommendation_item", "vote_count", "INTEGER"),
-    ("recommendation_batch", "stats", "TEXT"),
-)
+# Forward migrations, keyed by the schema version they bring the database TO. Empty today:
+# the baseline SCHEMA already reflects SCHEMA_VERSION. To add a migration, bump SCHEMA_VERSION
+# and add an entry here; init_schema runs every entry above the database's current version in order.
+MIGRATIONS: dict[int, Callable[[Any], None]] = {}
 
 
-def migrate_v3(conn: Any) -> None:
-    """Add recommendation engine v2 item columns and batch stats (issue #94)."""
-    for table, column, decl in _V3_COLUMNS:
-        existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
-        if column not in existing:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
-    conn.execute("UPDATE schema_version SET version = 3")
+def _seed_defaults(conn: Any) -> None:
+    """Create the local Watchlist playlist if missing (idempotent)."""
+    from .library import WATCHLIST  # library imports db; keep the import local
 
-
-def migrate_v4(conn: Any) -> None:
-    """Add TOU.TV card art (issue #85); clear the cache so the next read refetches it with art."""
-    existing = {r[1] for r in conn.execute("PRAGMA table_info(toutv_title)").fetchall()}
-    if "image_url" not in existing:
-        conn.execute("ALTER TABLE toutv_title ADD COLUMN image_url TEXT NOT NULL DEFAULT ''")
-    conn.execute("DELETE FROM toutv_title")
-    conn.execute("UPDATE schema_version SET version = 4")
-
-
-_V5_COLUMNS = (
-    ("recommendation_item", "feedback_reason", "TEXT CHECK (feedback_reason IN ('known', 'genre', 'weak'))"),
-    ("recommendation_item", "genre_penalty", "REAL"),
-)
-
-
-def migrate_v5(conn: Any) -> None:
-    """Add the Not interested reason and the genre penalty score part (issue #94 slice 3)."""
-    for table, column, decl in _V5_COLUMNS:
-        existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
-        if column not in existing:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
-    conn.execute("UPDATE schema_version SET version = 5")
-
-
-def migrate_v6(conn: Any) -> None:
-    """Add the device table for backend-stored device records (issue #122)."""
     conn.execute(
-        """CREATE TABLE IF NOT EXISTS device (
-            mac TEXT PRIMARY KEY,
-            name TEXT,
-            location TEXT,
-            model TEXT,
-            updated_at TEXT NOT NULL
-        )"""
+        "INSERT INTO playlist (name, source, remove_when_watched) "
+        "SELECT ?, 'local', 1 WHERE NOT EXISTS (SELECT 1 FROM playlist WHERE name = ?)",
+        (WATCHLIST, WATCHLIST),
     )
-    conn.execute("UPDATE schema_version SET version = 6")
 
 
 class MigrationError(Exception):
     pass
-
-
-_MIGRATE_V1 = """
-PRAGMA foreign_keys = OFF;
-BEGIN;
-INSERT INTO film (letterboxd_slug, title, year, fetched_at)
-  SELECT e.slug, e.title, e.year, '1970-01-01T00:00:00+00:00' FROM recommendation_exclusion e
-  WHERE NOT EXISTS (SELECT 1 FROM film f WHERE f.letterboxd_slug = e.slug);
-INSERT INTO film (letterboxd_slug, title, year, fetched_at)
-  SELECT s.slug, s.title, s.year, '1970-01-01T00:00:00+00:00' FROM seen_film s
-  WHERE NOT EXISTS (SELECT 1 FROM film f WHERE f.letterboxd_slug = s.slug);
-INSERT INTO film (letterboxd_slug, title, year, fetched_at)
-  SELECT i.letterboxd_slug, i.title, i.year, '1970-01-01T00:00:00+00:00' FROM recommendation_item i
-  WHERE i.film_id IS NULL
-    AND i.id = (SELECT MIN(i2.id) FROM recommendation_item i2
-                WHERE i2.film_id IS NULL AND i2.letterboxd_slug = i.letterboxd_slug)
-    AND NOT EXISTS (SELECT 1 FROM film f WHERE f.letterboxd_slug = i.letterboxd_slug);
-
-CREATE TABLE film_new (
-    id INTEGER PRIMARY KEY,
-    title TEXT NOT NULL,
-    year INTEGER,
-    poster_url TEXT,
-    runtime INTEGER,
-    director TEXT,
-    tmdb_id INTEGER UNIQUE,
-    justwatch_id TEXT UNIQUE,
-    letterboxd_slug TEXT UNIQUE,
-    fetched_at TEXT NOT NULL
-);
-INSERT INTO film_new (id, title, year, poster_url, runtime, director, tmdb_id, justwatch_id, letterboxd_slug, fetched_at)
-  SELECT id, title, year, poster_url, runtime, director, tmdb_id, justwatch_id, letterboxd_slug, fetched_at FROM film;
-DROP TABLE film;
-ALTER TABLE film_new RENAME TO film;
-
-CREATE TABLE diary_entry_new (
-    id INTEGER PRIMARY KEY,
-    film_id INTEGER NOT NULL REFERENCES film(id),
-    watched_date TEXT NOT NULL,
-    rating REAL,
-    liked INTEGER NOT NULL DEFAULT 0,
-    rewatch INTEGER NOT NULL DEFAULT 0,
-    review_text TEXT,
-    tags TEXT,
-    origin TEXT NOT NULL CHECK (origin IN ('app', 'letterboxd')),
-    lb_sync_state TEXT NOT NULL DEFAULT 'pending'
-        CHECK (lb_sync_state IN ('pending', 'syncing', 'synced', 'failed', 'dirty', 'deleted')),
-    lb_entry_id TEXT,
-    lb_claimed_at TEXT,
-    lb_synced_at TEXT,
-    lb_error TEXT
-);
-INSERT INTO diary_entry_new (id, film_id, watched_date, rating, liked, rewatch, review_text, tags, origin,
-                             lb_sync_state, lb_entry_id, lb_synced_at)
-  SELECT id, film_id, watched_date, rating, liked, rewatch, review_text, tags, origin,
-         CASE post_state WHEN 'posted' THEN 'synced' WHEN 'failed' THEN 'failed' ELSE 'pending' END,
-         letterboxd_url, synced_at
-  FROM diary_entry;
-DROP TABLE diary_entry;
-ALTER TABLE diary_entry_new RENAME TO diary_entry;
-
-CREATE TABLE recommendation_item_new (
-    id INTEGER PRIMARY KEY,
-    batch_id INTEGER NOT NULL REFERENCES recommendation_batch(id),
-    position INTEGER NOT NULL,
-    film_id INTEGER NOT NULL REFERENCES film(id),
-    title TEXT NOT NULL,
-    year INTEGER,
-    poster_url TEXT,
-    available TEXT,
-    source TEXT NOT NULL CHECK (source IN ('llm', 'letterboxd', 'tmdb', 'both')),
-    score REAL NOT NULL,
-    pool_score REAL,
-    llm_confidence REAL,
-    reason TEXT NOT NULL DEFAULT '',
-    feedback TEXT CHECK (feedback IN ('seen', 'not_seen', 'dismissed')),
-    feedback_at TEXT
-);
-INSERT INTO recommendation_item_new (id, batch_id, position, film_id, title, year, poster_url, available, source,
-                                     score, pool_score, llm_confidence, reason, feedback, feedback_at)
-  SELECT i.id, i.batch_id, i.position, COALESCE(i.film_id, f.id), i.title, i.year, i.poster_url, i.available,
-         i.source, i.score, i.lbd_score, i.llm_confidence, i.reason, i.feedback, i.feedback_at
-  FROM recommendation_item i LEFT JOIN film f ON f.letterboxd_slug = i.letterboxd_slug;
-DROP TABLE recommendation_item;
-ALTER TABLE recommendation_item_new RENAME TO recommendation_item;
-
-CREATE TABLE recommendation_exclusion_new (
-    film_id INTEGER PRIMARY KEY REFERENCES film(id),
-    kind TEXT NOT NULL CHECK (kind IN ('seen', 'not_seen', 'dismissed', 'shown')),
-    created_at TEXT NOT NULL,
-    expires_at TEXT
-);
-INSERT INTO recommendation_exclusion_new (film_id, kind, created_at, expires_at)
-  SELECT f.id, e.kind, e.created_at, e.expires_at FROM recommendation_exclusion e
-  JOIN film f ON f.letterboxd_slug = e.slug;
-DROP TABLE recommendation_exclusion;
-ALTER TABLE recommendation_exclusion_new RENAME TO recommendation_exclusion;
-
-CREATE TABLE seen_film_new (
-    film_id INTEGER PRIMARY KEY REFERENCES film(id),
-    source TEXT NOT NULL,
-    added_at TEXT NOT NULL
-);
-INSERT INTO seen_film_new (film_id, source, added_at)
-  SELECT f.id, s.source, s.added_at FROM seen_film s JOIN film f ON f.letterboxd_slug = s.slug;
-DROP TABLE seen_film;
-ALTER TABLE seen_film_new RENAME TO seen_film;
-
-ALTER TABLE recommendation_batch ADD COLUMN note TEXT;
-DROP TABLE IF EXISTS import_run;
-CREATE TABLE schema_version (version INTEGER NOT NULL);
-INSERT INTO schema_version (version) VALUES (1);
-COMMIT;
-PRAGMA foreign_keys = ON;
-"""
-
-
-def _table_exists(conn: Any, name: str) -> bool:
-    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone() is not None
-
-
-def _check_unique(conn: Any, column: str) -> None:
-    dupes = conn.execute(
-        f"SELECT {column}, COUNT(*) FROM film WHERE {column} IS NOT NULL GROUP BY {column} HAVING COUNT(*) > 1"
-    ).fetchall()
-    if dupes:
-        listing = ", ".join(f"{column} {row[0]} ({row[1]} films)" for row in dupes)
-        raise MigrationError(f"cannot make {column} unique: {listing}. Merge those films first.")
-
-
-def _migration_applied(conn: Any) -> bool:
-    if not _table_exists(conn, "schema_version"):
-        return False
-    row = conn.execute("SELECT version FROM schema_version").fetchone()
-    if row is None or row[0] < 1:
-        return False
-    for info in conn.execute("PRAGMA table_info(film)").fetchall():
-        if info[1] == "letterboxd_slug":
-            return info[3] == 0
-    return False
-
-
-def migrate_v2(conn: Any) -> None:
-    """Merge the to-watch playlists into Watchlist; Watchlist becomes local and drops watched films."""
-    from .library import WATCHLIST  # library imports db; keep the import local
-
-    row = conn.execute("SELECT id FROM playlist WHERE name = ? ORDER BY id LIMIT 1", (WATCHLIST,)).fetchone()
-    target = row[0] if row else conn.execute(
-        "INSERT INTO playlist (name, source) VALUES (?, 'local')", (WATCHLIST,)
-    ).lastrowid
-    watched = """SELECT film_id FROM diary_entry WHERE lb_sync_state != 'deleted'
-                 AND (tags IS NULL OR ',' || tags || ',' NOT LIKE '%,abandoned,%')
-                 UNION SELECT film_id FROM seen_film
-                 UNION SELECT film_id FROM seen_session_answer WHERE status = 'seen'"""
-    sources = [target] + [
-        r[0] for name in (WATCHLIST, *_MERGED_INTO_WATCHLIST)
-        for r in conn.execute("SELECT id FROM playlist WHERE name = ? AND id != ? ORDER BY id", (name, target))
-    ]
-    order: list[tuple[int, str]] = []
-    seen: set[int] = set()
-    for pid in sources:
-        for film_id, added_at in conn.execute(
-            f"""SELECT film_id, added_at FROM playlist_entry WHERE playlist_id = ?
-                AND film_id NOT IN ({watched}) ORDER BY position, rowid""", (pid,)
-        ).fetchall():
-            if film_id not in seen:
-                seen.add(film_id)
-                order.append((film_id, added_at))
-    old = sources[1:]
-    conn.execute("DELETE FROM playlist_entry WHERE playlist_id = ?", (target,))
-    for pid in old:
-        conn.execute("DELETE FROM playlist_entry WHERE playlist_id = ?", (pid,))
-        conn.execute("DELETE FROM playlist WHERE id = ?", (pid,))
-    conn.executemany(
-        "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, ?, ?)",
-        [(target, film_id, i, added_at) for i, (film_id, added_at) in enumerate(order)],
-    )
-    conn.execute(
-        "UPDATE playlist SET source = 'local', source_url = NULL, remove_when_watched = 1 WHERE id = ?", (target,)
-    )
-    conn.execute("UPDATE schema_version SET version = 2")
-
-
-def migrate_v1(conn: Any) -> None:
-    for column in ("tmdb_id", "justwatch_id"):
-        _check_unique(conn, column)
-    try:
-        conn.executescript(_MIGRATE_V1)
-    except Exception:
-        conn.rollback()
-        raise
-    if not _migration_applied(conn):
-        raise MigrationError("migration script did not apply; database unchanged")
-    problems = conn.execute("PRAGMA foreign_key_check").fetchall()
-    if problems:
-        raise MigrationError(f"foreign key check failed after migration: {[tuple(p) for p in problems][:10]}")
 
 
 # Substrings of libsql exception messages (lower-cased), from the Task 1 findings.
@@ -439,22 +199,20 @@ _NETWORK_ERROR_MARKERS = (
 
 
 def init_schema(conn: Any) -> None:
-    if _table_exists(conn, "film") and not _table_exists(conn, "schema_version"):
-        migrate_v1(conn)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
-    conn.execute("INSERT INTO schema_version (version) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM schema_version)")
+    conn.execute(
+        "INSERT INTO schema_version (version) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM schema_version)",
+        (SCHEMA_VERSION,),
+    )
     version = conn.execute("SELECT version FROM schema_version").fetchone()[0]
-    if version < 2:
-        migrate_v2(conn)
-    if version < 3:
-        migrate_v3(conn)
-    if version < 4:
-        migrate_v4(conn)
-    if version < 5:
-        migrate_v5(conn)
-    if version < 6:
-        migrate_v6(conn)
+    while version < SCHEMA_VERSION:
+        migrate = MIGRATIONS.get(version + 1)
+        if migrate is None:
+            raise MigrationError(f"no migration defined to reach schema version {version + 1}")
+        migrate(conn)
+        version = conn.execute("SELECT version FROM schema_version").fetchone()[0]
+    _seed_defaults(conn)
     conn.commit()
 
 

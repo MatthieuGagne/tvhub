@@ -170,8 +170,6 @@ export type RecommendationItem = {
   available: string | null;
   source: RecommendationSource;
   score: number;
-  pool_score: number | null;
-  llm_confidence: number | null;
   reason: string;
   slot: RecommendationSlot | null;
   taste_score: number | null;

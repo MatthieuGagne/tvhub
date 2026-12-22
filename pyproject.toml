@@ -7,7 +7,6 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "httpx>=0.28",
-    "python-multipart>=0.0.34",
     "libsql>=0.1.11",
 ]
 

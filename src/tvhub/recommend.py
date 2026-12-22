@@ -19,7 +19,7 @@ from . import db, library
 from .config import RecommendConfig, TursoConfig
 from .deepseek import DeepSeekError
 from .errors import Conflict, NotFound
-from .justwatch import JustWatch, JustWatchError
+from .justwatch import JustWatch
 from .models import LogRequest, StreamOffer
 from .pools import SEED_LIMIT, gather
 from .resolver import offered_services, rule_for
@@ -205,10 +205,7 @@ class Pick:
 
 
 def resolve_pick(justwatch: JustWatch, title: str, year: int | None) -> ResolvedFilm | None:
-    try:
-        hits = justwatch.search(title)
-    except JustWatchError:
-        raise
+    hits = justwatch.search(title)
     match: tuple[Any, Sequence[StreamOffer]] | None = None
     for hit, offers in hits:
         if not titles_match(hit.title, title):

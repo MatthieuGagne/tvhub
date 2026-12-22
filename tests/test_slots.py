@@ -17,7 +17,7 @@ def meta(release, avg, votes):
 def test_slot_constants_and_sizes():
     assert SLOTS == ("new", "gem", "classic")
     assert slot_sizes(CFG) == {"new": 4, "gem": 8, "classic": 3}
-    assert CFG.batch_size == 15
+    assert CFG.slot_new + CFG.slot_gem + CFG.slot_classic == 15
 
 
 @pytest.mark.parametrize(
