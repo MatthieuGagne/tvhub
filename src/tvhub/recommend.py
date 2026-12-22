@@ -162,6 +162,8 @@ REFRESH_TIMEOUT = timedelta(minutes=15)
 
 # Days before a cached TMDB metadata row is refetched.
 META_MAX_AGE = timedelta(days=30)
+# Days before a cached negative TMDB search result is retried.
+TMDB_MISS_MAX_AGE = timedelta(days=1)
 META_WORKERS = 8
 
 DROP_REASONS: tuple[str, ...] = ("excluded", "unresolved", "unavailable", "below_floor", "duplicate")
@@ -306,8 +308,21 @@ class RecommendationEngine:
             batch["stats"] = json.loads(batch["stats"])
         if running is None and ok is not None and not items:
             # Current chunk drained: surface the next one, else refill first.
-            surfaced = self._surface()
+            batch_id, claimed = self._claim_drain_batch()
+            if not claimed:
+                # Another request already owns the drain/refill: observe it instead of surfacing again.
+                return self.latest()
+            try:
+                surfaced = self._surface(batch_id)
+            except Exception as e:
+                with self._db() as conn:
+                    library.finish_recommendation_batch(conn, batch_id, "failed", str(e))
+                raise
             if surfaced is None:
+                with self._db() as conn:
+                    library.finish_recommendation_batch(
+                        conn, batch_id, "failed", self._too_few_error()
+                    )
                 self._start_refill_in_background()
                 return {
                     "status": "running",
@@ -429,6 +444,20 @@ class RecommendationEngine:
         with self._db() as conn:
             return library.pool_count(conn)
 
+    def _claim_drain_batch(self) -> tuple[int, bool]:
+        """Claim the drain-surface slot; returns (batch_id, created).
+
+        Reuses an existing running batch id instead of raising Conflict so a concurrent GET
+        observes the running state and skips surfacing a second chunk.
+        """
+        with self._db() as conn:
+            self._fail_interrupted(conn)
+            running = library.latest_recommendation_batch(conn, "running")
+            if running is not None:
+                return int(running["id"]), False
+            batch_id = library.create_recommendation_batch(conn, self.now(), self.config.model)
+            return int(batch_id), True
+
     def _too_few_error(self) -> str:
         drops = (self._last_stats or {}).get("drops") or {}
         if any(drops.values()):
@@ -446,6 +475,8 @@ class RecommendationEngine:
             items = library.recommendation_items(conn, ok["id"])
             rows: list[library.PoolRow] = []
             for item in items:
+                if item["feedback"] is not None:
+                    continue
                 film = library.get_film(conn, item["film_id"])
                 if film is None:
                     continue
@@ -810,34 +841,45 @@ class RecommendationEngine:
             log.warning("DeepSeek proposals unavailable: %s", e)
             degraded = True
 
+        miss_now = self.now()
+        miss_fresh_after = (
+            datetime.fromisoformat(miss_now) - TMDB_MISS_MAX_AGE
+        ).isoformat(timespec="seconds")
         resolved_proposals: list[tuple[int, TmdbMovie]] = []
         proposed_ids: set[int] = set()
-        for title, year, _reason in proposals:
-            try:
-                hits = self.tmdb.search(title, None)
-            except TmdbError as e:
-                log.warning("TMDB search %r skipped: %s", title, e)
-                drops["unresolved"] += 1
-                continue
-            match = None
-            for hit in hits:
-                if not titles_match(hit.title, title):
+        with self._db() as conn:
+            for title, year, _reason in proposals:
+                key = f"search:{title}:{year}"
+                if library.get_tmdb_miss(conn, key, miss_fresh_after):
+                    drops["unresolved"] += 1
                     continue
-                if year is not None and hit.year is not None and abs(hit.year - year) > 1:
+                try:
+                    hits = self.tmdb.search(title, None)
+                except TmdbError as e:
+                    log.warning("TMDB search %r skipped: %s", title, e)
+                    drops["unresolved"] += 1
                     continue
-                match = hit
-                break
-            if match is None:
-                drops["unresolved"] += 1
-                continue
-            if match.tmdb_id in excluded_tmdb or plain(match.title) in excluded_titles:
-                drops["excluded"] += 1
-                continue
-            if match.tmdb_id in proposed_ids:
-                drops["duplicate"] += 1
-                continue
-            proposed_ids.add(match.tmdb_id)
-            resolved_proposals.append((match.tmdb_id, match))
+                match = None
+                for hit in hits:
+                    if not titles_match(hit.title, title):
+                        continue
+                    if year is not None and hit.year is not None and abs(hit.year - year) > 1:
+                        continue
+                    match = hit
+                    break
+                if match is None:
+                    library.put_tmdb_miss(conn, key, miss_now)
+                    conn.commit()
+                    drops["unresolved"] += 1
+                    continue
+                if match.tmdb_id in excluded_tmdb or plain(match.title) in excluded_titles:
+                    drops["excluded"] += 1
+                    continue
+                if match.tmdb_id in proposed_ids:
+                    drops["duplicate"] += 1
+                    continue
+                proposed_ids.add(match.tmdb_id)
+                resolved_proposals.append((match.tmdb_id, match))
 
         metas = self._fill_meta(
             list(gathered_movies) + [tmdb_id for tmdb_id, _ in resolved_proposals]
@@ -1003,6 +1045,8 @@ class RecommendationEngine:
             return None
         resolved, offers = found
         library.put_film_offer(conn, resolved.justwatch_id, _dump_offers(offers), self.now())
+        # Release the write lock before the next JustWatch network call keeps it open.
+        conn.commit()
         return resolved, list(offers)
 
     def _pool_row(
