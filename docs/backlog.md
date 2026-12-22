@@ -6,10 +6,9 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
-| **Next: recommendations** ||||
-| #120 "Not my genre" penalty too broad on mixed-genre films | One answer on a horror-action film pushes down horror, a genre I love | S | — |
-| **Then: quick UX wins** ||||
+| **Next: quick UX wins** ||||
 | #131 Match a film: relink a wrong match, keep the search field above the keyboard | Follow-up to #86; relink needs a link_source flag + migration, keyboard bug is frontend-only | S/M | — |
+| #134 Match what's playing beyond subscribed services | Widen `can_attach`; pairs with #131 | S/M | — |
 | #87 Loading feedback | Cheap; blank areas and dimmed buttons look broken | S | — |
 | #39 Same service order everywhere | Small consistency fix | S | — |
 | #88 Pull-to-refresh and long-press | Reuses #83's bottom sheets | S | — |
