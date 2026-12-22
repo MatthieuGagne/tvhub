@@ -7,16 +7,20 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Next: quick UX wins** ||||
+| #141 Tap the standby banner to wake the TV | Small UX win; reuses #71's wake path | S | — |
 | #134 Match what's playing beyond subscribed services | Widen `can_attach`; pairs with #131 | S/M | — |
 | #39 Same service order everywhere | Small consistency fix | S | — |
 | #88 Pull-to-refresh and long-press | Reuses #83's bottom sheets | S | — |
 | #130 Now Playing shows my rating, seen status, Watchlist state | Library context on the screen used most while watching | S/M | — |
+| #142 Rate a film from its detail screen | Reuses the LogForm/logFilm flow already on every other surface | S | — |
+| #144 Marking a film seen removes it from all playlists | Drop `remove_when_watched` scoping; every playlist, not just Watchlist | S | — |
 | **Core library features** ||||
 | #47 TOU.TV films work like other services (TMDB link) | Better data before search is merged | S/M | — |
 | #107 Load long lists and search in pages | Search stops at 10 results; #89 and #84 should be built on paged results | M | — |
 | #89 One search for TMDB and TOU.TV | Removes the TOU.TV tab | L | #47, #107 |
 | #102 Seen sessions cleanups | Touches the seen-session code #110 just changed | S | — |
 | #138 Rewatch updates the existing diary entry | Rewatches now duplicate entries on Letterboxd; needs an `lbd` edit spike | M | — |
+| #143 Edits to a synced diary entry never reach Letterboxd (dirty state is dead) | Same `lbd` edit spike as #138; dirty entries never re-sync | M | — |
 | #32 Letterboxd sync status on the PC | Watchlist now syncs to Letterboxd; failed syncs must be visible | M | — |
 | #52 Add to playlist from any card, with Undo | Most frequent library action | M | — |
 | #3 Manage playlists | Backend for #84's menu | M | — |

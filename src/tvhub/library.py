@@ -235,15 +235,6 @@ def playlist_entries(conn: sqlite3.Connection, playlist_id: int) -> list[sqlite3
     ).fetchall()
 
 
-def watchlist_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute(
-        """SELECT f.id AS film_id, f.title, f.tmdb_id, f.letterboxd_slug
-           FROM playlist_entry e JOIN playlist p ON p.id = e.playlist_id JOIN film f ON f.id = e.film_id
-           WHERE p.source = 'local' AND p.name = ? ORDER BY e.position""",
-        (WATCHLIST,),
-    ).fetchall()
-
-
 def local_playlist_id(conn: sqlite3.Connection, name: str) -> int:
     """The id of the local playlist called `name`, creating it on first use."""
     row = conn.execute(

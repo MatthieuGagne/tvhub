@@ -584,19 +584,8 @@ def test_sync_letterboxd_reports_failures_then_posts(env) -> None:
     assert "session expired" in report["failed"][0]["error"]
     assert hub.letterboxd_status()["counts"]["failed"] == 1
     runner.fail_log = False
-    empty_watchlist = {"added": 0, "removed": 0, "failed": [], "unsynced": [], "error": None}
-    assert hub.sync_letterboxd() == {"synced": 1, "failed": [], "watchlist": empty_watchlist}
-    assert hub.sync_letterboxd() == {"synced": 0, "failed": [], "watchlist": empty_watchlist}
-
-
-def test_sync_letterboxd_mirrors_watchlist(env) -> None:
-    hub, *_ = env
-    fid = seed_slug(hub)
-    with hub._db() as conn:
-        playlist_id = library.local_playlist_id(conn, library.WATCHLIST)
-        library.add_playlist_entry(conn, playlist_id, fid, hub.now())
-    report = hub.sync_letterboxd()
-    assert report["watchlist"]["added"] == 1
+    assert hub.sync_letterboxd() == {"synced": 1, "failed": []}
+    assert hub.sync_letterboxd() == {"synced": 0, "failed": []}
 
 
 def test_startup_does_not_raise_when_pending_post_fails(tmp_path: Path) -> None:

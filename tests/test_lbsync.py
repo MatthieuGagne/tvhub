@@ -25,10 +25,6 @@ class FakeLetterboxd:
         self.slugs = {348: "alien"}
         self.pages: dict[str, str] = {}
         self.page_calls: list[str] = []
-        self.remote: list[str] = []
-        self.wl_calls: list[tuple[str, str]] = []
-        self.wl_read_error = False
-        self.wl_fail: set[str] = set()
 
     def username(self) -> str:
         return "tester"
@@ -51,22 +47,6 @@ class FakeLetterboxd:
         if tmdb_id not in self.slugs:
             raise LbdNotFound("web get", "no film")
         return self.slugs[tmdb_id]
-
-    def watchlist(self, username: str) -> list[str]:
-        if self.wl_read_error:
-            raise LbdError("web get", "HTTP 403")
-        return list(self.remote)
-
-    def watchlist_add(self, slug: str) -> None:
-        if slug in self.wl_fail:
-            raise LbdError("web watchlist", "boom")
-        self.wl_calls.append(("add", slug))
-
-    def watchlist_remove(self, slug: str) -> None:
-        if slug in self.wl_fail:
-            raise LbdError("web watchlist", "boom")
-        self.wl_calls.append(("remove", slug))
-
 
 @pytest.fixture
 def setup(tmp_path: Path):
@@ -218,88 +198,6 @@ def test_edit_during_post_stays_dirty(setup) -> None:
         library.mark_synced(conn, e1, NOW, "lb-9")
     row = state(connect, e1)
     assert (row["lb_sync_state"], row["lb_entry_id"]) == ("dirty", "lb-9")
-
-
-def watch(connect, *films) -> None:
-    with connect() as conn:
-        wl = library.local_playlist_id(conn, library.WATCHLIST)
-        for title, tmdb_id, slug in films:
-            fid = library.find_or_create_film(conn, title=title, year=None, tmdb_id=tmdb_id)
-            if slug:
-                library.set_film_slug(conn, fid, slug)
-            library.add_playlist_entry(conn, wl, fid, NOW)
-
-
-def test_mirror_adds_and_removes(setup) -> None:
-    connect, lb, sync, _ = setup
-    watch(connect, ("Heat", 949, "heat"), ("Ran", 11645, "ran"))
-    lb.remote = ["ran", "extra"]
-    report = sync.run().watchlist
-    assert sorted(lb.wl_calls) == [("add", "heat"), ("remove", "extra")]
-    assert (report.added, report.removed, report.failed) == (["heat"], ["extra"], [])
-
-
-def test_mirror_read_failure_pushes_nothing(setup) -> None:
-    connect, lb, sync, _ = setup
-    watch(connect, ("Heat", 949, "heat"))
-    lb.wl_read_error = True
-    report = sync.run().watchlist
-    assert lb.wl_calls == [] and report.error
-
-
-def test_mirror_one_failure_does_not_stop_others(setup) -> None:
-    connect, lb, sync, _ = setup
-    watch(connect, ("Heat", 949, "heat"), ("Ran", 11645, "ran"))
-    lb.wl_fail = {"heat"}
-    report = sync.run().watchlist
-    assert lb.wl_calls == [("add", "ran")]
-    assert [s for s, _ in report.failed] == ["heat"]
-
-
-def test_mirror_looks_up_missing_slug_or_reports_unsynced(setup) -> None:
-    connect, lb, sync, _ = setup
-    lb.slugs[999] = "found-film"
-    watch(connect, ("Found", 999, None), ("Nowhere", 12345, None))
-    report = sync.run().watchlist
-    assert lb.wl_calls == [("add", "found-film")]
-    assert report.unsynced == ["Nowhere"]
-
-
-def test_mirror_skips_removals_when_a_lookup_failed(setup, monkeypatch) -> None:
-    connect, lb, sync, _ = setup
-    watch(connect, ("Heat", 949, None))
-    monkeypatch.setattr(lb, "slug_for_tmdb", lambda _id: (_ for _ in ()).throw(LbdError("web get", "timeout")))
-    lb.remote = ["heat"]
-    report = sync.run().watchlist
-    assert lb.wl_calls == [] and report.failed
-
-
-def test_mirror_removes_duplicate_live_slug_once(setup) -> None:
-    connect, lb, sync, _ = setup
-    watch(connect, ("Heat", 949, "heat"))
-    lb.remote = ["extra", "extra", "heat"]
-    report = sync.run().watchlist
-    assert lb.wl_calls == [("remove", "extra")]
-    assert report.removed == ["extra"]
-
-
-def test_mirror_does_not_clear_on_empty_tvhub_watchlist(setup) -> None:
-    connect, lb, sync, _ = setup
-    lb.remote = ["extra"]
-    report = sync.run().watchlist
-    assert lb.wl_calls == []
-    assert report.removed == []
-    assert report.error == "tvhub Watchlist is empty; not removing Letterboxd watchlist entries"
-
-
-def test_mirror_does_not_clear_when_all_watchlist_films_are_unsynced(setup) -> None:
-    connect, lb, sync, _ = setup
-    watch(connect, ("Nowhere", None, None))
-    lb.remote = ["extra"]
-    report = sync.run().watchlist
-    assert lb.wl_calls == []
-    assert report.error
-    assert report.unsynced == ["Nowhere"]
 
 
 def test_entry_id_parses_lbd_log_fixture() -> None:

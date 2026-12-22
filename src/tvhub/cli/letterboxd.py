@@ -44,17 +44,7 @@ def _sync(config: Config, args: argparse.Namespace) -> None:
     if args.dry_run:
         for entry_id in report.planned:
             print(f"#{entry_id}")
-    w = report.watchlist
-    if w is not None:
-        if w.error:
-            print(f"watchlist: not synced ({w.error})")
-        else:
-            print(f"watchlist: added {len(w.added)}, removed {len(w.removed)}, failed {len(w.failed)}")
-        for film, error in w.failed:
-            print(f"watchlist {film}: {error}")
-        for title in w.unsynced:
-            print(f"watchlist {title}: not on Letterboxd")
-    if report.failed or (w is not None and (w.failed or w.error)):
+    if report.failed:
         sys.exit(1)
 
 
