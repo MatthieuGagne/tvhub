@@ -29,21 +29,21 @@ def make_letterboxd(config: Config) -> Letterboxd:
 
 
 def make_justwatch(config: Config) -> JustWatch:
-    return JustWatch(country=config.country)
+    return JustWatch(country=config.country, rate=config.justwatch_rate_rps)
 
 
-def make_toutv() -> TouTv:
-    return TouTv()
+def make_toutv(config: Config) -> TouTv:
+    return TouTv(rate=config.toutv_rate_rps)
 
 
 def make_tmdb(config: Config) -> Tmdb:
-    return Tmdb(config.tmdb_api_key)
+    return Tmdb(config.tmdb_api_key, rate=config.tmdb_rate_rps)
 
 
 def make_hub(config: Config) -> Hub:
     return Hub(
         config.db_path, make_letterboxd(config), make_justwatch(config), lambda: make_roku(config),
-        toutv=make_toutv(),
+        toutv=make_toutv(config),
         tmdb=make_tmdb(config),
         deepseek=DeepSeekClient(model=config.recommend.model),
         recommend_config=config.recommend,

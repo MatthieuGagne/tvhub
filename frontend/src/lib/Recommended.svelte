@@ -133,6 +133,9 @@
     {#if data?.batch}
       <span class="muted">Generated {new Date(data.batch.created_at).toLocaleString()}</span>
     {/if}
+    {#if data?.queue_size}
+      <span class="muted">{data.queue_size} films in your queue</span>
+    {/if}
     <span class="grow"></span>
     <button class="primary" onclick={refresh} disabled={busy || data?.status === 'running'}>
       {data?.status === 'running' ? 'Building…' : 'Refresh'}

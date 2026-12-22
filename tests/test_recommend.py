@@ -1,4 +1,6 @@
 import json
+import sqlite3
+import threading
 from collections import Counter
 from dataclasses import replace
 from datetime import date
@@ -222,7 +224,8 @@ def make_engine(
     tm = tmdb if tmdb is not None else setup_tmdb()
     jw = justwatch or FakeJustWatch(default_hits())
     cfg = config or RecommendConfig(
-        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30
+        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        chunk_size=1, pool_floor=1,
     )
     engine = RecommendationEngine(
         tmp_path / "r.db",
@@ -327,7 +330,8 @@ def test_refresh_fills_slots_and_saves_score_parts(tmp_path: Path):
         }},
     ])
     cfg = RecommendConfig(
-        slot_new=1, slot_gem=2, slot_classic=1, favourite_directors=(), cooldown_days=30
+        slot_new=1, slot_gem=2, slot_classic=1, favourite_directors=(), cooldown_days=30,
+        chunk_size=4, pool_floor=4,
     )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path)
@@ -401,7 +405,8 @@ def test_loved_film_label_needs_two_shared_keywords_and_adds_no_boost(tmp_path: 
         {"ranking": {"new": [], "gem": [{"id": 301, "reason": "a"}, {"id": 302, "reason": "b"}], "classic": []}},
     ])
     cfg = RecommendConfig(
-        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=("Fav Director",), cooldown_days=30
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=("Fav Director",), cooldown_days=30,
+        chunk_size=2, pool_floor=2,
     )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path, title="Lost Highway", year=1997)
@@ -441,7 +446,8 @@ def test_zero_picks_fails_with_drop_counts(tmp_path: Path):
         {"ranking": {"gem": [{"id": 301, "reason": "a"}, {"id": 302, "reason": "b"}]}},
     ])
     cfg = RecommendConfig(
-        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        chunk_size=2, pool_floor=2,
     )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path)
@@ -478,7 +484,8 @@ def test_unavailable_pick_is_replaced_from_slot_shortlist(tmp_path: Path):
         {"ranking": {"gem": [{"id": 301, "reason": "best"}, {"id": 302, "reason": "backup"}]}},
     ])
     cfg = RecommendConfig(
-        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30
+        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        chunk_size=1, pool_floor=1,
     )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path)
@@ -547,11 +554,11 @@ def test_tmdb_unavailable_fails_batch(tmp_path: Path):
     llm = FakeLLM([])
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb)
     seed_film(tmp_path)
-    with pytest.raises(ValueError, match="TMDB unavailable: cannot build recommendations"):
+    with pytest.raises(ValueError, match="TMDB unavailable: cannot refill the pool"):
         engine.refresh()
     latest = engine.latest()
     assert latest["status"] == "failed"
-    assert latest["error"] == "TMDB unavailable: cannot build recommendations"
+    assert latest["error"] == "TMDB unavailable: cannot refill the pool"
     assert llm.calls == []
 
 
@@ -582,7 +589,8 @@ def test_proposal_resolution_sources_and_drop_counting(tmp_path: Path):
         (401, "Gamma", 1998, (TUBI,)),
     ))
     cfg = RecommendConfig(
-        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        chunk_size=2, pool_floor=2,
     )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path)
@@ -682,7 +690,7 @@ def test_failed_refresh_keeps_previous_ok_batch(tmp_path: Path):
     assert latest["batch"]["id"] == ok_id
     assert latest["batch"]["status"] == "ok"
     assert latest["batch"]["note"] is None
-    assert latest["last_error"] == "TMDB unavailable: cannot build recommendations"
+    assert latest["last_error"] == "TMDB unavailable: cannot refill the pool"
 
 
 def test_feedback_not_seen_moves_to_maybe_later_and_excludes_next_refresh(tmp_path: Path):
@@ -697,7 +705,7 @@ def test_feedback_not_seen_moves_to_maybe_later_and_excludes_next_refresh(tmp_pa
     item_id = batch["items"][0]["id"]
     engine.feedback(item_id, "not_seen")
     latest = engine.latest()
-    assert latest["items"] == []
+    assert "Alpha" not in [i["title"] for i in latest["items"]]
     assert [i["title"] for i in latest["maybe_later"]] == ["Alpha"]
 
     llm2 = FakeLLM([
@@ -707,10 +715,10 @@ def test_feedback_not_seen_moves_to_maybe_later_and_excludes_next_refresh(tmp_pa
     engine2, _, _ = make_engine(
         tmp_path, llm2, tmdb=tmdb, justwatch=FakeJustWatch({})
     )
-    with pytest.raises(ValueError, match="resolved"):
-        engine2.refresh()
-    assert "Alpha" not in llm2.calls[0][1]
-    assert "Alpha" not in llm2.calls[1][1]
+    refreshed = engine2.refresh()
+    assert "Alpha" not in [i["title"] for i in refreshed["items"]]
+    for _system, user in llm2.calls:
+        assert "Alpha" not in user
 
 
 def test_feedback_seen_saves_to_diary_without_posting(tmp_path: Path):
@@ -729,7 +737,7 @@ def test_feedback_seen_saves_to_diary_without_posting(tmp_path: Path):
     assert out["diary_entry_id"]
     assert "error" not in out
     latest = engine.latest()
-    assert latest["items"] == []
+    assert "Alpha" not in [i["title"] for i in latest["items"]]
 
 
 def test_feedback_seen_without_letterboxd_slug_stays_pending(tmp_path: Path):
@@ -752,7 +760,7 @@ def test_feedback_seen_without_letterboxd_slug_stays_pending(tmp_path: Path):
     assert out["lb_sync_state"] == "pending"
     assert out["diary_entry_id"]
     latest = engine.latest()
-    assert latest["items"] == []
+    assert "Alpha" not in [i["title"] for i in latest["items"]]
 
 
 def test_missing_key_is_rejected_before_creating_running_batch(tmp_path: Path):
@@ -802,7 +810,8 @@ def test_failed_refresh_writes_no_shown_exclusions(tmp_path: Path, monkeypatch):
         {"ranking": {"gem": [{"id": 101, "reason": "a"}, {"id": 102, "reason": "b"}]}},
     ])
     cfg = RecommendConfig(
-        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        chunk_size=2, pool_floor=2,
     )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, config=cfg)
     seed_film(tmp_path)
@@ -852,7 +861,8 @@ def test_candidates_resolving_to_same_justwatch_film_are_deduplicated(tmp_path: 
         {"ranking": {"gem": [{"id": 101, "reason": "a"}, {"id": 102, "reason": "b"}]}},
     ])
     cfg = RecommendConfig(
-        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        chunk_size=1, pool_floor=1,
     )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path)
@@ -897,7 +907,8 @@ def test_persist_batches_item_and_exclusion_inserts(tmp_path: Path, monkeypatch,
         ]}},
     ])
     cfg = RecommendConfig(
-        slot_new=0, slot_gem=count, slot_classic=0, favourite_directors=(), cooldown_days=30
+        slot_new=0, slot_gem=count, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        chunk_size=count, pool_floor=count,
     )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path)
@@ -921,13 +932,16 @@ def test_persist_batches_item_and_exclusion_inserts(tmp_path: Path, monkeypatch,
             for sql in spy.statements
         )
     )
-    assert len(final) == 3
+    assert len(final) == 4
     item_inserts = [sql for sql in final if "INSERT INTO recommendation_item" in sql]
     exclusion_inserts = [sql for sql in final if "INSERT INTO recommendation_exclusion" in sql]
+    pool_deletes = [sql for sql in final if "DELETE FROM recommendation_pool" in sql]
     assert len(item_inserts) == 1
     assert item_inserts[0].count("?") == 19 * count
     assert len(exclusion_inserts) == 1
     assert exclusion_inserts[0].count("?") == 4 * count
+    assert len(pool_deletes) == 1
+    assert pool_deletes[0].count("?") == count
 
 
 def _two_gems(tmdb: StubTmdb):
@@ -949,7 +963,10 @@ def test_not_my_genre_penalises_that_genre_in_later_batches(tmp_path: Path):
     tmdb.movies[401] = replace(tmdb.movies[401], genres=("Romance",))
     jw = FakeJustWatch(jw_hits(*[(m.tmdb_id, m.title, m.year, (TUBI,)) for m in recs]))
     llm = FakeLLM([{"proposals": []}, DeepSeekError("down")])
-    cfg = RecommendConfig(slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30)
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        chunk_size=2, pool_floor=2,
+    )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path)
     conn = db.connect(tmp_path / "r.db")
@@ -1016,6 +1033,7 @@ def test_want_playlist_film_is_labelled_with_its_playlist(tmp_path: Path):
     llm = FakeLLM([{"proposals": []}, {"ranking": {"new": [], "gem": [{"id": 502, "reason": "fits"}], "classic": []}}])
     cfg = RecommendConfig(
         slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        chunk_size=1, pool_floor=1,
     )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path)
@@ -1037,6 +1055,7 @@ def test_want_playlist_film_below_vote_floor_is_still_a_candidate(tmp_path: Path
     llm = FakeLLM([{"proposals": []}, {"ranking": {"new": [], "gem": [{"id": 503, "reason": "fits"}], "classic": []}}])
     cfg = RecommendConfig(
         slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        chunk_size=1, pool_floor=1,
     )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path)
@@ -1063,7 +1082,8 @@ def test_want_it_film_is_not_a_love_seed(tmp_path: Path):
     ))
     llm = FakeLLM([{"proposals": []}, {"ranking": {"new": [], "gem": [{"id": 501, "reason": "fits"}], "classic": []}}])
     cfg = RecommendConfig(
-        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=("Fav Director",), cooldown_days=30
+        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=("Fav Director",), cooldown_days=30,
+        chunk_size=1, pool_floor=1,
     )
     engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
     seed_film(tmp_path)
@@ -1076,3 +1096,479 @@ def test_want_it_film_is_not_a_love_seed(tmp_path: Path):
     assert item["title"] == wanted.title
     assert item["reason"] == "On your Want list · fits"
     assert "Loved Rec" not in llm.calls[1][1]
+
+
+NETFLIX = StreamOffer("netflix", "Netflix", "https://www.netflix.com/title/1")
+
+
+def test_refill_banks_available_candidates(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    recs = []
+    specs = []
+    for i in range(12):
+        tmdb_id = 300 + i
+        title = f"Pool Film {i}"
+        movie = add_movie(tmdb, tmdb_id, title, 1995 + (i % 5), votes=600)
+        recs.append(movie)
+        offer = TUBI if i % 2 == 0 else NETFLIX
+        specs.append((tmdb_id, title, movie.year, (offer,)))
+    tmdb.recs[1] = recs
+    jw = FakeJustWatch(jw_hits(*specs))
+    tubi_ids = [300 + i for i in range(0, 12, 2)]
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"new": [], "gem": [{"id": i, "reason": "pool fit"} for i in tubi_ids], "classic": []}},
+    ])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=5, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    engine._refill()
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        rows = library.pool_films(conn, "2000-01-01")
+    finally:
+        conn.close()
+    assert {r["tmdb_id"] for r in rows} == set(tubi_ids)
+    for row in rows:
+        assert row["available"] == "Tubi"
+        assert row["llm_rank_score"] is not None
+        assert row["reason"] == "pool fit"
+        assert row["gathered_at"] == "2026-12-20T12:00:00+00:00"
+    assert len(jw.search_calls) <= cfg.refill_budget
+
+
+def test_refill_reuses_cached_justwatch_offers(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    tmdb.recs[1] = [add_movie(tmdb, 301, "Cached Film", 1999, votes=600)]
+    jw = FakeJustWatch({})
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"new": [], "gem": [{"id": 301, "reason": "cached"}], "classic": []}},
+    ])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    conn = db.connect(tmp_path / "r.db")
+    with conn:
+        film_id = library.find_or_create_film(
+            conn, title="Cached Film", year=1999, tmdb_id=301, justwatch_id="jw-cached"
+        )
+        library.set_justwatch_match(conn, film_id, "jw-cached")
+        library.put_film_offer(conn, "jw-cached", json.dumps([
+            {"service_id": "tubitv", "service_name": "Tubi TV", "target_url": "https://tubitv.com/movies/1"}
+        ]), "2026-12-20T12:00:00+00:00")
+    conn.close()
+    engine._refill()
+    assert "Cached Film" not in jw.search_calls
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        rows = library.pool_films(conn, "2000-01-01")
+    finally:
+        conn.close()
+    assert len(rows) == 1
+    assert rows[0]["available"] == "Tubi"
+    assert rows[0]["reason"] == "cached"
+
+
+def bank_pool(
+    tmp_path: Path,
+    engine: RecommendationEngine,
+    count: int,
+    *,
+    slots: list[str] | None = None,
+    start_id: int = 1000,
+) -> list[int]:
+    now = engine.now()
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        with conn:
+            rows = []
+            metas = []
+            for i in range(count):
+                tmdb_id = start_id + i
+                title = f"Pool {i}"
+                slot = slots[i] if slots is not None else "gem"
+                film_id = library.find_or_create_film(conn, title=title, year=1995, tmdb_id=tmdb_id)
+                metas.append(
+                    library.FilmMeta(tmdb_id, (), (), (), (), "1995-01-01", 7.5, 600)
+                )
+                rows.append(
+                    library.PoolRow(
+                        film_id=film_id,
+                        tmdb_id=tmdb_id,
+                        title=title,
+                        year=1995,
+                        slot=slot,
+                        source="tmdb",
+                        taste_score=80.0,
+                        director_boost=0.0,
+                        genre_penalty=0.0,
+                        code_score=80.0 - i,
+                        llm_rank_score=100.0 - i,
+                        reason=f"reason {i}",
+                        available="Tubi",
+                        gathered_at=now,
+                    )
+                )
+            library.bank_pool_films(conn, rows)
+            library.put_tmdb_meta(conn, metas, now)
+    finally:
+        conn.close()
+    return [start_id + i for i in range(count)]
+
+
+def test_queue_size_in_latest(tmp_path: Path):
+    engine, _, _ = make_engine(tmp_path, FakeLLM([]))
+    bank_pool(tmp_path, engine, 4)
+    latest = engine.latest()
+    assert latest["status"] is None
+    assert latest["items"] == []
+    assert latest["queue_size"] == 4
+
+
+def test_chunk_never_surfaces_below_ten(tmp_path: Path, monkeypatch):
+    cfg = RecommendConfig(favourite_directors=())
+    engine, _, _ = make_engine(tmp_path, FakeLLM([]), config=cfg)
+    bank_pool(
+        tmp_path,
+        engine,
+        9,
+        slots=["new"] * 3 + ["gem"] * 5 + ["classic"] * 1,
+    )
+    conn = db.connect(tmp_path / "r.db")
+    with conn:
+        batch_id = library.create_recommendation_batch(conn, engine.now(), cfg.model)
+        library.finish_recommendation_batch(conn, batch_id, "ok")
+    conn.close()
+
+    assert engine._surface() is None
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_pipeline(batch_id: int, *, return_undrained: bool) -> None:
+        assert return_undrained is False
+        started.set()
+        release.wait(5)
+
+    monkeypatch.setattr(engine, "_run_pipeline", fake_pipeline)
+    latest = engine.latest()
+    assert latest["status"] == "running"
+    assert latest["items"] == []
+    assert started.wait(5)
+    assert not release.is_set()
+    release.set()
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) AS n FROM recommendation_item").fetchone()["n"] == 0
+        assert library.pool_count(conn) == 9
+    finally:
+        conn.close()
+
+
+def test_previous_failed_attempt_does_not_block_auto_surface(tmp_path: Path):
+    cfg = RecommendConfig(favourite_directors=())
+    engine, _, _ = make_engine(tmp_path, FakeLLM([]), config=cfg)
+    conn = db.connect(tmp_path / "r.db")
+    with conn:
+        ok_id = library.create_recommendation_batch(conn, engine.now(), cfg.model)
+        library.finish_recommendation_batch(conn, ok_id, "ok")
+        failed_id = library.create_recommendation_batch(conn, engine.now(), cfg.model)
+        library.finish_recommendation_batch(conn, failed_id, "failed", "refill boom")
+    conn.close()
+    bank_pool(
+        tmp_path,
+        engine,
+        10,
+        slots=["new"] * 3 + ["gem"] * 5 + ["classic"] * 2,
+    )
+
+    latest = engine.latest()
+    assert latest["status"] == "ok"
+    assert latest["batch"]["id"] not in (ok_id, failed_id)
+    assert latest["batch"]["status"] == "ok"
+    assert len(latest["items"]) == 10
+    assert latest["queue_size"] == 0
+
+
+def test_drained_chunk_auto_surfaces_next_chunk(tmp_path: Path):
+    cfg = RecommendConfig(favourite_directors=())
+    engine, _, jw = make_engine(tmp_path, FakeLLM([]), config=cfg)
+    bank_pool(
+        tmp_path,
+        engine,
+        20,
+        slots=["new"] * 6 + ["gem"] * 10 + ["classic"] * 4,
+    )
+    assert engine.latest()["queue_size"] == 20
+
+    first_id = engine._surface()
+    assert first_id is not None
+    first = engine.latest()
+    assert first["batch"]["id"] == first_id
+    assert len(first["items"]) == 10
+    assert Counter(i["slot"] for i in first["items"]) == {"new": 3, "gem": 5, "classic": 2}
+    assert first["queue_size"] == 10
+    first_film_ids = {i["film_id"] for i in first["items"]}
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        shown = conn.execute(
+            "SELECT expires_at FROM recommendation_exclusion WHERE kind = 'shown'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert {r["expires_at"] for r in shown} == {engine._future(cfg.shown_ttl_days)}
+
+    for item in first["items"]:
+        engine.feedback(item["id"], "dismissed")
+    second = engine.latest()
+    assert second["batch"]["id"] != first_id
+    assert len(second["items"]) == 10
+    assert Counter(i["slot"] for i in second["items"]) == {"new": 3, "gem": 5, "classic": 2}
+    assert {i["film_id"] for i in second["items"]}.isdisjoint(first_film_ids)
+    assert second["queue_size"] == 0
+    assert engine.llm.calls == []
+    assert jw.search_calls == []
+
+
+def test_manual_refresh_does_not_rebank_dismissed_items(tmp_path: Path):
+    cfg = RecommendConfig(favourite_directors=())
+    tmdb = setup_tmdb()
+    tmdb.recs[1] = []
+    engine, _, _ = make_engine(tmp_path, FakeLLM([]), tmdb=tmdb, config=cfg)
+    seed_film(tmp_path)
+    bank_pool(
+        tmp_path,
+        engine,
+        20,
+        slots=["new"] * 6 + ["gem"] * 10 + ["classic"] * 4,
+    )
+    assert engine._surface() is not None
+    items = engine.latest()["items"]
+    dismissed_ids = {i["film_id"] for i in items[:7]}
+    undrained_ids = {i["film_id"] for i in items[7:]}
+    for item in items[:7]:
+        engine.feedback(item["id"], "dismissed")
+
+    engine._return_undrained_to_pool()
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        pool_ids = library.pool_film_ids(conn)
+    finally:
+        conn.close()
+    assert undrained_ids <= pool_ids
+    assert dismissed_ids.isdisjoint(pool_ids)
+
+
+def test_manual_refresh_returns_undrained_to_pool(tmp_path: Path):
+    cfg = RecommendConfig(favourite_directors=())
+    tmdb = setup_tmdb()
+    tmdb.recs[1] = []
+    llm = FakeLLM([{"proposals": []}])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, config=cfg)
+    seed_film(tmp_path)
+    bank_pool(
+        tmp_path,
+        engine,
+        20,
+        slots=["new"] * 6 + ["gem"] * 10 + ["classic"] * 4,
+    )
+    first_id = engine._surface()
+    assert first_id is not None
+    items = engine.latest()["items"]
+    assert len(items) == 10
+    dismissed_ids = {i["film_id"] for i in items[:7]}
+    undrained_ids = {i["film_id"] for i in items[7:]}
+    for item in items[:7]:
+        engine.feedback(item["id"], "dismissed")
+
+    fresh = engine.refresh()
+    assert fresh["batch"]["id"] != first_id
+    assert fresh["batch"]["status"] == "ok"
+    assert len(fresh["items"]) == 10
+    fresh_ids = {i["film_id"] for i in fresh["items"]}
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        pool_ids = library.pool_film_ids(conn)
+    finally:
+        conn.close()
+    assert undrained_ids <= (fresh_ids | pool_ids)
+    assert undrained_ids & fresh_ids
+    assert dismissed_ids.isdisjoint(fresh_ids)
+
+
+def test_refill_releases_write_lock_before_next_justwatch_search(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    tmdb.recs[1] = [
+        add_movie(tmdb, 500, "Lock A", 1995, votes=600),
+        add_movie(tmdb, 501, "Lock B", 1996, votes=600),
+    ]
+    lock_attempts: list[bool] = []
+
+    class LockCheckingJustWatch(FakeJustWatch):
+        def search(self, query: str):
+            if query == "Lock B":
+                conn = sqlite3.connect(tmp_path / "r.db", timeout=0, isolation_level=None)
+                try:
+                    conn.execute("BEGIN IMMEDIATE")
+                    conn.execute("ROLLBACK")
+                    lock_attempts.append(True)
+                except sqlite3.OperationalError:
+                    lock_attempts.append(False)
+                finally:
+                    conn.close()
+            return super().search(query)
+
+    jw = LockCheckingJustWatch(
+        jw_hits(
+            (500, "Lock A", 1995, (NETFLIX,)),
+            (501, "Lock B", 1996, (TUBI,)),
+        )
+    )
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"new": [], "gem": [{"id": 501, "reason": "ok"}], "classic": []}},
+    ])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    engine._refill()
+    assert lock_attempts == [True]
+
+
+def test_cached_tmdb_miss_skips_second_search(tmp_path: Path):
+    class RecordingTmdb(StubTmdb):
+        def __init__(self) -> None:
+            super().__init__()
+            self.searches: list[str] = []
+
+        def search(self, title: str, year: int | None):
+            self.searches.append(title)
+            return super().search(title, year)
+
+    tmdb = RecordingTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    cfg = RecommendConfig(favourite_directors=())
+    response = {"proposals": [{"title": "Missing Film", "year": 2000, "reason": "maybe"}]}
+    engine, _, _ = make_engine(tmp_path, FakeLLM([response]), tmdb=tmdb, config=cfg)
+    seed_film(tmp_path)
+    engine._refill()
+    assert tmdb.searches.count("Missing Film") == 1
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        assert library.get_tmdb_miss(conn, "search:Missing Film:2000", "2000-01-01")
+    finally:
+        conn.close()
+
+    engine.llm = FakeLLM([response])
+    engine._refill()
+    assert tmdb.searches.count("Missing Film") == 1
+    assert engine._last_stats["drops"]["unresolved"] >= 1
+
+
+def test_concurrent_drain_surfaces_only_once(tmp_path: Path, monkeypatch):
+    cfg = RecommendConfig(favourite_directors=())
+    engine, _, _ = make_engine(tmp_path, FakeLLM([]), config=cfg)
+    conn = db.connect(tmp_path / "r.db")
+    with conn:
+        ok_id = library.create_recommendation_batch(conn, engine.now(), cfg.model)
+        library.finish_recommendation_batch(conn, ok_id, "ok")
+    conn.close()
+    bank_pool(
+        tmp_path,
+        engine,
+        20,
+        slots=["new"] * 6 + ["gem"] * 10 + ["classic"] * 4,
+    )
+
+    entered = threading.Event()
+    release = threading.Event()
+    calls: list[int | None] = []
+    real_surface = engine._surface
+
+    def guarded_surface(batch_id: int | None = None):
+        calls.append(batch_id)
+        if len(calls) == 1:
+            entered.set()
+            assert release.wait(5)
+        return real_surface(batch_id)
+
+    monkeypatch.setattr(engine, "_surface", guarded_surface)
+    result: dict = {}
+
+    def first_latest() -> None:
+        result["latest"] = engine.latest()
+
+    thread = threading.Thread(target=first_latest)
+    thread.start()
+    assert entered.wait(5)
+    second = engine.latest()
+    assert second["status"] == "running"
+    assert second["items"] == []
+    assert len(calls) == 1
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        assert library.pool_count(conn) == 20
+    finally:
+        conn.close()
+    release.set()
+    thread.join(5)
+    assert not thread.is_alive()
+    assert result["latest"]["status"] == "ok"
+    assert len(result["latest"]["items"]) == 10
+
+    again = engine.latest()
+    assert again["batch"]["id"] == result["latest"]["batch"]["id"]
+    assert len(again["items"]) == 10
+    assert len(calls) == 1
+
+
+def test_refill_allocates_pool_target_per_slot(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    recs = []
+    specs = []
+    for i in range(3):
+        for base, title_prefix, year, votes, release in (
+            (400, "Fresh", 2025, 300, "2025-02-01"),
+            (410, "Gem", 1995, 600, "1995-01-01"),
+            (420, "Classic", 1970, 6000, "1970-01-01"),
+        ):
+            tmdb_id = base + i
+            title = f"{title_prefix} {i}"
+            movie = add_movie(tmdb, tmdb_id, title, year, votes=votes, release_date=release)
+            recs.append(movie)
+            specs.append((tmdb_id, title, year, (TUBI,)))
+    tmdb.recs[1] = recs
+    jw = FakeJustWatch(jw_hits(*specs))
+    all_ids = [m.tmdb_id for m in recs]
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {
+            "new": [{"id": i, "reason": "new fit"} for i in all_ids if 400 <= i < 410],
+            "gem": [{"id": i, "reason": "gem fit"} for i in all_ids if 410 <= i < 420],
+            "classic": [{"id": i, "reason": "classic fit"} for i in all_ids if 420 <= i < 430],
+        }},
+    ])
+    cfg = RecommendConfig(
+        slot_new=1, slot_gem=1, slot_classic=1, pool_target=3, chunk_size=3,
+        refill_budget=9, favourite_directors=(), cooldown_days=30,
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    engine._refill()
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        rows = library.pool_films(conn, "2000-01-01")
+    finally:
+        conn.close()
+    assert Counter(r["slot"] for r in rows) == {"new": 1, "gem": 1, "classic": 1}
+    assert len(jw.search_calls) <= cfg.refill_budget

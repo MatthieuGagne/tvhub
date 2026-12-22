@@ -163,16 +163,85 @@ CREATE TABLE IF NOT EXISTS tmdb_meta (
     vote_count INTEGER NOT NULL,
     fetched_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS recommendation_pool (
+    film_id         INTEGER PRIMARY KEY REFERENCES film(id),
+    tmdb_id         INTEGER,
+    title           TEXT NOT NULL,
+    year            INTEGER,
+    slot            TEXT NOT NULL CHECK (slot IN ('new','gem','classic')),
+    source          TEXT NOT NULL CHECK (source IN ('llm','tmdb','both')),
+    taste_score     REAL,
+    director_boost  REAL,
+    genre_penalty   REAL,
+    code_score      REAL NOT NULL,
+    llm_rank_score  REAL,
+    reason          TEXT,
+    available       TEXT,
+    gathered_at     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS film_offer (
+    justwatch_id    TEXT PRIMARY KEY,
+    offers          TEXT NOT NULL,
+    details         TEXT,
+    fetched_at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tmdb_miss (
+    key             TEXT PRIMARY KEY,
+    fetched_at      TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
-# Forward migrations, keyed by the schema version they bring the database TO. Empty today:
-# the baseline SCHEMA already reflects SCHEMA_VERSION. To add a migration, bump SCHEMA_VERSION
-# and add an entry here; init_schema runs every entry above the database's current version in order.
-MIGRATIONS: dict[int, Callable[[Any], None]] = {}
+
+def _migrate_v7(conn: Any) -> None:
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS recommendation_pool (
+            film_id         INTEGER PRIMARY KEY REFERENCES film(id),
+            tmdb_id         INTEGER,
+            title           TEXT NOT NULL,
+            year            INTEGER,
+            slot            TEXT NOT NULL CHECK (slot IN ('new','gem','classic')),
+            source          TEXT NOT NULL CHECK (source IN ('llm','tmdb','both')),
+            taste_score     REAL,
+            director_boost  REAL,
+            genre_penalty   REAL,
+            code_score      REAL NOT NULL,
+            llm_rank_score  REAL,
+            reason          TEXT,
+            available       TEXT,
+            gathered_at     TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS film_offer (
+            justwatch_id    TEXT PRIMARY KEY,
+            offers          TEXT NOT NULL,
+            details         TEXT,
+            fetched_at      TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS tmdb_miss (
+            key             TEXT PRIMARY KEY,
+            fetched_at      TEXT NOT NULL
+        );
+        -- Clean up the v6 one-shot model so the pool starts fresh: the old 15-card
+        -- batches/items would otherwise surface as a stale "chunk" and block the
+        -- surface-on-drain flow. User intent survives in recommendation_exclusion
+        -- (seen/dismissed are permanent, not_seen is 30-day) and seen_film/diary_entry;
+        -- only the transient 'shown' rows (re-issued at 14 days on surface) are dropped.
+        DELETE FROM recommendation_item;
+        DELETE FROM recommendation_batch;
+        DELETE FROM recommendation_exclusion WHERE kind = 'shown';
+        UPDATE schema_version SET version = 7;
+        """
+    )
+
+
+# Forward migrations, keyed by the schema version they bring the database TO.
+# To add a migration, bump SCHEMA_VERSION and add an entry here; init_schema runs every entry
+# above the database's current version in order. Each migration must update schema_version itself.
+MIGRATIONS: dict[int, Callable[[Any], None]] = {7: _migrate_v7}
 
 
 def _seed_defaults(conn: Any) -> None:

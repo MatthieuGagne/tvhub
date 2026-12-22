@@ -818,15 +818,22 @@ def get_recommendation_item(conn: sqlite3.Connection, item_id: int) -> sqlite3.R
 def set_recommendation_feedback(
     conn: sqlite3.Connection, item_id: int, status: str, now: str
 ) -> None:
-    """Record feedback; a new answer clears any earlier Not interested reason."""
+    """Record feedback; a *changed* answer clears an earlier reason, a re-post of the
+    same status keeps it (fixes the concurrent-refresh reason race, #126 R8)."""
     conn.execute(
-        "UPDATE recommendation_item SET feedback = ?, feedback_at = ?, feedback_reason = NULL WHERE id = ?",
-        (status, now, item_id),
+        "UPDATE recommendation_item SET feedback = ?, feedback_at = ?, "
+        "feedback_reason = CASE WHEN feedback = ? THEN feedback_reason ELSE NULL END "
+        "WHERE id = ?",
+        (status, now, status, item_id),
     )
 
 
-def set_feedback_reason(conn: sqlite3.Connection, item_id: int, reason: str) -> None:
-    conn.execute("UPDATE recommendation_item SET feedback_reason = ? WHERE id = ?", (reason, item_id))
+def set_feedback_reason(conn: sqlite3.Connection, item_id: int, reason: str) -> int:
+    cur = conn.execute(
+        "UPDATE recommendation_item SET feedback_reason = ? WHERE id = ? AND feedback = 'dismissed'",
+        (reason, item_id),
+    )
+    return cur.rowcount
 
 
 def genre_feedback(conn: sqlite3.Connection, since: str) -> list[sqlite3.Row]:
@@ -944,5 +951,120 @@ def maybe_later_items(conn: sqlite3.Connection, now: str) -> list[sqlite3.Row]:
            ORDER BY i.feedback_at DESC, i.id DESC""",
         (now,),
     ).fetchall()
+
+
+class PoolRow(NamedTuple):
+    film_id: int
+    tmdb_id: int | None
+    title: str
+    year: int | None
+    slot: str
+    source: str
+    taste_score: float | None
+    director_boost: float | None
+    genre_penalty: float | None
+    code_score: float
+    llm_rank_score: float | None
+    reason: str | None
+    available: str | None
+    gathered_at: str
+
+
+_POOL_CHUNK_ROWS = 100
+
+_UPSERT_POOL = """INSERT INTO recommendation_pool
+    (film_id, tmdb_id, title, year, slot, source, taste_score, director_boost,
+     genre_penalty, code_score, llm_rank_score, reason, available, gathered_at)
+    VALUES {rows}
+    ON CONFLICT(film_id) DO UPDATE SET
+      tmdb_id=excluded.tmdb_id, title=excluded.title, year=excluded.year,
+      slot=excluded.slot, source=excluded.source, taste_score=excluded.taste_score,
+      director_boost=excluded.director_boost, genre_penalty=excluded.genre_penalty,
+      code_score=excluded.code_score, llm_rank_score=excluded.llm_rank_score,
+      reason=excluded.reason, available=excluded.available, gathered_at=excluded.gathered_at"""
+
+
+def bank_pool_films(conn: sqlite3.Connection, rows: Sequence[PoolRow]) -> None:
+    for start in range(0, len(rows), _POOL_CHUNK_ROWS):
+        chunk = rows[start : start + _POOL_CHUNK_ROWS]
+        placeholders = ", ".join(["(" + ", ".join(["?"] * 14) + ")"] * len(chunk))
+        conn.execute(
+            _UPSERT_POOL.format(rows=placeholders),
+            [value for row in chunk for value in row],
+        )
+
+
+def pool_films(conn: sqlite3.Connection, before: str) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM recommendation_pool WHERE gathered_at > ? ORDER BY code_score DESC, tmdb_id",
+        (before,),
+    ).fetchall()
+
+
+def pool_count(conn: sqlite3.Connection) -> int:
+    return conn.execute("SELECT COUNT(*) AS n FROM recommendation_pool").fetchone()["n"]
+
+
+def delete_pool_films(conn: sqlite3.Connection, film_ids: Iterable[int]) -> None:
+    ids = list(dict.fromkeys(film_ids))
+    for start in range(0, len(ids), _POOL_CHUNK_ROWS):
+        chunk = ids[start : start + _POOL_CHUNK_ROWS]
+        conn.execute(
+            f"DELETE FROM recommendation_pool WHERE film_id IN ({','.join('?' * len(chunk))})",
+            chunk,
+        )
+
+
+def drop_stale_pool(conn: sqlite3.Connection, before: str) -> int:
+    return conn.execute(
+        "DELETE FROM recommendation_pool WHERE gathered_at < ?", (before,)
+    ).rowcount
+
+
+def pool_film_ids(conn: sqlite3.Connection) -> set[int]:
+    return {r["film_id"] for r in conn.execute("SELECT film_id FROM recommendation_pool")}
+
+
+def put_film_offer(
+    conn: sqlite3.Connection, justwatch_id: str, offers: str, now: str, details: str | None = None
+) -> None:
+    conn.execute(
+        "INSERT INTO film_offer (justwatch_id, offers, details, fetched_at) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT(justwatch_id) DO UPDATE SET "
+        "offers=excluded.offers, details=COALESCE(excluded.details, film_offer.details), "
+        "fetched_at=excluded.fetched_at",
+        (justwatch_id, offers, details, now),
+    )
+
+
+def get_film_offer(conn: sqlite3.Connection, justwatch_id: str, fresh_after: str) -> str | None:
+    row = conn.execute(
+        "SELECT offers FROM film_offer WHERE justwatch_id = ? AND fetched_at > ?",
+        (justwatch_id, fresh_after),
+    ).fetchone()
+    return row["offers"] if row else None
+
+
+def get_film_offer_details(conn: sqlite3.Connection, justwatch_id: str, fresh_after: str) -> str | None:
+    row = conn.execute(
+        "SELECT details FROM film_offer WHERE justwatch_id = ? AND fetched_at > ?",
+        (justwatch_id, fresh_after),
+    ).fetchone()
+    return row["details"] if row else None
+
+
+def put_tmdb_miss(conn: sqlite3.Connection, key: str, now: str) -> None:
+    conn.execute(
+        "INSERT INTO tmdb_miss (key, fetched_at) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET fetched_at=excluded.fetched_at",
+        (key, now),
+    )
+
+
+def get_tmdb_miss(conn: sqlite3.Connection, key: str, fresh_after: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM tmdb_miss WHERE key = ? AND fetched_at > ?", (key, fresh_after)
+    ).fetchone()
+    return row is not None
 
 

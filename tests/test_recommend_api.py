@@ -128,6 +128,7 @@ def make_client(tmp_path: Path, llm, logged: list[list[str]]) -> TestClient:
         recommend_config=RecommendConfig(
             slot_new=0, slot_gem=2, slot_classic=0,
             favourite_directors=("Test Director",), cooldown_days=30,
+            chunk_size=2, pool_floor=2,
         ),
         letterboxd_sync=True,
     )
@@ -143,6 +144,7 @@ def test_recommendations_empty(tmp_path: Path) -> None:
     assert body["batch"] is None
     assert body["items"] == []
     assert body["maybe_later"] == []
+    assert body["queue_size"] == 0
 
 
 def test_refresh_then_get_lists_resolved_items(tmp_path: Path) -> None:

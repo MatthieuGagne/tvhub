@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 
 from .models import SearchHit, StreamOffer
+from .ratelimit import RateLimiter
 
 JW_URL = "https://apis.justwatch.com/graphql"
 JW_TIMEOUT_S = 10.0
@@ -92,12 +93,20 @@ class JustWatchError(Exception):
 
 
 class JustWatch:
-    def __init__(self, country: str = "CA", language: str = "en", transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        country: str = "CA",
+        language: str = "en",
+        transport: httpx.BaseTransport | None = None,
+        rate: float = 0.0,
+    ) -> None:
         self.country = country
         self.language = language
         self._client = httpx.Client(timeout=JW_TIMEOUT_S, transport=transport)
+        self._limiter = RateLimiter(rate)
 
     def _query(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        self._limiter.acquire()
         try:
             resp = self._client.post(JW_URL, json={"query": query, "variables": variables})
         except httpx.TransportError as e:

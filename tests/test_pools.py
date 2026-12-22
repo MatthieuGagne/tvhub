@@ -116,6 +116,17 @@ def test_gather_tags_loved_film_recommendations_with_director_not_filmography():
     assert origin == {7: 10}
 
 
+def test_gather_requests_second_recommendation_page():
+    tmdb = StubTmdb()
+    tmdb.movies[1] = TmdbDetails(1, "Seed", 1990, None, None, None, directors=((7, "Dir"),))
+    tmdb.recs[1] = [TmdbMovie(2, "Page One", 1991)]
+    tmdb.rec_pages[(1, 2)] = [TmdbMovie(3, "Page Two", 1992)]
+    weights = Weights(directors={}, cast={}, keywords={}, decades={})
+    movies, _, _ = gather(tmdb, [{"tmdb_id": 1}], weights, RecommendConfig(favourite_directors=()), date(2026, 12, 20), set(), {})
+    assert (1, 2) in tmdb.rec_calls
+    assert {2, 3} <= set(movies)
+
+
 def test_gather_skips_failing_seed_and_keeps_others(caplog):
     tmdb = StubTmdb()
     tmdb.movies[1] = TmdbDetails(1, "Seed", 1990, None, None, None)
