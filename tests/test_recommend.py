@@ -793,6 +793,18 @@ def test_running_batch_blocks_second_refresh(tmp_path: Path):
         engine.run_refresh(batch_id)
 
 
+def test_latest_reports_when_the_running_batch_started(tmp_path: Path):
+    engine, _, _ = make_engine(tmp_path, FakeLLM([]))
+    engine.now = lambda: "2026-12-19T05:10:00+00:00"
+    engine.start_refresh()
+    engine.now = lambda: "2026-12-19T05:10:12+00:00"
+    latest = engine.latest()
+    assert latest["status"] == "running"
+    assert latest["running_since"] == "2026-12-19T05:10:00+00:00"
+    engine.now = lambda: "2026-12-19T05:26:01+00:00"
+    assert engine.latest()["running_since"] is None
+
+
 def test_interrupted_refresh_is_failed_after_timeout(tmp_path: Path):
     # A server stopped mid-refresh leaves its batch 'running'; past the timeout it must not block Recommended.
     engine, _, _ = make_engine(tmp_path, FakeLLM([]))

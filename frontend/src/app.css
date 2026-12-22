@@ -40,6 +40,10 @@ textarea { min-height: 6rem; width: 100%; box-sizing: border-box; }
 button { cursor: pointer; min-height: 44px; }
 button.primary { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
 button:disabled { opacity: 0.5; }
+.spinner { display: inline-block; width: 1.1rem; height: 1.1rem; flex-shrink: 0; border: 2px solid var(--muted, #888); border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
+button .spinner { margin-right: 0.4rem; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.loading { display: flex; align-items: center; gap: 0.5rem; color: var(--muted); }
 .film { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 1rem; }
 .film > div { min-width: 0; }
 .film .muted { line-height: 1.35; }

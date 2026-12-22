@@ -16,6 +16,7 @@
   import { SLOT_LABEL, scoreLine, type MenuItem, type PanelKind } from './filmCard';
   import { filmOpenFromRecommendation, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import { recommendedCache } from './listCache.svelte';
+  import { elapsedLabel } from './elapsed';
 
   let { onopen }: { onopen: (open: FilmOpen, origin: FilmOrigin) => void } = $props();
 
@@ -24,6 +25,26 @@
   let busy = $state(false);
   let logging = $state<RecommendationItem | null>(null);
   let panel = $state<{ itemId: number; kind: PanelKind } | null>(null);
+  let refreshStartedAt = $state<number | null>(null);
+  let now = $state(Date.now());
+
+  const building = $derived(busy || data?.status === 'running');
+  const startedAt = $derived.by(() => {
+    if (data?.status === 'running' && data.running_since) {
+      const parsed = Date.parse(data.running_since);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return building ? refreshStartedAt : null;
+  });
+  const elapsed = $derived(startedAt === null ? '' : elapsedLabel(startedAt, now));
+  const rebuilding = $derived(building && (data?.items.length ?? 0) > 0);
+
+  $effect(() => {
+    if (!building) return;
+    now = Date.now();
+    const timer = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(timer);
+  });
 
   const WHY_MS = 6000;
   const REASONS: [NotInterestedReason, string][] = [
@@ -64,6 +85,12 @@
   async function load() {
     data = await api.recommendations();
     recommendedCache.data = data;
+    if (data.status === 'running') {
+      if (refreshStartedAt === null) refreshStartedAt = Date.now();
+      now = Date.now();
+    } else {
+      refreshStartedAt = null;
+    }
   }
 
   async function waitUntilDone() {
@@ -86,6 +113,8 @@
   async function refresh() {
     error = null;
     busy = true;
+    refreshStartedAt = Date.now();
+    now = refreshStartedAt;
     try {
       await api.recommendationsRefresh();
       await waitUntilDone();
@@ -93,6 +122,7 @@
       error = describe(e);
     } finally {
       busy = false;
+      if (data?.status !== 'running') refreshStartedAt = null;
     }
   }
 
@@ -136,10 +166,18 @@
       <span class="muted">{data.queue_size} films in your queue</span>
     {/if}
     <span class="grow"></span>
-    <button class="primary" onclick={refresh} disabled={busy || data?.status === 'running'}>
-      {data?.status === 'running' ? 'Building…' : 'Refresh'}
+    <button class="primary" onclick={refresh} disabled={building}>
+      {#if building}<span class="spinner" aria-hidden="true"></span>{/if}
+      {building ? 'Building…' : 'Refresh'}
     </button>
   </div>
+  {#if building}
+    <p class="muted rebuild" role="status" aria-live="polite">
+      <span class="spinner" aria-hidden="true"></span>
+      {rebuilding ? 'Showing previous recommendations while rebuilding…' : 'Building recommendations…'}
+      {#if elapsed}{' '}{elapsed}{/if}
+    </p>
+  {/if}
   {#if data?.last_error}<p class="error">Last refresh failed: {data.last_error}</p>{/if}
   {#if data?.batch?.note}<p class="muted">{data.batch.note}</p>{/if}
 </div>
@@ -181,15 +219,16 @@
 {/snippet}
 
 {#if data === null}
-  <p class="muted">Loading…</p>
-{:else if data.items.length === 0}
-  <div class="card">
-    <p class="muted">
-      {data.status === 'running'
-        ? 'Building recommendations…'
-        : 'No recommendations yet. Press Refresh to build a batch.'}
-    </p>
+  <div class="card loading" role="status">
+    <span class="spinner" aria-hidden="true"></span>
+    Loading recommendations…
   </div>
+{:else if data.items.length === 0}
+  {#if data.status !== 'running'}
+    <div class="card">
+      <p class="muted">No recommendations yet. Press Refresh to build a batch.</p>
+    </div>
+  {/if}
 {:else}
   {#each [...data.items].sort((a, b) => b.score - a.score) as item (item.id)}
     {@render card(item, false)}
@@ -207,4 +246,5 @@
   p { margin: 0; }
   h2 { font-size: 1.1rem; margin: 0.5rem 0 0; }
   .why .row { flex-wrap: wrap; gap: 0.5rem; }
+  .rebuild { margin: 0; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 </style>

@@ -28,6 +28,7 @@
   const backLabel = $derived(originLabel(lookup.film?.origin));
 
   let queryError = $state<string | null>(null);
+  let searching = $state(false);
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -39,17 +40,20 @@
     queryError = null;
     lookup.error = null;
     lookup.busy = true;
+    searching = true;
     (document.activeElement as HTMLElement | null)?.blur();
     try {
+      const results = (await api.search(q)).results;
       lookup.film = null;
       lookup.hitPanel = null;
-      lookup.results = (await api.search(q)).results;
+      lookup.results = results;
       lookup.resultsQuery = q;
       onupdate();
     } catch (e) {
       lookup.error = describe(e);
     } finally {
       lookup.busy = false;
+      searching = false;
     }
   }
 
@@ -133,7 +137,10 @@
     {#if lookup.query}<button type="button" class="clear" aria-label="Clear search" onclick={clearQuery}>×</button>{/if}
   </div>
   <div class="row">
-    <button class="primary" type="submit" disabled={lookup.busy}>Find</button>
+    <button class="primary" type="submit" disabled={lookup.busy}>
+      {#if searching}<span class="spinner" aria-hidden="true"></span>{/if}
+      {searching ? 'Searching…' : 'Find'}
+    </button>
   </div>
   {#if queryError}<p class="error">{queryError}</p>{/if}
 </form>
@@ -174,7 +181,7 @@
       {/if}
       {#key detail.film.id}<AddToPlaylist filmId={detail.film.id} />{/key}
     {:else if film.loading}
-      <p class="muted">Loading details…</p>
+      <div class="loading"><span class="spinner" aria-hidden="true"></span> Loading details…</div>
     {/if}
   </div>
 {:else if lookup.results !== null}
@@ -203,6 +210,11 @@
       {/each}
     </div>
   {/if}
+{:else if searching}
+  <div class="card loading" role="status">
+    <span class="spinner" aria-hidden="true"></span>
+    Searching films…
+  </div>
 {/if}
 
 {#if lookup.current}

@@ -200,6 +200,8 @@ export type Recommendations = {
   status: 'running' | 'ok' | 'failed' | null;
   error: string | null;
   last_error: string | null;
+  /** When the currently running batch started; null when no rebuild is running. */
+  running_since: string | null;
   batch: RecommendationBatch | null;
   items: RecommendationItem[];
   maybe_later: RecommendationItem[];
