@@ -1,0 +1,96 @@
+import { flushSync, mount, unmount } from 'svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api, type FilmDetail, type SearchHit } from './api';
+import { filmOpenFromHit } from './filmOrigin';
+import Lookup from './Lookup.svelte';
+import { emptyLookupSnapshot, lookup } from './lookupState.svelte';
+
+const baseDetail: FilmDetail = {
+  film: {
+    id: 7,
+    letterboxd_slug: 'inland-empire',
+    title: 'Inland Empire',
+    year: 2006,
+    poster_url: null,
+    runtime: 180,
+    director: 'David Lynch',
+    tmdb_id: 329865,
+  },
+  plans: [],
+  where_to_watch: [],
+  details: {
+    overview: null,
+    cast: [],
+    trailer_key: null,
+    genres: [],
+    countries: [],
+    imdb_score: null,
+    imdb_votes: null,
+    tmdb_score: null,
+    jw_score: null,
+  },
+  my_entry: null,
+};
+
+let destroy: (() => void) | null = null;
+
+afterEach(() => {
+  destroy?.();
+  destroy = null;
+  lookup.restore(emptyLookupSnapshot());
+  vi.restoreAllMocks();
+  document.body.innerHTML = '';
+});
+
+function button(container: Element, label: RegExp): HTMLButtonElement {
+  const found = [...container.querySelectorAll('button')].find((b) => label.test(b.textContent ?? ''));
+  if (!found) throw new Error(`No button matching ${label}`);
+  return found as HTMLButtonElement;
+}
+
+describe('Lookup film detail rating', () => {
+  it('rates the open film from the detail screen and refreshes My diary', async () => {
+    vi.spyOn(api, 'playlists').mockResolvedValue([]);
+    const film = vi
+      .spyOn(api, 'film')
+      .mockResolvedValueOnce(baseDetail)
+      .mockResolvedValueOnce({
+        ...baseDetail,
+        my_entry: { watched_date: '2026-12-22', rating: 4.5, liked: false, review_text: null },
+      });
+    const logFilm = vi
+      .spyOn(api, 'logFilm')
+      .mockResolvedValue({ diary_entry_id: 1, lb_sync_state: 'pending' });
+
+    const hit = { tmdb_id: 329865, justwatch_id: 'tm123', title: 'Inland Empire', year: 2006, poster_url: null } as SearchHit;
+    const key = lookup.openFilm(filmOpenFromHit(hit), { kind: 'results' });
+    await lookup.refreshFilm(key);
+    const component = mount(Lookup, {
+      target: document.body,
+      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {} },
+    });
+    destroy = () => unmount(component);
+    flushSync();
+
+    button(document.body, /log \/ rate/i).click();
+    flushSync();
+
+    const form = document.body.querySelector<HTMLFormElement>('.log-form');
+    expect(form).not.toBeNull();
+    const rating = form!.querySelector<HTMLSelectElement>('select')!;
+    const option = rating.querySelector<HTMLOptionElement>('option[value="4.5"]')!;
+    option.selected = true;
+    // happy-dom does not match :checked on a selected <option>, which Svelte's select binding reads.
+    const query = rating.querySelector.bind(rating);
+    rating.querySelector = ((selector: string) => (selector === ':checked' ? option : query(selector))) as typeof rating.querySelector;
+    rating.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    const save = button(form!, /save to diary/i);
+    save.click();
+
+    await vi.waitFor(() => expect(logFilm).toHaveBeenCalledWith(7, expect.objectContaining({ rating: 4.5 })));
+    await vi.waitFor(() => expect(film).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(document.body.textContent).toContain('My diary'));
+    expect(document.body.textContent).toContain('★ 4.5');
+  });
+});
