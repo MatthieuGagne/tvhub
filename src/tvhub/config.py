@@ -78,7 +78,7 @@ class Config:
     roku_mode: RokuMode = "direct"
     api_token: str | None = field(default=None, repr=False)
     justwatch_rate_rps: float = 2.0
-    tmdb_rate_rps: float = 2.0
+    tmdb_rate_rps: float = 50.0
     toutv_rate_rps: float = 2.0
 
 

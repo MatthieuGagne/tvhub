@@ -108,7 +108,7 @@ def test_recommend_defaults() -> None:
 def test_rate_limit_defaults() -> None:
     cfg = Config()
     assert cfg.justwatch_rate_rps == 2.0
-    assert cfg.tmdb_rate_rps == 2.0
+    assert cfg.tmdb_rate_rps == 50.0
     assert cfg.toutv_rate_rps == 2.0
 
 

@@ -713,6 +713,33 @@ def test_refresh_matches_via_original_title(tmp_path: Path) -> None:
     assert rows["les-invasions-barbares"] == 11013
 
 
+def test_refresh_matches_parenthetical_english_title(tmp_path: Path) -> None:
+    # "Philadelphie (Philadelphia)" only matches once the parenthetical English title is tried.
+    tmdb = StubTmdb()
+    tmdb.search_results["Philadelphie (Philadelphia)"] = []
+    tmdb.search_results["Philadelphie"] = []
+    tmdb.search_results["Philadelphia"] = [TmdbMovie(454, "Philadelphia", 1993)]
+    stub = StubTouTv([_film("Philadelphie (Philadelphia)")])
+    hub = _hub_toutv(tmp_path, stub, tmdb)
+    hub.refresh_toutv_titles()
+    with hub._db() as conn:
+        rows = {r["slug"]: r["tmdb_id"] for r in library.list_toutv_titles(conn, "film")}
+    assert rows["philadelphie-(philadelphia)"] == 454
+
+
+def test_refresh_matches_parenthetical_french_base(tmp_path: Path) -> None:
+    # "Insaisissable (Now You See Me)" matches via the French base, not the parenthetical.
+    tmdb = StubTmdb()
+    tmdb.search_results["Insaisissable (Now You See Me)"] = []
+    tmdb.search_results["Insaisissable"] = [TmdbMovie(75656, "Insaisissable", 2013)]
+    stub = StubTouTv([_film("Insaisissable (Now You See Me)")])
+    hub = _hub_toutv(tmp_path, stub, tmdb)
+    hub.refresh_toutv_titles()
+    with hub._db() as conn:
+        rows = {r["slug"]: r["tmdb_id"] for r in library.list_toutv_titles(conn, "film")}
+    assert rows["insaisissable-(now-you-see-me)"] == 75656
+
+
 def test_refresh_tmdb_error_leaves_only_that_title_unmatched(tmp_path: Path) -> None:
     tmdb = StubTmdb()
     tmdb.search_results["Good"] = [TmdbMovie(1, "Good", 2000)]

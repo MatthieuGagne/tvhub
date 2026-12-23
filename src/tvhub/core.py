@@ -8,6 +8,7 @@ import sqlite3
 import time
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
@@ -48,11 +49,29 @@ def _normalize_title(text: str) -> str:
 
 _RUNTIME_MIN_RE = re.compile(r"(\d+)\s*min")
 
+_TRAILING_PAREN_RE = re.compile(r"\s*\(([^()]*)\)\s*$")
+# TMDB search calls dominate a TOU.TV refresh (one per film); overlap their latency.
+_TOUTV_MATCH_WORKERS = 32
+
 
 def _runtime_min(info: str) -> int | None:
     """Minutes from a TOU.TV info string like "Drame | 117 min", else None."""
     m = _RUNTIME_MIN_RE.search(info)
     return int(m.group(1)) if m else None
+
+
+def _toutv_match_queries(title: str) -> Iterator[str]:
+    """The title to match, then its parts when TOU.TV appends "(Original Title)". """
+    yield title
+    m = _TRAILING_PAREN_RE.search(title)
+    if m is None:
+        return
+    base = title[: m.start()].strip()
+    inner = m.group(1).strip()
+    if base:
+        yield base
+    if inner and inner.casefold() != base.casefold():
+        yield inner
 
 
 CAST_SHOWN = 3
@@ -685,24 +704,35 @@ class Hub:
     def _match_toutv_film(self, title: str, runtime_min: int | None) -> tuple[int | None, int | None, str | None]:
         """(tmdb_id, year, poster_url) for a TOU.TV film title, or (None, None, None).
 
-        Exact normalized-title matches only; several exact matches resolve by runtime (±5 min).
-        A TMDB error on this title alone leaves it unmatched.
+        Tries the title, then — when TOU.TV appends the original title in parentheses —
+        the French base and the parenthetical English title. Exact normalized-title matches
+        only; several exact matches resolve by runtime (±5 min). A TMDB error on this title
+        alone leaves it unmatched.
         """
+        for query in _toutv_match_queries(title):
+            result = self._match_toutv_query(query, runtime_min)
+            if result is not None:
+                return result
+        return None, None, None
+
+    def _match_toutv_query(
+        self, query: str, runtime_min: int | None
+    ) -> tuple[int | None, int | None, str | None] | None:
         try:
-            candidates = self.tmdb.search(title, None)
+            candidates = self.tmdb.search(query, None)
         except TmdbError as e:
-            log.warning("TMDB search for TOU.TV title %r failed: %s", title, e)
-            return None, None, None
-        wanted = _normalize_title(title)
+            log.warning("TMDB search for TOU.TV title %r failed: %s", query, e)
+            return None
+        wanted = _normalize_title(query)
         exact = [
             c for c in candidates
             if wanted in {_normalize_title(c.title), _normalize_title(c.original_title or "")}
         ]
         if not exact:
-            return None, None, None
+            return None
         chosen = exact[0] if len(exact) == 1 else self._disambiguate_by_runtime(exact, runtime_min)
         if chosen is None:
-            return None, None, None
+            return None
         return chosen.tmdb_id, chosen.year, poster_url(chosen.poster_path)
 
     def _disambiguate_by_runtime(self, exact: list[TmdbMovie], runtime_min: int | None) -> TmdbMovie | None:
@@ -721,20 +751,20 @@ class Hub:
         titles = self.toutv.fetch_titles()
         with self._db() as conn:
             existing = library.toutv_matches(conn)
-        matched: list[TouTvTitle] = []
-        for t in titles:
+
+        def match_one(t: TouTvTitle) -> TouTvTitle:
             if t.kind == "serie":
-                matched.append(t)
-                continue
+                return t
             prior = existing.get(("film", t.slug))
             if prior is not None:
-                matched.append(replace(t, tmdb_id=prior[0], year=prior[1], poster_url=prior[2]))
-                continue
+                return replace(t, tmdb_id=prior[0], year=prior[1], poster_url=prior[2])
             if t.tmdb_id is not None:
-                matched.append(t)
-                continue
+                return t
             tmdb_id, year, poster = self._match_toutv_film(t.title, _runtime_min(t.info))
-            matched.append(replace(t, tmdb_id=tmdb_id, year=year, poster_url=poster))
+            return replace(t, tmdb_id=tmdb_id, year=year, poster_url=poster)
+
+        with ThreadPoolExecutor(max_workers=_TOUTV_MATCH_WORKERS) as pool:
+            matched = list(pool.map(match_one, titles))
         with self._db() as conn:
             library.replace_toutv_titles(conn, matched, self.now())
         return [asdict(t) for t in matched]
