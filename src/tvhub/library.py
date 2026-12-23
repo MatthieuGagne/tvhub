@@ -559,6 +559,16 @@ def close_unfinished_sessions(
     return cur.rowcount
 
 
+def finish_film_sessions(conn: sqlite3.Connection, film_id: int, now: str) -> int:
+    """Finish the film's open and unfinished sessions: it was just logged as watched."""
+    cur = conn.execute(
+        "UPDATE play_session SET status = 'finished', ended_at = ? "
+        "WHERE film_id = ? AND status IN ('playing', 'unfinished')",
+        (now, film_id),
+    )
+    return cur.rowcount
+
+
 def delete_unfinished_sessions(conn: sqlite3.Connection, film_ids: Sequence[int]) -> int:
     """Delete every unfinished session of the given films; returns how many were removed."""
     if not film_ids:
