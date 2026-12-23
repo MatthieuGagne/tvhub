@@ -545,6 +545,11 @@ def test_log_film_clears_continue_watching(setup, tmp_path: Path) -> None:
             "VALUES (?, ?, 'open', 'unfinished', '2026-12-18T20:00:00+00:00', 'ok')",
             (fid, service),
         )
+        conn.execute(
+            "INSERT INTO play_session (film_id, service_id, plan, status, started_at, launch_check) "
+            "VALUES (?, ?, 'open', 'playing', '2026-12-19T20:00:00+00:00', 'ok')",
+            (fid, service),
+        )
     conn.close()
     client.post(f"/api/films/{fid}/log", json={"watched_date": "2026-12-19"})
     conn = db.connect(tmp_path / "t.db")
@@ -552,7 +557,8 @@ def test_log_film_clears_continue_watching(setup, tmp_path: Path) -> None:
         statuses = [r[0] for r in conn.execute("SELECT status FROM play_session WHERE film_id = ?", (fid,))]
     finally:
         conn.close()
-    assert statuses == ["finished"]
+    assert statuses == ["finished", "finished"]
+    assert client.get("/api/sessions/current").json()["open"] is None
 
 
 def test_log_film_errors(setup) -> None:

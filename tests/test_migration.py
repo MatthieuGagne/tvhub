@@ -141,6 +141,27 @@ def test_migrate_v10_finishes_sessions_of_logged_films(tmp_path: Path) -> None:
     assert statuses == ["finished", "unfinished", "unfinished"]
 
 
+def test_migrate_v11_finishes_open_sessions_logged_on_local_date(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "t.db")
+    conn.execute("INSERT INTO film (title, fetched_at) VALUES ('Titane', ?)", (STUB,))
+    conn.execute("INSERT INTO film (title, fetched_at) VALUES ('Old log', ?)", (STUB,))
+    conn.execute("INSERT INTO service (id, name) VALUES ('tubi', 'Tubi')")
+    for fid in (1, 2):  # 22:46 local on 12-21 is 03:46 UTC on 12-22
+        conn.execute(
+            "INSERT INTO play_session (film_id, service_id, plan, status, started_at, launch_check) "
+            "VALUES (?, 'tubi', 'open', 'playing', '2026-12-22T03:46:17+00:00', 'ok')",
+            (fid,),
+        )
+    conn.execute("INSERT INTO diary_entry (film_id, watched_date, origin) VALUES (1, '2026-12-21', 'app')")
+    conn.execute("INSERT INTO diary_entry (film_id, watched_date, origin) VALUES (2, '2026-12-01', 'app')")
+    conn.execute("UPDATE schema_version SET version = 10")
+    conn.commit()
+    conn.close()
+    conn = db.connect(tmp_path / "t.db")
+    statuses = [r[0] for r in conn.execute("SELECT status FROM play_session ORDER BY film_id")]
+    assert statuses == ["finished", "playing"]
+
+
 def test_migrate_v7_to_v8_drops_genre_penalty(tmp_path: Path) -> None:
     path = tmp_path / "v7.db"
     _make_v6_database(path)
