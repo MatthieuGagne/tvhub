@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { isLibraryView, tabForView, TABS, titleForView, type View } from './navTabs';
+import { isAppsView, isLibraryView, tabForView, TABS, titleForView, type View } from './navTabs';
 
 describe('bottom navigation tabs', () => {
   it('keeps the five destinations in order and never repeats a view', () => {
-    expect(TABS.map((t) => t.id)).toEqual(['home', 'search', 'toutv', 'library', 'remote']);
-    expect(TABS.map((t) => t.label)).toEqual(['Home', 'Search', 'TOU.TV', 'Library', 'Remote']);
+    expect(TABS.map((t) => t.id)).toEqual(['home', 'search', 'apps', 'library', 'remote']);
+    expect(TABS.map((t) => t.label)).toEqual(['Home', 'Search', 'Apps', 'Library', 'Remote']);
     expect(new Set(TABS.map((t) => t.view)).size).toBe(TABS.length);
   });
 
@@ -29,7 +29,8 @@ describe('bottom navigation tabs', () => {
     const expected: Record<View, string> = {
       recommended: 'Home',
       lookup: 'Search',
-      toutv: 'TOU.TV',
+      toutv: 'Apps',
+      youtube: 'Apps',
       playlists: 'Library',
       diary: 'Library',
       remote: 'Remote',
@@ -37,5 +38,11 @@ describe('bottom navigation tabs', () => {
       settings: 'Settings',
     };
     for (const [view, title] of Object.entries(expected)) expect(titleForView(view as View)).toBe(title);
+  });
+
+  it('maps Apps sub-views to the Apps tab', () => {
+    expect(tabForView('youtube')).toBe('apps');
+    expect(isAppsView('youtube')).toBe(true);
+    expect(isAppsView('lookup')).toBe(false);
   });
 });

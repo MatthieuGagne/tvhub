@@ -1,13 +1,13 @@
-export type View = 'playlists' | 'diary' | 'lookup' | 'toutv' | 'recommended' | 'nowplaying' | 'remote' | 'settings';
+export type View = 'playlists' | 'diary' | 'lookup' | 'toutv' | 'youtube' | 'recommended' | 'nowplaying' | 'remote' | 'settings';
 
-export type TabId = 'home' | 'search' | 'toutv' | 'library' | 'remote';
+export type TabId = 'home' | 'search' | 'apps' | 'library' | 'remote';
 
 export type Tab = { id: TabId; label: string; view: View };
 
 export const TABS: readonly Tab[] = [
   { id: 'home', label: 'Home', view: 'recommended' },
   { id: 'search', label: 'Search', view: 'lookup' },
-  { id: 'toutv', label: 'TOU.TV', view: 'toutv' },
+  { id: 'apps', label: 'Apps', view: 'toutv' },
   { id: 'library', label: 'Library', view: 'playlists' },
   { id: 'remote', label: 'Remote', view: 'remote' },
 ];
@@ -15,7 +15,8 @@ export const TABS: readonly Tab[] = [
 const TAB_FOR_VIEW: Record<View, TabId | null> = {
   recommended: 'home',
   lookup: 'search',
-  toutv: 'toutv',
+  toutv: 'apps',
+  youtube: 'apps',
   playlists: 'library',
   diary: 'library',
   remote: 'remote',
@@ -26,7 +27,8 @@ const TAB_FOR_VIEW: Record<View, TabId | null> = {
 const TITLE_FOR_VIEW: Record<View, string> = {
   recommended: 'Home',
   lookup: 'Search',
-  toutv: 'TOU.TV',
+  toutv: 'Apps',
+  youtube: 'Apps',
   playlists: 'Library',
   diary: 'Library',
   remote: 'Remote',
@@ -44,4 +46,8 @@ export function titleForView(view: View): string {
 
 export function isLibraryView(view: View): view is 'playlists' | 'diary' {
   return view === 'playlists' || view === 'diary';
+}
+
+export function isAppsView(view: View): view is 'toutv' | 'youtube' {
+  return view === 'toutv' || view === 'youtube';
 }

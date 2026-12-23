@@ -149,6 +149,7 @@ export type TouTvTitle = {
   year: number | null;
   poster_url: string | null;
 };
+export type YouTubeVideo = { video_id: string; title: string; channel: string; thumbnail_url: string };
 export type DiaryEntry = {
   id: number;
   film_id: number;
@@ -365,6 +366,9 @@ export const api = {
       'POST',
       `/api/toutv/titles/${kind}/${encodeURIComponent(slug)}/launch`,
     ),
+  youtubeSearch: (q: string) => call<{ results: YouTubeVideo[] }>('GET', `/api/youtube/search?q=${encodeURIComponent(q)}`),
+  youtubeLaunch: (videoId: string) =>
+    call<{ video_id: string; action?: EcpAction }>('POST', `/api/youtube/videos/${encodeURIComponent(videoId)}/launch`),
   devices: () => call<DeviceRecord[]>('GET', '/api/devices'),
   upsertDevice: (mac: string, body: { name?: string | null; location?: string | null; model?: string | null }) =>
     call<DeviceRecord>('PUT', `/api/devices/${encodeURIComponent(mac).replace(/%3A/gi, ':')}`, body),

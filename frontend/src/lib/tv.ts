@@ -199,6 +199,15 @@ export const tv = {
     if (res.action) await withTv((c) => runAction(c, res.action as EcpAction, sleep));
   },
 
+  async youtubeLaunch(videoId: string): Promise<void> {
+    if (!isNative()) {
+      await api.youtubeLaunch(videoId);
+      return;
+    }
+    const res = await api.youtubeLaunch(videoId);
+    if (res.action) await withTv((c) => runAction(c, res.action as EcpAction, sleep));
+  },
+
   find(): Promise<FoundTv[]> {
     if (!isNative()) return Promise.resolve([]);
     return discover({ http: nativeHttp, mdns: zeroconfMdns, cachedIp: currentDevice()?.ip ?? null });
