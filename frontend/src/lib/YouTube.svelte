@@ -16,6 +16,7 @@
     if (!q) return;
     busy = true;
     error = '';
+    playing = null;
     try {
       results = (await api.youtubeSearch(q)).results;
     } catch (err) {
@@ -27,12 +28,16 @@
   }
 
   async function play(video: YouTubeVideo) {
-    playing = video;
+    if (tvDown || busy) return;
     error = '';
+    busy = true;
     try {
       await tv.youtubeLaunch(video.video_id);
+      playing = video;
     } catch (err) {
       error = describe(err);
+    } finally {
+      busy = false;
     }
   }
 </script>
@@ -41,7 +46,7 @@
 
 <form class="row" onsubmit={search}>
   <input class="grow" placeholder="Search YouTube" bind:value={query} />
-  <button class="primary" type="submit" disabled={busy || tvDown}>Search</button>
+  <button class="primary" type="submit" disabled={busy}>Search</button>
 </form>
 
 {#if playing}

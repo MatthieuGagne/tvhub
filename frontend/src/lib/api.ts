@@ -391,6 +391,7 @@ export const MESSAGES: Record<string, string> = {
   tmdb_unavailable: 'TMDB_API_KEY is not set on the server.',
   tmdb_error: 'The TMDB request failed.',
   toutv_error: 'Could not reach TOU.TV.',
+  youtube_error: 'Could not reach YouTube.',
   bad_request: 'Enter a film title.',
   conflict: 'That action is not allowed in the current state.',
   deepseek_unavailable: 'DEEPSEEK_API_KEY is not set on the server.',
