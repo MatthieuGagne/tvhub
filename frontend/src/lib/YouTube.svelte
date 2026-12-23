@@ -65,7 +65,7 @@
 {:else}
   <div class="list">
     {#each results as video (video.video_id)}
-      <button type="button" class="card video" onclick={() => play(video)}>
+      <button type="button" class="card video" disabled={busy || tvDown} onclick={() => play(video)}>
         {#if video.thumbnail_url}
           <img src={video.thumbnail_url} alt="" loading="lazy" />
         {:else}
