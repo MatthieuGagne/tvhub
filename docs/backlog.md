@@ -12,9 +12,10 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #88 Pull-to-refresh and long-press | Reuses #83's bottom sheets | S | — |
 | #144 Marking a film seen removes it from all playlists | Drop `remove_when_watched` scoping; every playlist, not just Watchlist | S | — |
 | **Core library features** ||||
+| #154 Open a film on the phone when no Roku is reachable | New capability: watch away from home; spike + PRD done | M | — |
 | #151 TOU.TV: match French-translated film titles via TMDB language=fr | Recovers translation-only titles (e.g. *Une éducation* → An Education) still unmatched after #47 | S | — |
 | #107 Load long lists and search in pages | Search stops at 10 results; #89 and #84 should be built on paged results | M | — |
-| #89 One search for TMDB and TOU.TV | Removes the TOU.TV tab | L | #107 |
+| #89 One search for TMDB and TOU.TV | TOU.TV now shares the Apps tab (with YouTube); unify its search with TMDB lookup | L | #107 |
 | #102 Seen sessions cleanups | Touches the seen-session code #110 just changed | S | — |
 | #138 Rewatch updates the existing diary entry | Rewatches now duplicate entries on Letterboxd; needs an `lbd` edit spike | M | — |
 | #143 Edits to a synced diary entry never reach Letterboxd (dirty state is dead) | Same `lbd` edit spike as #138; dirty entries never re-sync | M | — |
@@ -26,8 +27,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #64 Availability on playlist cards | Needs per-film storage and a background refresh | L | — |
 | **Later** ||||
 | **Music & YouTube on the TV** ||||
-| #74 YouTube search from the phone | Researched: Data API search + video deep link | M | — |
-| #132 Open a YouTube Music playlist on the TV | Play my music without the remote; needs playlist source + playlist deep-link check | M | #74 |
+| #132 Open a YouTube Music playlist on the TV | Play my music without the remote; needs playlist source + playlist deep-link check | M | — |
 | #133 Now Playing shows music casting from my phone | Notification listener; the phone is the only source of "what's playing" | M | — |
 | #12 Crave search fallback | The `Lit_` key approach is fragile | M | — |
 | #44 VF badge and rental fallback | Nice to have | M | — |
