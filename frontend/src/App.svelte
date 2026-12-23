@@ -17,10 +17,11 @@
   import Remote from './lib/Remote.svelte';
   import Settings from './lib/Settings.svelte';
   import TouTv from './lib/TouTv.svelte';
+  import YouTube from './lib/YouTube.svelte';
   import { createNav, type Nav } from './lib/nav';
   import { useAppNav } from './lib/backCloses.svelte';
   import BottomNav from './lib/BottomNav.svelte';
-  import { isLibraryView, tabForView, titleForView, type View } from './lib/navTabs';
+  import { isAppsView, isLibraryView, tabForView, titleForView, type View } from './lib/navTabs';
   import type { FilmOpen, FilmOrigin } from './lib/filmOrigin';
   import { lookup, type LookupSnapshot } from './lib/lookupState.svelte';
   import { clearListCaches } from './lib/listCache.svelte';
@@ -165,6 +166,16 @@
     await nav.replace(snapshot());
   }
 
+  // Switching between the two Apps segments replaces the Apps entry instead of stacking more history.
+  async function switchApps(next: 'toutv' | 'youtube') {
+    if (view === next) return;
+    if (!isAppsView(view) || nav.depth() > 1) return go(next);
+    nav.saveScroll();
+    view = next;
+    playlist = null;
+    await nav.replace(snapshot());
+  }
+
   // The gear toggles Settings; it is its own screen, so closing it is Back.
   function toggleSettings() {
     if (view === 'settings') void nav.back();
@@ -263,6 +274,13 @@
     </div>
   {/if}
 
+  {#if isAppsView(view)}
+    <div class="segmented" role="tablist" aria-label="Apps">
+      <button type="button" role="tab" aria-selected={view === 'toutv'} class:primary={view === 'toutv'} onclick={() => switchApps('toutv')}>TOU.TV</button>
+      <button type="button" role="tab" aria-selected={view === 'youtube'} class:primary={view === 'youtube'} onclick={() => switchApps('youtube')}>YouTube</button>
+    </div>
+  {/if}
+
   {#if view === 'nowplaying'}
     <NowPlayingTab onopen={(open) => openFilm(open, { kind: 'nowplaying' })} />
   {:else if view === 'remote'}
@@ -277,6 +295,8 @@
     <Diary onopen={openFilm} />
   {:else if view === 'toutv'}
     <TouTv {tvDown} onopen={openFilm} />
+  {:else if view === 'youtube'}
+    <YouTube {tvDown} />
   {:else}
     <Lookup
       onback={() => void nav.back()}
