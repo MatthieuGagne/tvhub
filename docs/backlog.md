@@ -7,7 +7,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Next: quick UX wins** ||||
-| #141 Tap the standby banner to wake the TV | Small UX win; reuses #71's wake path | S | — |
 | #134 Match what's playing beyond subscribed services | Widen `can_attach`; pairs with #131 | S/M | — |
 | #39 Same service order everywhere | Small consistency fix | S | — |
 | #88 Pull-to-refresh and long-press | Reuses #83's bottom sheets | S | — |
