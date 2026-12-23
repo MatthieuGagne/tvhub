@@ -29,6 +29,12 @@
 
   let queryError = $state<string | null>(null);
   let searching = $state(false);
+  let detailPanel = $state<{ filmKey: string; kind: PanelKind } | null>(null);
+
+  async function detailPanelDone(filmKey: string) {
+    detailPanel = null;
+    if (lookup.film?.key === filmKey) await lookup.refreshFilm(filmKey);
+  }
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -160,6 +166,16 @@
     {#if film.detail}
       {@const detail = film.detail}
       {#key detail.film.id}<FilmInfo {detail} />{/key}
+      <button type="button" onclick={() => (detailPanel = { filmKey: film.key, kind: 'log' })}>Log / rate</button>
+      {#if detailPanel?.filmKey === film.key}
+        <FilmPanel
+          kind={detailPanel.kind}
+          filmId={detail.film.id}
+          title={shown.title}
+          ondone={() => detailPanelDone(film.key)}
+          onclose={() => (detailPanel = null)}
+        />
+      {/if}
       {#if detail.where_to_watch.length}
         <div>
           <span class="muted">Where to watch</span>

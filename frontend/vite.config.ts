@@ -13,6 +13,7 @@ function appVersion(): string {
 
 export default defineConfig({
   plugins: [svelte()],
+  resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,
   define: {
     __APP_VERSION__: JSON.stringify(appVersion()),
   },
