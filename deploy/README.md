@@ -16,16 +16,17 @@ secret() { read -rsp "$1: " v; echo; printf '%s' "$v" | gcloud secrets create "$
 secret turso-token
 secret deepseek-key
 secret tmdb-key
+secret youtube-key
 openssl rand -hex 32 | tr -d '\n' | tee /dev/stderr | gcloud secrets create app-token --data-file=-   # note it for the phone
 PN=$(gcloud projects describe $PROJECT --format='value(projectNumber)')
-for s in turso-token deepseek-key tmdb-key app-token; do
+for s in turso-token deepseek-key tmdb-key app-token youtube-key; do
   gcloud secrets add-iam-policy-binding $s --member=serviceAccount:$PN-compute@developer.gserviceaccount.com --role=roles/secretmanager.secretAccessor
 done
 ```
 
 The secrets map to environment variables: `turso-token` → `TURSO_AUTH_TOKEN`,
 `deepseek-key` → `DEEPSEEK_API_KEY`, `tmdb-key` → `TMDB_API_KEY`,
-`app-token` → `TVHUB_API_TOKEN`.
+`app-token` → `TVHUB_API_TOKEN`, `youtube-key` → `YOUTUBE_API_KEY`.
 
 ## First deploy from source
 
@@ -33,7 +34,7 @@ The secrets map to environment variables: `turso-token` → `TURSO_AUTH_TOKEN`,
 git clone https://github.com/MatthieuGagne/tvhub && cd tvhub && git checkout feat/issue-55-android-app
 gcloud run deploy tvhub --source . --region $REGION --allow-unauthenticated \
   --min-instances 0 --cpu 1 --memory 512Mi --cpu-throttling \
-  --set-secrets TURSO_AUTH_TOKEN=turso-token:latest,DEEPSEEK_API_KEY=deepseek-key:latest,TMDB_API_KEY=tmdb-key:latest,TVHUB_API_TOKEN=app-token:latest
+  --set-secrets TURSO_AUTH_TOKEN=turso-token:latest,DEEPSEEK_API_KEY=deepseek-key:latest,TMDB_API_KEY=tmdb-key:latest,TVHUB_API_TOKEN=app-token:latest,YOUTUBE_API_KEY=youtube-key:latest
 ```
 
 `--allow-unauthenticated` is correct here: the app token, not IAM, guards `/api/*`.
