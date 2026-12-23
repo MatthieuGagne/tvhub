@@ -10,6 +10,7 @@ from ..letterboxd import Letterboxd, LbdError, subprocess_runner
 from ..roku import Roku, RokuError, RokuUnreachable
 from ..tmdb import Tmdb, TmdbError
 from ..toutv import TouTv, TouTvError
+from ..youtube import YouTube
 
 # Failures the CLI reports as one line instead of a traceback.
 EXPECTED_ERRORS: tuple[type[Exception], ...] = (
@@ -40,11 +41,16 @@ def make_tmdb(config: Config) -> Tmdb:
     return Tmdb(config.tmdb_api_key, rate=config.tmdb_rate_rps)
 
 
+def make_youtube(config: Config) -> YouTube:
+    return YouTube(config.youtube_api_key)
+
+
 def make_hub(config: Config) -> Hub:
     return Hub(
         config.db_path, make_letterboxd(config), make_justwatch(config), lambda: make_roku(config),
         toutv=make_toutv(config),
         tmdb=make_tmdb(config),
+        youtube=make_youtube(config),
         deepseek=DeepSeekClient(model=config.recommend.model),
         recommend_config=config.recommend,
         turso=config.turso,

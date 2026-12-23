@@ -75,6 +75,7 @@ class Config:
     recommend: RecommendConfig = field(default_factory=RecommendConfig)
     turso: TursoConfig | None = None
     tmdb_api_key: str | None = field(default=None, repr=False)
+    youtube_api_key: str | None = field(default=None, repr=False)
     roku_mode: RokuMode = "direct"
     api_token: str | None = field(default=None, repr=False)
     justwatch_rate_rps: float = 2.0
@@ -89,7 +90,9 @@ def _secret(name: str, env_file: Path) -> str | None:
 def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
     if not path.exists():
         return Config(
-            tmdb_api_key=_secret("TMDB_API_KEY", env_file), api_token=_secret("TVHUB_API_TOKEN", env_file)
+            tmdb_api_key=_secret("TMDB_API_KEY", env_file),
+            youtube_api_key=_secret("YOUTUBE_API_KEY", env_file),
+            api_token=_secret("TVHUB_API_TOKEN", env_file),
         )
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     if "service_rank" in data:
@@ -159,6 +162,7 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         recommend=recommend,
         turso=turso,
         tmdb_api_key=_secret("TMDB_API_KEY", env_file),
+        youtube_api_key=_secret("YOUTUBE_API_KEY", env_file),
         roku_mode=roku_mode,
         api_token=_secret("TVHUB_API_TOKEN", env_file),
         justwatch_rate_rps=float(data.get("justwatch_rate_rps", defaults.justwatch_rate_rps)),

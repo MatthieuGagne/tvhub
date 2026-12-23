@@ -20,6 +20,7 @@ from .models import LogRequest
 from .roku import RokuControlDisabled, RokuError, RokuUnreachable
 from .tmdb import TmdbError, TmdbNotFound, TmdbUnavailable
 from .toutv import TouTvError
+from .youtube import YouTubeError
 
 
 class PlayBody(BaseModel):
@@ -115,6 +116,7 @@ _ERRORS: list[tuple[type[Exception], int, str]] = [
     (TmdbUnavailable, 503, "tmdb_unavailable"),
     (TmdbError, 502, "tmdb_error"),
     (TouTvError, 502, "toutv_error"),
+    (YouTubeError, 502, "youtube_error"),
     (SyncDisabled, 409, "sync_disabled"),
     (RemoteModeDisabled, 409, "remote_mode"),
     (NotFound, 404, "not_found"),
@@ -290,6 +292,14 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     @app.post("/api/toutv/titles/{kind}/{slug}/launch")
     def toutv_launch(kind: Literal["film", "serie"], slug: str) -> dict:
         return hub.launch_toutv(kind, slug)
+
+    @app.get("/api/youtube/search")
+    def youtube_search(q: str = "") -> dict:
+        return {"results": hub.youtube_search(q)}
+
+    @app.post("/api/youtube/videos/{video_id}/launch")
+    def youtube_launch(video_id: str) -> dict:
+        return hub.launch_youtube(video_id)
 
     @app.get("/api/devices")
     def devices() -> list[dict]:

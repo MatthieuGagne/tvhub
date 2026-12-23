@@ -38,6 +38,7 @@ from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError, is_remote_key
 from .tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbMovie, poster_url
 from .toutv import TouTv, TouTvError
+from .youtube import YouTube
 
 log = logging.getLogger(__name__)
 
@@ -180,6 +181,7 @@ class Hub:
         toutv: TouTv | None = None,
         pluto: Pluto | None = None,
         tmdb: Tmdb | None = None,
+        youtube: YouTube | None = None,
         deepseek: object | None = None,
         recommend_config: RecommendConfig | None = None,
         turso: TursoConfig | None = None,
@@ -199,6 +201,7 @@ class Hub:
         self.toutv = toutv if toutv is not None else TouTv()
         self.pluto = pluto if pluto is not None else Pluto()
         self.tmdb = tmdb if tmdb is not None else Tmdb(None)
+        self.youtube = youtube if youtube is not None else YouTube(None)
         rec_config = recommend_config or RecommendConfig()
         llm = deepseek if deepseek is not None else DeepSeekClient(model=rec_config.model)
         self.recommender = RecommendationEngine(
@@ -792,6 +795,26 @@ class Hub:
         media_type = "movie" if title["kind"] == "film" else "series"
         params = {"contentId": title["slug"], "mediaType": media_type}
         result = {"slug": title["slug"], "kind": title["kind"]}
+        if self.remote:
+            return {**result, "action": {"channel_id": channel_id, "params": params, "post_launch": None}}
+        self.roku().launch(channel_id, params)
+        return result
+
+    def youtube_search(self, query: str) -> list[dict]:
+        query = query.strip()
+        if not query:
+            raise ValueError("search query is empty")
+        return [asdict(v) for v in self.youtube.search(query)]
+
+    def launch_youtube(self, video_id: str) -> dict:
+        video_id = video_id.strip()
+        if not video_id:
+            raise ValueError("video_id is empty")
+        channel_id = rule_for("youtube").channel_id
+        if channel_id is None:
+            raise Conflict("YouTube has no Roku channel id")
+        params = {"contentId": video_id, "mediaType": "movie"}
+        result = {"video_id": video_id}
         if self.remote:
             return {**result, "action": {"channel_id": channel_id, "params": params, "post_launch": None}}
         self.roku().launch(channel_id, params)
