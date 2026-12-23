@@ -198,6 +198,16 @@ def test_close_unfinished_sessions(conn) -> None:
     assert library.get_session(conn, s2)["status"] == "finished"
 
 
+def test_close_unfinished_sessions_without_exception_closes_all(conn) -> None:
+    with conn:
+        fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
+        s1 = library.create_session(conn, fid, "tubi", "open", NOW)
+        library.close_session(conn, s1, "unfinished", NOW)
+        n = library.close_unfinished_sessions(conn, fid, LATER)
+    assert n == 1
+    assert library.unfinished_sessions(conn) == []
+
+
 def test_delete_unfinished_sessions_keeps_finished(conn) -> None:
     with conn:
         a = library.find_or_create_film(conn, title="Alien", year=1979, letterboxd_slug="alien")
