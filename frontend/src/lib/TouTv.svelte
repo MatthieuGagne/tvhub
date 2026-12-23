@@ -151,7 +151,6 @@
         posterUrl={title.poster_url || title.image_url || null}
         meta={title.info.split('|').map((part) => part.trim())}
         tag={title.tier === 'Premium' ? 'Premium' : null}
-        disabled={busy || tvDown}
         menu={[
           { label: 'Add to playlist', action: () => showPanel(title, 'playlist') },
           { label: 'Log / rate', action: () => showPanel(title, 'log') },
