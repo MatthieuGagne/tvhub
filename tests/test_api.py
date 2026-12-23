@@ -694,6 +694,32 @@ def test_refresh_keeps_matched_slug_without_tmdb_call(tmp_path: Path) -> None:
     assert tmdb.calls.count("search") == 1
 
 
+def test_refresh_runtime_unresolved_leaves_null(tmp_path: Path) -> None:
+    tmdb = StubTmdb()
+    # two exact "Heat" titles, neither within ±5 min of 90
+    tmdb.search_results["Heat"] = [TmdbMovie(949, "Heat", 1995), TmdbMovie(99999, "Heat", 1986)]
+    tmdb.movies[949] = TmdbDetails(949, "Heat", 1995, 170, "M. Mann", None)
+    tmdb.movies[99999] = TmdbDetails(99999, "Heat", 1986, 150, "X", None)
+    stub = StubTouTv([_film("Heat", "Drame | 90 min")])
+    hub = _hub_toutv(tmp_path, stub, tmdb)
+    hub.refresh_toutv_titles()
+    with hub._db() as conn:
+        rows = {r["slug"]: r["tmdb_id"] for r in library.list_toutv_titles(conn, "film")}
+    assert rows["heat"] is None
+
+
+def test_refresh_never_matches_series(tmp_path: Path) -> None:
+    tmdb = StubTmdb()
+    tmdb.search_results["Antigang"] = [TmdbMovie(1, "Antigang", 2020)]
+    stub = StubTouTv([TouTvTitle("serie", "antigang", "1", "Antigang", "", "Member")])
+    hub = _hub_toutv(tmp_path, stub, tmdb)
+    hub.refresh_toutv_titles()
+    assert tmdb.calls.count("search") == 0  # séries never matched
+    with hub._db() as conn:
+        row = library.list_toutv_titles(conn, "serie")[0]
+    assert row["tmdb_id"] is None
+
+
 def test_toutv_launch_sends_film_as_movie(tmp_path: Path) -> None:
     client, fake = make_toutv_client(tmp_path, StubTouTv())
     assert client.get("/api/toutv/titles").status_code == 200
