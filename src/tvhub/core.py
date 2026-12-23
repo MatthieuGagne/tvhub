@@ -568,6 +568,7 @@ class Hub:
                 raise NotFound(f"film {film_id}")
             entry_id = library.add_diary_entry(conn, film_id, req, origin="app")
             library.add_seen_film(conn, film_id, "diary", self.now())
+            library.close_unfinished_sessions(conn, film_id, self.now())
         return {"diary_entry_id": entry_id, "lb_sync_state": "pending"}
 
     def sync_letterboxd(self) -> dict:
