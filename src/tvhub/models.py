@@ -34,6 +34,14 @@ class TouTvTitle:
 
 
 @dataclass(frozen=True)
+class YouTubeVideo:
+    video_id: str
+    title: str
+    channel: str
+    thumbnail_url: str = ""
+
+
+@dataclass(frozen=True)
 class StreamOffer:
     """One playable offer from JustWatch."""
 

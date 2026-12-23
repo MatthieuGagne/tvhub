@@ -1,0 +1,84 @@
+import httpx
+import pytest
+
+from tvhub.models import YouTubeVideo
+from tvhub.youtube import YOUTUBE_MAX_RESULTS, YOUTUBE_SEARCH_URL, YouTube, YouTubeError
+
+
+def video(video_id: str, title: str, channel: str, thumb: str = "") -> dict:
+    return {
+        "id": {"kind": "youtube#video", "videoId": video_id},
+        "snippet": {"title": title, "channelTitle": channel, "thumbnails": {"medium": {"url": thumb}}},
+    }
+
+
+def make(key: str = "k", handler=None) -> YouTube:
+    return YouTube(key, transport=httpx.MockTransport(handler))
+
+
+def test_search_parses_results_and_sends_query() -> None:
+    seen: dict = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        return httpx.Response(200, json={"items": [video("dQw4w9WgXcQ", "Rick Astley", "RickAstleyVEVO", "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg")]})
+
+    hits = make(handler=handle).search("rick astley")
+    assert hits == [YouTubeVideo("dQw4w9WgXcQ", "Rick Astley", "RickAstleyVEVO", "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg")]
+    url = seen["url"]
+    assert url.startswith(YOUTUBE_SEARCH_URL)
+    assert "q=rick+astley" in url
+    assert f"maxResults={YOUTUBE_MAX_RESULTS}" in url
+    assert "type=video" in url
+
+
+def test_missing_key_raises() -> None:
+    with pytest.raises(YouTubeError, match="YOUTUBE_API_KEY"):
+        YouTube(None).search("anything")
+
+
+def test_http_error_raises_with_reason() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, json={"error": {"message": "The API key is invalid"}})
+
+    with pytest.raises(YouTubeError, match="403.*API key"):
+        make(handler=handle).search("x")
+
+
+def test_invalid_json_raises() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="not json")
+
+    with pytest.raises(YouTubeError, match="invalid JSON"):
+        make(handler=handle).search("x")
+
+
+def test_malformed_shape_raises() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"kind": "youtube#searchListResponse"})
+
+    with pytest.raises(YouTubeError, match="items is not a list"):
+        make(handler=handle).search("x")
+
+
+def test_malformed_entry_raises() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"items": [{"id": {"kind": "youtube#video"}}]})
+
+    with pytest.raises(YouTubeError, match="malformed"):
+        make(handler=handle).search("x")
+
+
+def test_unreachable_raises() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down", request=request)
+
+    with pytest.raises(YouTubeError, match="unreachable"):
+        make(handler=handle).search("x")
+
+
+def test_missing_thumbnail_is_empty_string() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"items": [video("abc", "T", "C")]})
+
+    assert make(handler=handle).search("x") == [YouTubeVideo("abc", "T", "C", "")]
