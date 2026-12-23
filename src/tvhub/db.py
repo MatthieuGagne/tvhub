@@ -101,6 +101,9 @@ CREATE TABLE IF NOT EXISTS toutv_title (
     tier TEXT NOT NULL,
     fetched_at TEXT NOT NULL,
     image_url TEXT NOT NULL DEFAULT '',
+    tmdb_id INTEGER,
+    year INTEGER,
+    poster_url TEXT,
     PRIMARY KEY (kind, slug)
 );
 CREATE TABLE IF NOT EXISTS recommendation_batch (
@@ -192,7 +195,7 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 
 def _migrate_v7(conn: Any) -> None:
@@ -319,10 +322,20 @@ def _migrate_v9(conn: Any) -> None:
     conn.execute("UPDATE schema_version SET version = 9")
 
 
+def _migrate_v10(conn: Any) -> None:
+    """Link matched TOU.TV films to their TMDB id, year and poster."""
+    # SCHEMA's CREATE TABLE already has these columns when toutv_title was created by this version's code.
+    existing = {r[1] for r in conn.execute("PRAGMA table_info(toutv_title)").fetchall()}
+    for column, sql_type in (("tmdb_id", "INTEGER"), ("year", "INTEGER"), ("poster_url", "TEXT")):
+        if column not in existing:
+            conn.execute(f"ALTER TABLE toutv_title ADD COLUMN {column} {sql_type}")
+    conn.execute("UPDATE schema_version SET version = 10")
+
+
 # Forward migrations, keyed by the schema version they bring the database TO.
 # To add a migration, bump SCHEMA_VERSION and add an entry here; init_schema runs every entry
 # above the database's current version in order. Each migration must update schema_version itself.
-MIGRATIONS: dict[int, Callable[[Any], None]] = {7: _migrate_v7, 8: _migrate_v8, 9: _migrate_v9}
+MIGRATIONS: dict[int, Callable[[Any], None]] = {7: _migrate_v7, 8: _migrate_v8, 9: _migrate_v9, 10: _migrate_v10}
 
 
 def _seed_defaults(conn: Any) -> None:

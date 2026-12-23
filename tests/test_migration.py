@@ -157,3 +157,45 @@ def test_migrate_v7_to_v8_drops_genre_penalty(tmp_path: Path) -> None:
     assert "genre_penalty" not in pool_cols
     assert reasons == [("dismissed", None), ("dismissed", "known")]
     assert pool == [{"film_id": 2, "code_score": 75.0}]
+
+
+def _make_v9_database(path: Path) -> None:
+    """Run SCHEMA with the toutv_title table reverted to its pre-v10 (no tmdb_id) shape, pinned at v9."""
+    start = db.SCHEMA.index("CREATE TABLE IF NOT EXISTS toutv_title")
+    end = db.SCHEMA.index("CREATE TABLE IF NOT EXISTS recommendation_batch")
+    v9_schema = db.SCHEMA[:start] + (
+        "CREATE TABLE IF NOT EXISTS toutv_title (\n"
+        "    kind TEXT NOT NULL CHECK (kind IN ('film', 'serie')),\n"
+        "    slug TEXT NOT NULL,\n"
+        "    key TEXT NOT NULL,\n"
+        "    title TEXT NOT NULL,\n"
+        "    info TEXT NOT NULL,\n"
+        "    tier TEXT NOT NULL,\n"
+        "    fetched_at TEXT NOT NULL,\n"
+        "    image_url TEXT NOT NULL DEFAULT '',\n"
+        "    PRIMARY KEY (kind, slug)\n"
+        ");\n"
+    ) + db.SCHEMA[end:]
+    raw = sqlite3.connect(path)
+    raw.executescript(v9_schema)
+    raw.execute("DELETE FROM schema_version")
+    raw.execute("INSERT INTO schema_version VALUES (9)")
+    raw.commit()
+    raw.close()
+
+
+def test_migrate_v9_to_v10_adds_toutv_tmdb_id(tmp_path: Path) -> None:
+    path = tmp_path / "v9.db"
+    _make_v9_database(path)
+    raw = sqlite3.connect(path)
+    raw.execute("INSERT INTO toutv_title (kind, slug, key, title, info, tier, fetched_at, image_url) "
+                "VALUES ('film', 'tootsie', '1', 'Tootsie', 'Drame | 117 min', 'Member', ?, '')", (STUB,))
+    raw.commit()
+    raw.close()
+    conn = db.connect(path)
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(toutv_title)")}
+    assert {"tmdb_id", "year", "poster_url"} <= cols
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
+    # existing row survives with the new columns NULL
+    row = conn.execute("SELECT tmdb_id, year, poster_url FROM toutv_title WHERE slug = 'tootsie'").fetchone()
+    assert row["tmdb_id"] is None and row["year"] is None and row["poster_url"] is None

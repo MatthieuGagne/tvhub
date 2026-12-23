@@ -28,6 +28,9 @@ class TouTvTitle:
     info: str
     tier: str
     image_url: str = ""  # landscape card art, "" when TOU.TV has none
+    tmdb_id: int | None = None
+    year: int | None = None
+    poster_url: str | None = None  # TMDB 2:3 poster, None when unmatched
 
 
 @dataclass(frozen=True)

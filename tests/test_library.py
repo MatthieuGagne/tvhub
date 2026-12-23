@@ -273,9 +273,22 @@ class _StatementSpy:
 
 def _toutv_titles(count: int, prefix: str = "") -> list[TouTvTitle]:
     return [
-        TouTvTitle("film" if i % 2 else "serie", f"{prefix}slug-{i}", str(i), f"Title {i}", f"Info {i}", "Member")
+        TouTvTitle("film" if i % 2 else "serie", f"{prefix}slug-{i}", str(i), f"Title {i}", f"Info {i}", "Member",
+                   tmdb_id=100 + i)
         for i in range(count)
     ]
+
+
+def test_toutv_matches_and_slug_for_tmdb(conn) -> None:
+    titles = [
+        TouTvTitle("film", "tootsie", "1", "Tootsie", "", "Member", tmdb_id=10661, year=1982, poster_url="p.jpg"),
+        TouTvTitle("film", "unmatched", "2", "Unmatched", "", "Member"),
+        TouTvTitle("serie", "antigang", "3", "Antigang", "", "Member"),
+    ]
+    library.replace_toutv_titles(conn, titles, NOW)
+    assert library.toutv_matches(conn) == {("film", "tootsie"): (10661, 1982, "p.jpg")}
+    assert library.toutv_slug_for_tmdb(conn, 10661) == "tootsie"
+    assert library.toutv_slug_for_tmdb(conn, 9999) is None
 
 
 def test_replace_toutv_titles_skips_writes_when_catalog_unchanged(conn) -> None:

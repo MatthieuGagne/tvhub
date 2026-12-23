@@ -81,6 +81,7 @@ class TmdbMovie:
     vote_average: float = 0.0
     vote_count: int = 0
     release_date: str | None = None
+    poster_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -131,6 +132,7 @@ def _movie(raw: dict[str, Any]) -> TmdbMovie:
         vote_average=float(raw.get("vote_average") or 0.0),
         vote_count=int(raw.get("vote_count") or 0),
         release_date=raw.get("release_date") or None,
+        poster_path=raw.get("poster_path") or None,
     )
 
 
