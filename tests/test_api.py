@@ -671,6 +671,21 @@ def test_refresh_matches_single_and_ambiguous_and_unmatched_titles(tmp_path: Pat
     assert rows["unmatched"] == (None, None, None)
 
 
+def test_refresh_matches_via_original_title(tmp_path: Path) -> None:
+    # French-original film whose TMDB title is English; matched via original_title.
+    tmdb = StubTmdb()
+    tmdb.search_results["Les Invasions Barbares"] = [
+        TmdbMovie(11013, "The Barbarian Invasions", 2003, poster_path="/inv.jpg",
+                  original_title="Les invasions barbares")
+    ]
+    stub = StubTouTv([_film("Les Invasions Barbares")])
+    hub = _hub_toutv(tmp_path, stub, tmdb)
+    hub.refresh_toutv_titles()
+    with hub._db() as conn:
+        rows = {r["slug"]: r["tmdb_id"] for r in library.list_toutv_titles(conn, "film")}
+    assert rows["les-invasions-barbares"] == 11013
+
+
 def test_refresh_tmdb_error_leaves_only_that_title_unmatched(tmp_path: Path) -> None:
     tmdb = StubTmdb()
     tmdb.search_results["Good"] = [TmdbMovie(1, "Good", 2000)]

@@ -692,7 +692,11 @@ class Hub:
         except TmdbError as e:
             log.warning("TMDB search for TOU.TV title %r failed: %s", title, e)
             return None, None, None
-        exact = [c for c in candidates if _normalize_title(c.title) == _normalize_title(title)]
+        wanted = _normalize_title(title)
+        exact = [
+            c for c in candidates
+            if wanted in {_normalize_title(c.title), _normalize_title(c.original_title or "")}
+        ]
         if not exact:
             return None, None, None
         chosen = exact[0] if len(exact) == 1 else self._disambiguate_by_runtime(exact, runtime_min)
