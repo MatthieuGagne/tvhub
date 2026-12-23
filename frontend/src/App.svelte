@@ -247,7 +247,7 @@
   {:else if view === 'diary'}
     <Diary onopen={openFilm} />
   {:else if view === 'toutv'}
-    <TouTv {tvDown} />
+    <TouTv {tvDown} onopen={openFilm} />
   {:else}
     <Lookup
       onback={() => void nav.back()}

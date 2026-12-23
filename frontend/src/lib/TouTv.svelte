@@ -3,8 +3,14 @@
   import { api, describe, type TouTvKind, type TouTvTitle } from './api';
   import { tv } from './tv';
   import FilmCard from './FilmCard.svelte';
+  import FilmPanel from './FilmPanel.svelte';
+  import { filmOpenFromToutv, type FilmOpen, type FilmOrigin } from './filmOrigin';
+  import type { PanelKind } from './filmCard';
 
-  let { tvDown = false }: { tvDown?: boolean } = $props();
+  let {
+    tvDown = false,
+    onopen,
+  }: { tvDown?: boolean; onopen: (open: FilmOpen, origin: FilmOrigin) => void } = $props();
 
   let kind = $state<TouTvKind>('film');
   let byKind = $state<Record<TouTvKind, TouTvTitle[] | null>>({ film: null, serie: null });
@@ -14,6 +20,7 @@
   /** The title last sent to the TV; stays until dismissed or the TV goes Home. */
   let playing = $state<TouTvTitle | null>(null);
   let keyError = $state<string | null>(null);
+  let panel = $state<{ filmId: number; kind: PanelKind; title: string } | null>(null);
 
   function normalize(text: string): string {
     return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -76,6 +83,16 @@
     }
   }
 
+  async function showPanel(title: TouTvTitle, kind: PanelKind) {
+    error = null;
+    try {
+      const d = await api.film(`tmdb:${title.tmdb_id}`, { title: title.title, year: title.year });
+      panel = { filmId: d.film.id, kind, title: title.title };
+    } catch (e) {
+      error = describe(e);
+    }
+  }
+
   /** Roku has no Stop key: Back leaves the player in TOU.TV; Home leaves the app. */
   async function press(key: 'Back' | 'Home') {
     keyError = null;
@@ -127,16 +144,37 @@
   </div>
 {:else}
   {#each filtered as title (title.slug)}
-    <FilmCard
-      title={title.title}
-      posterUrl={title.image_url || null}
-      wide
-      meta={title.info.split('|').map((part) => part.trim())}
-      tag={title.tier === 'Premium' ? 'Premium' : null}
-      disabled={busy || tvDown}
-      onclick={() => launch(title)}
-    />
+    {#if title.tmdb_id !== null}
+      <FilmCard
+        title={title.title}
+        year={title.year}
+        posterUrl={title.poster_url || title.image_url || null}
+        meta={title.info.split('|').map((part) => part.trim())}
+        tag={title.tier === 'Premium' ? 'Premium' : null}
+        disabled={busy || tvDown}
+        menu={[
+          { label: 'Add to playlist', action: () => showPanel(title, 'playlist') },
+          { label: 'Log / rate', action: () => showPanel(title, 'log') },
+        ]}
+        onclick={() => onopen(filmOpenFromToutv(title), { kind: 'toutv' })}
+      />
+    {:else}
+      <FilmCard
+        title={title.title}
+        posterUrl={title.image_url || null}
+        wide
+        meta={title.info.split('|').map((part) => part.trim())}
+        tag={title.tier === 'Premium' ? 'Premium' : null}
+        disabled={busy || tvDown}
+        onclick={() => launch(title)}
+      />
+    {/if}
   {/each}
+{/if}
+
+{#if panel}
+  <FilmPanel kind={panel.kind} filmId={panel.filmId} title={panel.title}
+    ondone={() => (panel = null)} onclose={() => (panel = null)} />
 {/if}
 
 <style>

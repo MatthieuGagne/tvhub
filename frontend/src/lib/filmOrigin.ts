@@ -1,4 +1,4 @@
-import type { DiaryEntry, Film, RecommendationItem, SearchHit, Session } from './api';
+import type { DiaryEntry, Film, RecommendationItem, SearchHit, Session, TouTvTitle } from './api';
 
 /** Where a film detail was opened from, stored in the history entry so Back is labelled by it. */
 export type FilmOrigin =
@@ -6,13 +6,15 @@ export type FilmOrigin =
   | { kind: 'diary' }
   | { kind: 'recommended' }
   | { kind: 'results' }
-  | { kind: 'nowplaying' };
+  | { kind: 'nowplaying' }
+  | { kind: 'toutv' };
 
 const ORIGIN_LABEL: Record<Exclude<FilmOrigin, { kind: 'playlist' }>['kind'], string> = {
   diary: 'Diary',
   recommended: 'Recommended',
   results: 'Results',
   nowplaying: 'Now Playing',
+  toutv: 'TOU.TV',
 };
 
 /** The Back button text for a film opened from `origin`; null when there is nowhere to go back to. */
@@ -119,6 +121,19 @@ export function filmOpenFromSession(session: Session): FilmOpen {
     poster_url: session.poster_url,
     director: null,
     runtime: session.runtime,
+  };
+}
+
+export function filmOpenFromToutv(title: TouTvTitle): FilmOpen {
+  return {
+    filmId: null,
+    tmdbId: title.tmdb_id,
+    justwatchId: null,
+    title: title.title,
+    year: title.year,
+    poster_url: title.poster_url,
+    director: null,
+    runtime: null,
   };
 }
 

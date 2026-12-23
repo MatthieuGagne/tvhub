@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { DiaryEntry, Film, RecommendationItem, SearchHit, Session } from './api';
+import type { DiaryEntry, Film, RecommendationItem, SearchHit, Session, TouTvTitle } from './api';
 import {
   filmOpenFromDiaryEntry,
   filmOpenFromFilm,
   filmOpenFromHit,
   filmOpenFromRecommendation,
   filmOpenFromSession,
+  filmOpenFromToutv,
   isStale,
   originLabel,
   previewFromOpen,
@@ -114,5 +115,22 @@ describe('opening a film from a list', () => {
       runtime: 155,
     } as Session;
     expect(filmOpenFromSession(session)).toMatchObject({ filmId: 9, title: 'Dune', runtime: 155 });
+  });
+});
+
+describe('filmOpenFromToutv', () => {
+  it('maps a matched title to a TMDB film open', () => {
+    const title: TouTvTitle = {
+      kind: 'film', slug: 'tootsie', key: '1', title: 'Tootsie', info: 'Drame | 117 min',
+      tier: 'Member', image_url: '', tmdb_id: 10661, year: 1982, poster_url: 'p.jpg',
+    };
+    expect(filmOpenFromToutv(title)).toEqual({
+      filmId: null, tmdbId: 10661, justwatchId: null, title: 'Tootsie', year: 1982,
+      poster_url: 'p.jpg', director: null, runtime: null,
+    });
+  });
+
+  it('labels the toutv origin', () => {
+    expect(originLabel({ kind: 'toutv' })).toBe('← TOU.TV');
   });
 });

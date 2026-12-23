@@ -145,6 +145,9 @@ export type TouTvTitle = {
   tier: string;
   /** Landscape card art; "" when TOU.TV has none. */
   image_url: string;
+  tmdb_id: number | null;
+  year: number | null;
+  poster_url: string | null;
 };
 export type DiaryEntry = {
   id: number;
