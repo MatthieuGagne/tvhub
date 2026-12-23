@@ -317,9 +317,11 @@ def test_search_marks_subscribed_services_and_toutv_catalog_matches(tmp_path: Pa
             ]
 
     fake = FakeRoku()
+    tmdb = StubTmdb()
+    tmdb.search_results["Tootsie"] = [TmdbMovie(10661, "Tootsie", 1982)]
     # TOU.TV is first in services, but Tubi deep-links, so Tubi comes first.
     hub = Hub(tmp_path / "t.db", Letterboxd(runner), SearchJustWatch(),
-              lambda: Roku("x", transport=fake.transport), ["toutv", "tubi"], toutv=StubTouTv())
+              lambda: Roku("x", transport=fake.transport), ["toutv", "tubi"], toutv=StubTouTv(), tmdb=tmdb)
     hub.startup()
     hub.refresh_toutv_titles()
     r = TestClient(create_app(hub)).get("/api/search", params={"q": "tootsie"})
@@ -328,7 +330,7 @@ def test_search_marks_subscribed_services_and_toutv_catalog_matches(tmp_path: Pa
 
 
 def test_film_detail_offers_toutv_only_when_film_is_in_catalog(tmp_path: Path) -> None:
-    in_catalog = TouTvTitle("film", "night-of-the-living-dead", "1", "Night of the Living Dead", "", "Member")
+    in_catalog = TouTvTitle("film", "night-of-the-living-dead", "1", "Night of the Living Dead", "", "Member", tmdb_id=10331)
 
     def detail_plan_ids(name: str, stub: StubTouTv) -> list[str]:
         fake = FakeRoku()
@@ -342,6 +344,30 @@ def test_film_detail_offers_toutv_only_when_film_is_in_catalog(tmp_path: Path) -
 
     assert "toutv" in detail_plan_ids("t1.db", StubTouTv([in_catalog]))
     assert "toutv" not in detail_plan_ids("t2.db", StubTouTv())
+
+
+def test_film_detail_stores_toutv_deep_link_and_play_creates_session(tmp_path: Path) -> None:
+    tmdb = StubTmdb()
+    tmdb.search_results["Night of the Living Dead"] = [TmdbMovie(10331, "Night of the Living Dead", 1968)]
+    in_catalog = TouTvTitle("film", "night-of-the-living-dead", "1", "Night of the Living Dead", "", "Member")
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["toutv"], toutv=StubTouTv([in_catalog]), tmdb=tmdb)
+    hub.startup()
+    hub.refresh_toutv_titles()
+    seed_slug(hub)
+    r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:10331"})
+    plans = {p["service_id"]: p for p in r.json()["plans"]}
+    assert plans["toutv"]["kind"] == "deep_link"
+    assert plans["toutv"]["content_id"] == "night-of-the-living-dead"
+    assert plans["toutv"]["media_type"] == "movie"
+    # play() goes through the deep link and creates a session
+    film_id = r.json()["film"]["id"]
+    sid, plan = hub.play(film_id, "toutv", "deep_link")
+    assert plan.content_id == "night-of-the-living-dead"
+    with hub._db() as conn:
+        session = library.get_session(conn, sid)
+    assert session["service_id"] == "toutv" and session["film_id"] == film_id
 
 
 def test_search_empty_query_is_bad_request(tmp_path: Path) -> None:

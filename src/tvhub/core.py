@@ -245,7 +245,7 @@ class Hub:
         if not query:
             raise ValueError("search query is empty")
         subscribed = self._subscribed()
-        toutv_films = self._toutv_film_titles() if "toutv" in subscribed else set()
+        toutv_film_ids = self._toutv_film_tmdb_ids() if "toutv" in subscribed else set()
         by_tmdb: dict[int, tuple[float | None, bool]] = {}
         by_title: dict[tuple[str, int | None], tuple[float | None, bool]] = {}
         with self._db() as conn:
@@ -270,7 +270,7 @@ class Hub:
             if hit.tmdb_id in posters:
                 hit = replace(hit, poster_url=posters[hit.tmdb_id])
             offered = offered_services(offers)
-            if "toutv" in subscribed and _normalize_title(hit.title) in toutv_films:
+            if "toutv" in subscribed and hit.tmdb_id in toutv_film_ids:
                 offered.add("toutv")
             # Pluto needs an HTTP lookup that film detail does per film; without it the offer is open-only.
             current = [
@@ -290,7 +290,7 @@ class Hub:
                 links["pluto"] = (content_id, media_type)
         return links
 
-    def _toutv_film_titles(self, *, fetch_if_empty: bool = False) -> set[str]:
+    def _toutv_film_tmdb_ids(self, *, fetch_if_empty: bool = False) -> set[int]:
         with self._db() as conn:
             rows = library.list_toutv_titles(conn, "film")
         if not rows and fetch_if_empty:
@@ -300,7 +300,7 @@ class Hub:
                 log.warning("could not fetch TOU.TV catalog: %s", e)
             with self._db() as conn:
                 rows = library.list_toutv_titles(conn, "film")
-        return {_normalize_title(row["title"]) for row in rows}
+        return {r["tmdb_id"] for r in rows if r["tmdb_id"] is not None}
 
     def resolve_ref(
         self, ref: str, title: str | None = None, year: int | None = None, justwatch_id: str | None = None
@@ -385,11 +385,14 @@ class Hub:
             offers, jw = [], JustWatchDetails()
         subscribed = self._subscribed()
         offered = offered_services(offers)
-        if "toutv" in subscribed and _normalize_title(film["title"]) in self._toutv_film_titles(fetch_if_empty=True):
+        if "toutv" in subscribed and film["tmdb_id"] in self._toutv_film_tmdb_ids(fetch_if_empty=True):
             offered.add("toutv")
         with self._db() as conn:
+            toutv_slug = library.toutv_slug_for_tmdb(conn, film["tmdb_id"]) if "toutv" in offered else None
             for service_id, (content_id, media_type) in self._offer_links(offers, subscribed).items():
                 library.upsert_auto_link(conn, film_id, service_id, content_id, media_type)
+            if toutv_slug:
+                library.upsert_auto_link(conn, film_id, "toutv", toutv_slug, "movie")
             plans = build_plans(
                 library.list_services(conn, subscribed_only=True),
                 library.list_links(conn, film_id),
@@ -721,6 +724,9 @@ class Hub:
             prior = existing.get(("film", t.slug))
             if prior is not None:
                 matched.append(replace(t, tmdb_id=prior[0], year=prior[1], poster_url=prior[2]))
+                continue
+            if t.tmdb_id is not None:
+                matched.append(t)
                 continue
             tmdb_id, year, poster = self._match_toutv_film(t.title, _runtime_min(t.info))
             matched.append(replace(t, tmdb_id=tmdb_id, year=year, poster_url=poster))
