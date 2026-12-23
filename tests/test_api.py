@@ -16,7 +16,7 @@ from tvhub.letterboxd import Letterboxd, LbdMissing
 from tvhub.models import LogRequest, SearchHit, StreamOffer, TouTvTitle
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
-from tvhub.tmdb import TmdbDetails
+from tvhub.tmdb import TmdbDetails, TmdbMovie
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SLUG = "night-of-the-living-dead"
@@ -605,6 +605,67 @@ def test_toutv_refresh_replaces_cache_for_both_kinds(tmp_path: Path) -> None:
     assert stub.calls == 2
     assert client.get("/api/toutv/titles").json() == r.json()[:1]
     assert client.get("/api/toutv/titles", params={"kind": "serie"}).json() == r.json()[1:]
+
+
+def _hub_toutv(tmp_path: Path, stub_toutv: StubTouTv, tmdb: StubTmdb) -> Hub:
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["toutv"], toutv=stub_toutv, tmdb=tmdb)
+    hub.startup()
+    return hub
+
+
+def _film(title: str, info: str = "Drame | 117 min") -> TouTvTitle:
+    return TouTvTitle("film", title.casefold().replace(" ", "-"), "1", title, info, "Member")
+
+
+def test_refresh_matches_single_and_ambiguous_and_unmatched_titles(tmp_path: Path) -> None:
+    tmdb = StubTmdb()
+    tmdb.search_results["Tootsie"] = [TmdbMovie(10661, "Tootsie", 1982, poster_path="/tootsie.jpg")]
+    # ambiguous: two exact "Heat" titles, one within ±5 min of 117, one not
+    tmdb.search_results["Heat"] = [
+        TmdbMovie(949, "Heat", 1995, poster_path="/heat95.jpg"),
+        TmdbMovie(99999, "Heat", 1986, poster_path="/heat86.jpg"),
+    ]
+    tmdb.movies[949] = TmdbDetails(949, "Heat", 1995, 170, "M. Mann", None)
+    tmdb.movies[99999] = TmdbDetails(99999, "Heat", 1986, 120, "X", None)
+    tmdb.search_results["Unmatched"] = []
+    stub = StubTouTv([
+        _film("Tootsie", "Drame | 117 min"),
+        _film("Heat", "Drame | 117 min"),  # 117±5 → 120, not 170
+        _film("Unmatched", "Drame | 90 min"),
+    ])
+    hub = _hub_toutv(tmp_path, stub, tmdb)
+    hub.refresh_toutv_titles()
+    with hub._db() as conn:
+        rows = {r["slug"]: (r["tmdb_id"], r["year"], r["poster_url"])
+                for r in library.list_toutv_titles(conn, "film")}
+    assert rows["tootsie"] == (10661, 1982, "https://image.tmdb.org/t/p/w342/tootsie.jpg")
+    assert rows["heat"][0] == 99999  # runtime-resolved
+    assert rows["unmatched"] == (None, None, None)
+
+
+def test_refresh_tmdb_error_leaves_only_that_title_unmatched(tmp_path: Path) -> None:
+    tmdb = StubTmdb()
+    tmdb.search_results["Good"] = [TmdbMovie(1, "Good", 2000)]
+    tmdb.fail_titles.add("Bad")
+    stub = StubTouTv([_film("Good"), _film("Bad")])
+    hub = _hub_toutv(tmp_path, stub, tmdb)
+    hub.refresh_toutv_titles()  # must not raise
+    with hub._db() as conn:
+        rows = {r["slug"]: r["tmdb_id"] for r in library.list_toutv_titles(conn, "film")}
+    assert rows == {"good": 1, "bad": None}
+
+
+def test_refresh_keeps_matched_slug_without_tmdb_call(tmp_path: Path) -> None:
+    tmdb = StubTmdb()
+    tmdb.search_results["Tootsie"] = [TmdbMovie(10661, "Tootsie", 1982, poster_path="/t.jpg")]
+    stub = StubTouTv([_film("Tootsie")])
+    hub = _hub_toutv(tmp_path, stub, tmdb)
+    hub.refresh_toutv_titles()
+    assert tmdb.calls.count("search") == 1
+    hub.refresh_toutv_titles()  # same catalog: slug already matched, no new search
+    assert tmdb.calls.count("search") == 1
 
 
 def test_toutv_launch_sends_film_as_movie(tmp_path: Path) -> None:

@@ -21,7 +21,7 @@ from .errors import Conflict, NotFound, RemoteModeDisabled, SyncDisabled
 from .justwatch import JustWatch, JustWatchDetails
 from .lbsync import LetterboxdSync
 from .letterboxd import Letterboxd, LbdError
-from .models import Link, LogRequest, Plan, PlanKind, SearchHit, StreamOffer, TouTvKind
+from .models import Link, LogRequest, Plan, PlanKind, SearchHit, StreamOffer, TouTvKind, TouTvTitle
 from .recommend import RecommendationEngine
 from .resolver import (
     RULES,
@@ -35,7 +35,7 @@ from .resolver import (
 )
 from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError, is_remote_key
-from .tmdb import Tmdb, TmdbError, TmdbNotFound
+from .tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbMovie, poster_url
 from .toutv import TouTv, TouTvError
 
 log = logging.getLogger(__name__)
@@ -44,6 +44,15 @@ def _normalize_title(text: str) -> str:
     decomposed = unicodedata.normalize("NFD", text)
     stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
     return " ".join(stripped.casefold().split())
+
+
+_RUNTIME_MIN_RE = re.compile(r"(\d+)\s*min")
+
+
+def _runtime_min(info: str) -> int | None:
+    """Minutes from a TOU.TV info string like "Drame | 117 min", else None."""
+    m = _RUNTIME_MIN_RE.search(info)
+    return int(m.group(1)) if m else None
 
 
 CAST_SHOWN = 3
@@ -669,11 +678,55 @@ class Hub:
 
     # --- TOU.TV catalog ------------------------------------------------------
 
+    def _match_toutv_film(self, title: str, runtime_min: int | None) -> tuple[int | None, int | None, str | None]:
+        """(tmdb_id, year, poster_url) for a TOU.TV film title, or (None, None, None).
+
+        Exact normalized-title matches only; several exact matches resolve by runtime (±5 min).
+        A TMDB error on this title alone leaves it unmatched.
+        """
+        try:
+            candidates = self.tmdb.search(title, None)
+        except TmdbError as e:
+            log.warning("TMDB search for TOU.TV title %r failed: %s", title, e)
+            return None, None, None
+        exact = [c for c in candidates if _normalize_title(c.title) == _normalize_title(title)]
+        if not exact:
+            return None, None, None
+        chosen = exact[0] if len(exact) == 1 else self._disambiguate_by_runtime(exact, runtime_min)
+        if chosen is None:
+            return None, None, None
+        return chosen.tmdb_id, chosen.year, poster_url(chosen.poster_path)
+
+    def _disambiguate_by_runtime(self, exact: list[TmdbMovie], runtime_min: int | None) -> TmdbMovie | None:
+        if runtime_min is None:
+            return None
+        for movie in exact:
+            try:
+                details = self.tmdb.details(movie.tmdb_id)
+            except TmdbError:
+                continue
+            if details.runtime is not None and abs(details.runtime - runtime_min) <= 5:
+                return movie
+        return None
+
     def _fetch_toutv_titles(self) -> list[dict]:
         titles = self.toutv.fetch_titles()
         with self._db() as conn:
-            library.replace_toutv_titles(conn, titles, self.now())
-        return [asdict(t) for t in titles]
+            existing = library.toutv_matches(conn)
+        matched: list[TouTvTitle] = []
+        for t in titles:
+            if t.kind == "serie":
+                matched.append(t)
+                continue
+            prior = existing.get(("film", t.slug))
+            if prior is not None:
+                matched.append(replace(t, tmdb_id=prior[0], year=prior[1], poster_url=prior[2]))
+                continue
+            tmdb_id, year, poster = self._match_toutv_film(t.title, _runtime_min(t.info))
+            matched.append(replace(t, tmdb_id=tmdb_id, year=year, poster_url=poster))
+        with self._db() as conn:
+            library.replace_toutv_titles(conn, matched, self.now())
+        return [asdict(t) for t in matched]
 
     def toutv_titles(self, kind: TouTvKind = "film") -> list[dict]:
         with self._db() as conn:

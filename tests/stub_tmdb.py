@@ -18,6 +18,7 @@ class StubTmdb:
         self.discover_results: list[TmdbMovie] = []
         self.discover_calls: list[dict[str, object]] = []
         self.fail = False
+        self.fail_titles: set[str] = set()
         self.calls: list[str] = []
 
     def _check(self, name: str) -> None:
@@ -27,6 +28,8 @@ class StubTmdb:
 
     def search(self, title: str, year: int | None) -> list[TmdbMovie]:
         self._check("search")
+        if title in self.fail_titles:
+            raise TmdbError(f"search failed for {title}")
         hits = self.search_results.get(title, [])
         if year is None:
             return hits
