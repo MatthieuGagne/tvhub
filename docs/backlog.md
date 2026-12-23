@@ -14,9 +14,9 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #142 Rate a film from its detail screen | Reuses the LogForm/logFilm flow already on every other surface | S | — |
 | #144 Marking a film seen removes it from all playlists | Drop `remove_when_watched` scoping; every playlist, not just Watchlist | S | — |
 | **Core library features** ||||
-| #47 TOU.TV films work like other services (TMDB link) | Better data before search is merged | S/M | — |
+| #151 TOU.TV: match French-translated film titles via TMDB language=fr | Recovers translation-only titles (e.g. *Une éducation* → An Education) still unmatched after #47 | S | — |
 | #107 Load long lists and search in pages | Search stops at 10 results; #89 and #84 should be built on paged results | M | — |
-| #89 One search for TMDB and TOU.TV | Removes the TOU.TV tab | L | #47, #107 |
+| #89 One search for TMDB and TOU.TV | Removes the TOU.TV tab | L | #107 |
 | #102 Seen sessions cleanups | Touches the seen-session code #110 just changed | S | — |
 | #138 Rewatch updates the existing diary entry | Rewatches now duplicate entries on Letterboxd; needs an `lbd` edit spike | M | — |
 | #143 Edits to a synced diary entry never reach Letterboxd (dirty state is dead) | Same `lbd` edit spike as #138; dirty entries never re-sync | M | — |
