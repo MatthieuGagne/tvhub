@@ -231,6 +231,11 @@ export const tv = {
     }
   },
 
+  /** Whether a TV with a cached MAC is selected, so `wake()` can send WoL. */
+  canWake(): boolean {
+    return !!currentDevice();
+  },
+
   /** Android app: turn the screen on; when the TV's network is asleep too, Wake-on-LAN first (#71). */
   async wake(): Promise<void> {
     const device = currentDevice();

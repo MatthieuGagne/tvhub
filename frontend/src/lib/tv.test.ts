@@ -344,6 +344,12 @@ describe('tv façade (native)', () => {
     expect(wolMock.sendWake).not.toHaveBeenCalled();
   });
 
+  it('canWake is false with no TV selected and true with a cached MAC', () => {
+    expect(tv.canWake()).toBe(false);
+    setTv();
+    expect(tv.canWake()).toBe(true);
+  });
+
   it('statusOf reports online / standby / unreachable for any device', async () => {
     upsertDevice({ mac: 'aa:bb:cc:dd:ee:ff', ip: '10.0.0.5', name: 'Chambre', model: null });
     httpMock.get.mockResolvedValueOnce({ status: 200, text: '<device-info><power-mode>DisplayOff</power-mode></device-info>' });

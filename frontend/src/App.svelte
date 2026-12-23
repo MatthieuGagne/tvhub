@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { MESSAGES, setUnauthorizedHandler } from './lib/api';
+  import { describe, MESSAGES, setUnauthorizedHandler } from './lib/api';
   import { syncDevices } from './lib/devices-sync';
   import { loadSettings } from './lib/settings';
   import { isNative } from './lib/platform';
@@ -40,19 +40,42 @@
   // One source for every screen: the store polls the TV and the header only reads it.
   const tvState = $derived(nowPlaying.tvStatus);
   const tvDown = $derived(nowPlaying.tvDown);
+  // Only standby with a cached MAC can be woken; without one the banner stays plain text (#141).
+  const standbyWake = $derived(tvState === 'standby' && tv.canWake());
   const downMessage = $derived(
     !tvDown
       ? null
       : tvState === 'control_disabled'
         ? MESSAGES.tv_control_disabled
         : tvState === 'standby'
-          ? 'The TV is in standby. Press Power to turn it on.'
+          ? standbyWake
+            ? 'The TV is in standby. Tap to turn it on.'
+            : 'The TV is in standby. Press Power to turn it on.'
           : tvState === 'not_set'
             ? 'No TV selected. Choose one in Settings.'
             : tvState === 'remote'
               ? MESSAGES.remote_mode
               : MESSAGES.tv_unreachable,
   );
+
+  let waking = $state(false);
+
+  async function wakeTv() {
+    if (waking) return;
+    waking = true;
+    error = null;
+    try {
+      await tv.wake();
+    } catch (e) {
+      error = describe(e);
+    } finally {
+      try {
+        await nowPlaying.pollTv();
+      } finally {
+        waking = false;
+      }
+    }
+  }
 
   const lastCheckedLabel = $derived(
     nowPlaying.lastChecked === null
@@ -224,7 +247,13 @@
   {:else if nowPlaying.statusError}
     <div class="card error">{nowPlaying.statusError}</div>
   {:else if downMessage}
-    <div class="card error">{downMessage}</div>
+    {#if standbyWake}
+      <button type="button" class="card error standby-banner" disabled={waking} onclick={wakeTv}>
+        {#if waking}<span class="spinner" aria-hidden="true"></span>Turning on the TV…{:else}{downMessage}{/if}
+      </button>
+    {:else}
+      <div class="card error">{downMessage}</div>
+    {/if}
   {/if}
 
   {#if isLibraryView(view)}
@@ -288,6 +317,7 @@
   .segmented button { border: 0; background: none; min-height: 36px; padding: 0.35rem 0.6rem; border-radius: 8px; color: var(--muted); }
   .segmented button.primary { background: var(--accent); color: #111; }
   .banner { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; border-color: var(--accent); }
+  .standby-banner { display: flex; align-items: center; gap: 0.5rem; text-align: left; background: var(--surface); border-radius: 12px; }
   footer { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 2rem; }
   .tmdb { display: flex; align-items: center; gap: 0.6rem; }
   .version { white-space: nowrap; }
