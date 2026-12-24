@@ -63,6 +63,12 @@ def press_post_launch_key(
                 return
 
 
+def launch_params(plan: Plan) -> dict[str, str] | None:
+    if plan.kind != "deep_link":
+        return None
+    return {"contentId": plan.content_id or "", "mediaType": plan.media_type or "movie"}
+
+
 class Playback:
     """Launch a film and verify it started playing. Depends on Hub's db/roku/now/sleep."""
 
@@ -92,18 +98,12 @@ class Playback:
             except ValueError as e:
                 raise Conflict(str(e)) from e
         if not self.remote:
-            self.roku().launch(plan.channel_id, self._launch_params(plan))
+            self.roku().launch(plan.channel_id, launch_params(plan))
         with self.db() as conn:
             session_id = library.create_session(
                 conn, film_id, service_id, plan.kind, self.now(), channel_id=plan.channel_id
             )
         return session_id, plan
-
-    @staticmethod
-    def _launch_params(plan: Plan) -> dict[str, str] | None:
-        if plan.kind != "deep_link":
-            return None
-        return {"contentId": plan.content_id or "", "mediaType": plan.media_type or "movie"}
 
     def ecp_action(self, plan: Plan) -> dict:
         """What the phone sends to the Roku for `plan` in remote mode."""
@@ -114,7 +114,7 @@ class Playback:
                 "key": plan.post_launch_key, "settle_s": rule.post_launch_settle_s,
                 "attempts": rule.post_launch_attempts, "retry_s": rule.post_launch_retry_s,
             }
-        return {"channel_id": plan.channel_id, "params": self._launch_params(plan), "post_launch": post}
+        return {"channel_id": plan.channel_id, "params": launch_params(plan), "post_launch": post}
 
     def post_launch(self, plan: Plan) -> None:
         """Wait for the launched channel and press its post-launch key; safe to run in the background."""

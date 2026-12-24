@@ -22,7 +22,7 @@ from .justwatch import JustWatch, JustWatchDetails
 from .lbsync import LetterboxdSync
 from .letterboxd import Letterboxd, LbdError
 from .models import Link, LogRequest, Plan, PlanKind, SearchHit, StreamOffer, TouTvKind, TouTvTitle
-from .playback import Playback
+from .playback import Playback, launch_params
 from .recommend import RecommendationEngine
 from .remote import Remote
 from .resolver import (
@@ -784,7 +784,7 @@ class Hub:
         )
         if self.remote:
             return {"video_id": video_id, "action": self.ecp_action(plan)}
-        self.roku().launch(channel_id, self._playback._launch_params(plan))
+        self.roku().launch(channel_id, launch_params(plan))
         return {"video_id": video_id, "plan": plan}
 
     def devices(self) -> list[dict]:
