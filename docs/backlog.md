@@ -7,7 +7,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Next: quick UX wins** ||||
-| #39 Same service order everywhere | Small consistency fix | S | — |
 | #88 Pull-to-refresh and long-press | Reuses #83's bottom sheets | S | — |
 | #144 Marking a film seen removes it from all playlists | Drop `remove_when_watched` scoping; every playlist, not just Watchlist | S | — |
 | **Core library features** ||||
@@ -21,6 +20,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #52 Add to playlist from any card, with Undo | Most frequent library action | M | — |
 | #3 Manage playlists | Backend for #84's menu | M | — |
 | #84 Playlist header, search, Diary grouping | The merged Watchlist (114+ films) can't be searched | M | #3 |
+| #162 CLI as a full DB management surface (diary, reviews, playlists, seen) with local + prod targets | Tooling: everything the phone does, from the terminal | M | #3, #143 |
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
 | #64 Availability on playlist cards | Needs per-film storage and a background refresh | L | — |
 | **Later** ||||
