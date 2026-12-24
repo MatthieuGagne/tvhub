@@ -412,3 +412,11 @@ def test_youtube_is_open_only_and_matches_no_justwatch_offer() -> None:
     premium = StreamOffer("youtubered", "YouTube Premium", "https://www.youtube.com/watch?v=abcdefghijk")
     assert offered_services([premium]) == set()
     assert links_from_offers([premium]) == {}
+
+
+def test_youtube_rule_selects_profile_after_launch() -> None:
+    rule = rule_for("youtube")
+    assert rule.post_launch_key == "Select"
+    assert rule.post_launch_attempts == 3
+    assert rule.post_launch_settle_s > 0
+    assert rule.post_launch_retry_s > 0

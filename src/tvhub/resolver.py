@@ -174,7 +174,10 @@ RULES: tuple[ServiceRule, ...] = (
         app_name_re=r"^YouTube$",
         offer_service_re=r"(?!)",  # 2026-12-19: JustWatch CA has no free YouTube package (only youtubered = Premium, youtubesports)
         url_re=r"(?!)",  # 2026-12-19: no JustWatch offers, so no video ids to deep link; open-channel / attach only
-        post_launch_key=None,
+        post_launch_key="Select",  # 2026-12-24: deep link lands on "Who's watching?"; Select picks the last-used profile
+        post_launch_settle_s=15.0,  # the picker ignores early keys; conservative, modeled on Prime
+        post_launch_attempts=3,
+        post_launch_retry_s=20.0,  # poll media-player up to 20 s after each press before re-pressing
     ),
 )
 _BY_ID = {r.id: r for r in RULES}

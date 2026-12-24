@@ -810,15 +810,25 @@ class Hub:
         video_id = video_id.strip()
         if not video_id:
             raise ValueError("video_id is empty")
-        channel_id = rule_for("youtube").channel_id
+        rule = rule_for("youtube")
+        channel_id = rule.channel_id
         if channel_id is None:
             raise Conflict("YouTube has no Roku channel id")
-        params = {"contentId": video_id, "mediaType": "movie"}
-        result = {"video_id": video_id}
+        plan = Plan(
+            service_id="youtube",
+            service_name="YouTube",
+            kind="deep_link",
+            channel_id=channel_id,
+            content_id=video_id,
+            media_type="movie",
+            post_launch_key=rule.post_launch_key,
+            link_source=None,
+            verified=False,
+        )
         if self.remote:
-            return {**result, "action": {"channel_id": channel_id, "params": params, "post_launch": None}}
-        self.roku().launch(channel_id, params)
-        return result
+            return {"video_id": video_id, "action": self.ecp_action(plan)}
+        self.roku().launch(channel_id, self._launch_params(plan))
+        return {"video_id": video_id, "plan": plan}
 
     def devices(self) -> list[dict]:
         with self._db() as conn:

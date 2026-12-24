@@ -9,6 +9,7 @@ from tvhub.api import create_app
 from tvhub.core import Hub
 from tvhub.letterboxd import Letterboxd
 from tvhub.models import YouTubeVideo
+from tvhub.resolver import rule_for
 from tvhub.roku import Roku
 
 
@@ -20,7 +21,7 @@ def make_client(tmp_path: Path, stub: StubYouTube) -> tuple[TestClient, FakeRoku
     fake = FakeRoku()
     hub = Hub(
         tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
-        ["tubi"], youtube=stub,
+        ["tubi"], youtube=stub, sleep=lambda s: None,
     )
     hub.startup()
     return TestClient(create_app(hub)), fake
@@ -54,4 +55,30 @@ def test_youtube_launch_deep_links_837_as_movie(tmp_path: Path) -> None:
     fake.calls.clear()
     r = client.post("/api/youtube/videos/dQw4w9WgXcQ/launch")
     assert r.status_code == 200
-    assert fake.calls == [("POST", "/launch/837?contentId=dQw4w9WgXcQ&mediaType=movie")]
+    assert r.json() == {"video_id": "dQw4w9WgXcQ"}
+    posts = [c for c in fake.calls if c[0] == "POST"]
+    assert posts[0] == ("POST", "/launch/837?contentId=dQw4w9WgXcQ&mediaType=movie")
+    assert posts[1:] == [("POST", "/keypress/Select")] * rule_for("youtube").post_launch_attempts
+
+
+def test_youtube_launch_remote_carries_post_launch_action(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    hub = Hub(
+        tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
+        ["tubi"], youtube=StubYouTube(), sleep=lambda s: None, roku_mode="remote",
+    )
+    hub.startup()
+    client = TestClient(create_app(hub))
+    r = client.post("/api/youtube/videos/dQw4w9WgXcQ/launch")
+    assert r.status_code == 200
+    rule = rule_for("youtube")
+    action = r.json()["action"]
+    assert action["channel_id"] == "837"
+    assert action["params"] == {"contentId": "dQw4w9WgXcQ", "mediaType": "movie"}
+    assert action["post_launch"] == {
+        "key": rule.post_launch_key,
+        "settle_s": rule.post_launch_settle_s,
+        "attempts": rule.post_launch_attempts,
+        "retry_s": rule.post_launch_retry_s,
+    }
+    assert fake.calls == []

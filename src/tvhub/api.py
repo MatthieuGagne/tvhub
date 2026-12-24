@@ -298,8 +298,11 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return {"results": hub.youtube_search(q)}
 
     @app.post("/api/youtube/videos/{video_id}/launch")
-    def youtube_launch(video_id: str) -> dict:
-        return hub.launch_youtube(video_id)
+    def youtube_launch(video_id: str, background: BackgroundTasks) -> dict:
+        result = hub.launch_youtube(video_id)
+        if not hub.remote:
+            background.add_task(hub.post_launch, result.pop("plan"))
+        return result
 
     @app.get("/api/devices")
     def devices() -> list[dict]:
