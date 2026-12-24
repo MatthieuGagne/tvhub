@@ -1,7 +1,6 @@
 """FastAPI routes. Thin: every route delegates to Hub."""
 
 import hmac
-from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -21,6 +20,12 @@ from .roku import RokuControlDisabled, RokuError, RokuUnreachable
 from .tmdb import TmdbError, TmdbNotFound, TmdbUnavailable
 from .toutv import TouTvError
 from .youtube import YouTubeError
+
+
+def _page_limit(limit: int | None, maximum: int) -> int:
+    if limit is None:
+        return 30
+    return min(max(limit, 1), maximum)
 
 
 class PlayBody(BaseModel):
@@ -161,8 +166,8 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.film(film_id)
 
     @app.get("/api/search")
-    def search(q: str = "") -> dict:
-        return {"results": [asdict(hit) for hit in hub.search(q)]}
+    def search(q: str = "", cursor: str | None = None, limit: int | None = None) -> dict:
+        return hub.search_paged(q, cursor, _page_limit(limit, 50))
 
     @app.post("/api/films/{film_id}/play")
     def play(film_id: int, body: PlayBody, background: BackgroundTasks) -> dict:
@@ -214,8 +219,8 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.playlists()
 
     @app.get("/api/playlists/{playlist_id}")
-    def playlist(playlist_id: int) -> dict:
-        return hub.playlist(playlist_id)
+    def playlist(playlist_id: int, offset: int = 0, limit: int | None = None) -> dict:
+        return hub.playlist(playlist_id, max(0, offset), _page_limit(limit, 100))
 
     @app.post("/api/playlists/{playlist_id}/films")
     def add_to_playlist(playlist_id: int, body: AddFilmBody, background: BackgroundTasks) -> dict:
@@ -230,8 +235,8 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return result
 
     @app.get("/api/diary")
-    def diary() -> list[dict]:
-        return hub.diary()
+    def diary(offset: int = 0, limit: int | None = None) -> dict:
+        return hub.diary(max(0, offset), _page_limit(limit, 100))
 
     @app.patch("/api/diary/{entry_id}")
     def update_diary(entry_id: int, body: LogBody) -> dict:
@@ -282,8 +287,8 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.recommendation_reason(item_id, body.reason)
 
     @app.get("/api/toutv/titles")
-    def toutv_titles(kind: Literal["film", "serie"] = "film") -> list[dict]:
-        return hub.toutv_titles(kind)
+    def toutv_titles(kind: Literal["film", "serie"] = "film", offset: int = 0, limit: int | None = None) -> dict:
+        return hub.toutv_titles(kind, max(0, offset), _page_limit(limit, 100))
 
     @app.post("/api/toutv/refresh")
     def toutv_refresh() -> list[dict]:
@@ -294,8 +299,8 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.launch_toutv(kind, slug)
 
     @app.get("/api/youtube/search")
-    def youtube_search(q: str = "") -> dict:
-        return {"results": hub.youtube_search(q)}
+    def youtube_search(q: str = "", cursor: str | None = None, limit: int | None = None) -> dict:
+        return hub.youtube_search(q, cursor, _page_limit(limit, 50))
 
     @app.post("/api/youtube/videos/{video_id}/launch")
     def youtube_launch(video_id: str, background: BackgroundTasks) -> dict:

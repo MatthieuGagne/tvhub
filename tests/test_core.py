@@ -599,7 +599,7 @@ def test_log_closes_earlier_unfinished_sessions(env) -> None:
     assert hub.session(earlier)["diary_entry_id"] is None  # one entry, only on the logged session
     assert hub.session(later)["diary_entry_id"] == result["diary_entry_id"]
     assert hub.current_sessions()["continue_watching"] == []
-    assert len(hub.diary()) == 1
+    assert len(hub.diary()["items"]) == 1
 
 
 def test_sync_letterboxd_reports_failures_then_posts(env) -> None:
@@ -863,7 +863,9 @@ def test_tv_status(env) -> None:
 def test_search_badge_matches_film_detail_order(tmp_path: Path) -> None:
     hit = SearchHit("Night of the Living Dead", 1968, None, 10331, "tm1")
     jw = StubJustWatch(search_results=[hit])
-    jw.search = lambda q: [(hit, tuple(jw.offer_list))]  # search returns the same offers as detail
+    jw.search_paged = lambda q, first=30, after=None: (
+        [(hit, tuple(jw.offer_list))], False, None
+    )  # search returns the same offers as detail
     fake = FakeRoku()
     hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), jw,
               lambda: Roku("x", transport=fake.transport), ["crave", "prime", "tubi"])
@@ -885,7 +887,7 @@ def test_search_badge_lists_service_with_manual_link_but_no_offer(env) -> None:
     conn.commit()
     conn.close()
     hit = SearchHit("Night of the Living Dead", 1968, None, 10331, "tm1")
-    hub.justwatch.search = lambda q: [(hit, ())]
+    hub.justwatch.search_paged = lambda q, first=30, after=None: ([(hit, ())], False, None)
     assert [h.available for h in hub.search("night")] == [(rule_for("prime").name,)]
 
 
@@ -896,7 +898,7 @@ def test_search_badge_treats_unresolved_pluto_offer_as_open_only(tmp_path: Path)
         StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"),
     )
     jw = StubJustWatch()
-    jw.search = lambda q: [(hit, offers)]
+    jw.search_paged = lambda q, first=30, after=None: ([(hit, offers)], False, None)
     fake = FakeRoku()
     hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), jw,
               lambda: Roku("x", transport=fake.transport), ["pluto", "tubi"], pluto=StubPluto({}))
@@ -909,7 +911,7 @@ def test_search_badge_matches_film_screen_for_unopened_pluto_film(tmp_path: Path
     hit = SearchHit(SEED_TITLE, SEED_YEAR, None, SEED_TMDB, "tm1")
     offers = (StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"), PLUTO_OFFER)
     jw = StubJustWatch(offers=list(offers))
-    jw.search = lambda q: [(hit, offers)]
+    jw.search_paged = lambda q, first=30, after=None: ([(hit, offers)], False, None)
     fake = FakeRoku()
     hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), jw,
               lambda: Roku("x", transport=fake.transport), ["pluto", "tubi"],
@@ -929,7 +931,7 @@ def test_search_looks_up_each_pluto_slug_once(tmp_path: Path) -> None:
         for i in range(3)
     ]
     jw = StubJustWatch()
-    jw.search = lambda q: hits
+    jw.search_paged = lambda q, first=30, after=None: (hits, False, None)
     fake = FakeRoku()
     pluto = StubPluto({f"film-{i}": f"{i:024x}" for i in range(3)})
     hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), jw,

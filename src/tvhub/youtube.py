@@ -27,19 +27,27 @@ class YouTube:
         self._relevance_language = relevance_language
 
     def search(self, query: str) -> list[YouTubeVideo]:
+        videos, _ = self.search_paged(query)
+        return videos
+
+    def search_paged(
+        self, query: str, page_token: str | None = None, max_results: int = YOUTUBE_MAX_RESULTS
+    ) -> tuple[list[YouTubeVideo], str | None]:
         if not self._api_key:
             raise YouTubeError("YOUTUBE_API_KEY is not set")
         params = {
             "part": "snippet",
             "type": "video",
             "q": query,
-            "maxResults": str(YOUTUBE_MAX_RESULTS),
+            "maxResults": str(max_results),
             "key": self._api_key,
         }
         if self._region_code:
             params["regionCode"] = self._region_code
         if self._relevance_language:
             params["relevanceLanguage"] = self._relevance_language
+        if page_token:
+            params["pageToken"] = page_token
         with httpx.Client(timeout=YOUTUBE_TIMEOUT_S, transport=self._transport) as client:
             try:
                 resp = client.get(YOUTUBE_SEARCH_URL, params=params)
@@ -54,7 +62,7 @@ class YouTube:
         items = body.get("items")
         if not isinstance(items, list):
             raise YouTubeError("YouTube search data is malformed: items is not a list")
-        return [_parse(item) for item in items]
+        return [_parse(item) for item in items], body.get("nextPageToken")
 
 
 def _error_reason(resp: httpx.Response) -> str:

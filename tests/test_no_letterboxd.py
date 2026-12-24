@@ -26,7 +26,7 @@ def test_whole_app_without_letterboxd(tmp_path: Path) -> None:
               ["tubi"], sleep=lambda s: None, tmdb=tmdb)
     hub.startup()
     client = TestClient(create_app(hub))
-    result = client.get("/api/search", params={"q": "charade"}).json()["results"][0]
+    result = client.get("/api/search", params={"q": "charade"}).json()["items"][0]
     tmdb.movies[result["tmdb_id"]] = TmdbDetails(
         result["tmdb_id"], result["title"], result["year"], 90, "Someone", None
     )
@@ -41,5 +41,5 @@ def test_whole_app_without_letterboxd(tmp_path: Path) -> None:
         f"/api/sessions/{session['session_id']}/log", json={"watched_date": "2026-12-21", "rating": 4}
     ).json()
     assert logged["lb_sync_state"] == "pending"
-    assert [e["title"] for e in client.get("/api/diary").json()] == [result["title"]]
+    assert [e["title"] for e in client.get("/api/diary").json()["items"]] == [result["title"]]
     assert client.get("/api/letterboxd/status").json()["counts"]["pending"] == 1

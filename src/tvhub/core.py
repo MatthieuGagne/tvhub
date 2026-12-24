@@ -42,6 +42,17 @@ from .youtube import YouTube
 
 log = logging.getLogger(__name__)
 
+
+def _paged_local(items: list[dict], offset: int, total: int) -> dict:
+    has_more = offset + len(items) < total
+    return {
+        "items": items,
+        "total": total,
+        "has_more": has_more,
+        "next": str(offset + len(items)) if has_more else None,
+    }
+
+
 def _normalize_title(text: str) -> str:
     decomposed = unicodedata.normalize("NFD", text)
     stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
@@ -263,6 +274,19 @@ class Hub:
         return datetime.fromisoformat(self.now()) - datetime.fromisoformat(fetched_at) > FILM_CACHE_TTL
 
     def search(self, query: str) -> list[SearchHit]:
+        hits, _, _ = self._search(query, first=10, after=None)
+        return hits
+
+    def search_paged(self, query: str, cursor: str | None = None, limit: int = 30) -> dict:
+        hits, has_more, end_cursor = self._search(query, first=limit, after=cursor)
+        return {
+            "items": [asdict(h) for h in hits],
+            "has_more": has_more,
+            "next": end_cursor,
+            "total": None,
+        }
+
+    def _search(self, query: str, first: int, after: str | None) -> tuple[list[SearchHit], bool, str | None]:
         query = query.strip()
         if not query:
             raise ValueError("search query is empty")
@@ -278,7 +302,7 @@ class Hub:
                 by_title[(_normalize_title(row["title"]), row["year"])] = status
             for row in library.list_seen_films(conn):
                 by_title.setdefault((_normalize_title(row["title"]), row["year"]), (None, False))
-        results = self.justwatch.search(query)
+        results, has_more, end_cursor = self.justwatch.search_paged(query, first=first, after=after)
         if "pluto" in subscribed:
             self.pluto.prefetch(
                 link[0] for _, offers in results if (link := links_from_offers(offers).get("pluto")) is not None
@@ -304,7 +328,7 @@ class Hub:
             links = current + stored.get(hit.tmdb_id, [])
             names = tuple(rule_for(s).name for s, _ in rank_services(subscribed, links, offered))
             hits.append(replace(hit, available=names))
-        return hits
+        return hits, has_more, end_cursor
 
     def _toutv_film_tmdb_ids(self, *, fetch_if_empty: bool = False) -> set[int]:
         with self._db() as conn:
@@ -643,13 +667,14 @@ class Hub:
         with self._db() as conn:
             return [dict(r) for r in library.list_playlists(conn)]
 
-    def playlist(self, playlist_id: int) -> dict:
+    def playlist(self, playlist_id: int, offset: int = 0, limit: int | None = None) -> dict:
         with self._db() as conn:
             row = library.get_playlist(conn, playlist_id)
             if row is None:
                 raise NotFound(f"playlist {playlist_id}")
-            entries = library.playlist_entries(conn, playlist_id)
-        return {"playlist": dict(row), "entries": [dict(e) for e in entries]}
+            entries = library.playlist_entries(conn, playlist_id, offset, limit)
+            total = library.count_playlist_entries(conn, playlist_id)
+        return {"playlist": dict(row), **_paged_local([dict(e) for e in entries], offset, total)}
 
     def add_to_playlist(self, playlist_id: int, film_id: int) -> dict:
         with self._db() as conn:
@@ -668,9 +693,11 @@ class Hub:
                 raise NotFound(f"film {film_id} in playlist {playlist_id}")
         return {"removed": True}
 
-    def diary(self) -> list[dict]:
+    def diary(self, offset: int = 0, limit: int | None = None) -> dict:
         with self._db() as conn:
-            return [dict(r) for r in library.list_diary(conn)]
+            rows = library.list_diary(conn, offset, limit)
+            total = library.count_diary(conn)
+        return _paged_local([dict(r) for r in rows], offset, total)
 
     def update_diary(self, entry_id: int, req: LogRequest) -> dict:
         with self._db() as conn:
@@ -782,14 +809,16 @@ class Hub:
             library.replace_toutv_titles(conn, matched, self.now())
         return [asdict(t) for t in matched]
 
-    def toutv_titles(self, kind: TouTvKind = "film") -> list[dict]:
+    def toutv_titles(self, kind: TouTvKind = "film", offset: int = 0, limit: int | None = None) -> dict:
         with self._db() as conn:
-            rows = library.list_toutv_titles(conn, kind)
-        if rows:
-            return [dict(r) for r in rows]
-        self._fetch_toutv_titles()
-        with self._db() as conn:
-            return [dict(r) for r in library.list_toutv_titles(conn, kind)]
+            total = library.count_toutv_titles(conn, kind)
+            rows = library.list_toutv_titles(conn, kind, offset, limit) if total else []
+        if total == 0:
+            self._fetch_toutv_titles()
+            with self._db() as conn:
+                total = library.count_toutv_titles(conn, kind)
+                rows = library.list_toutv_titles(conn, kind, offset, limit)
+        return _paged_local([dict(r) for r in rows], offset, total)
 
     def refresh_toutv_titles(self) -> list[dict]:
         return self._fetch_toutv_titles()
@@ -810,11 +839,17 @@ class Hub:
         self.roku().launch(channel_id, params)
         return result
 
-    def youtube_search(self, query: str) -> list[dict]:
+    def youtube_search(self, query: str, cursor: str | None = None, limit: int = 30) -> dict:
         query = query.strip()
         if not query:
             raise ValueError("search query is empty")
-        return [asdict(v) for v in self.youtube.search(query)]
+        videos, next_token = self.youtube.search_paged(query, page_token=cursor, max_results=limit)
+        return {
+            "items": [asdict(v) for v in videos],
+            "has_more": next_token is not None,
+            "next": next_token,
+            "total": None,
+        }
 
     def launch_youtube(self, video_id: str) -> dict:
         video_id = video_id.strip()

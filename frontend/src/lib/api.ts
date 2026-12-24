@@ -66,7 +66,14 @@ export type SearchHit = {
   rating: number | null;
   liked: boolean;
 };
-export type SearchResult = { results: SearchHit[] };
+export type Page<T> = {
+  items: T[];
+  has_more: boolean;
+  next: string | null;
+  total: number | null;
+};
+export type PlaylistEntry = Film & { position: number };
+export type SearchResult = Page<SearchHit>;
 
 export type Session = {
   id: number;
@@ -134,7 +141,7 @@ export type PlaylistSummary = {
   film_count: number;
   poster_url: string | null;
 };
-export type PlaylistDetail = { playlist: PlaylistSummary; entries: (Film & { position: number })[] };
+export type PlaylistDetail = Page<PlaylistEntry> & { playlist: PlaylistSummary };
 export type TouTvKind = 'film' | 'serie';
 export type TouTvTitle = {
   kind: TouTvKind;
@@ -309,7 +316,11 @@ export const api = {
     return call<FilmDetail>('GET', `/api/films?${q}`);
   },
   filmById: (id: number) => call<FilmDetail>('GET', `/api/films/${id}`),
-  search: (q: string) => call<SearchResult>('GET', `/api/search?q=${encodeURIComponent(q)}`),
+  search: (q: string, cursor?: string | null) => {
+    const p = new URLSearchParams({ q });
+    if (cursor) p.set('cursor', cursor);
+    return call<SearchResult>('GET', `/api/search?${p}`);
+  },
   play: (filmId: number, plan: Plan) =>
     call<{ session_id: number; plan: Plan; action?: EcpAction }>('POST', `/api/films/${filmId}/play`, {
       service_id: plan.service_id,
@@ -330,12 +341,22 @@ export const api = {
     body: { ok: boolean; position_s: number | null; duration_s: number | null; link_source: string | null },
   ) => call<Session>('POST', `/api/sessions/${id}/launch-check`, body),
   playlists: () => call<PlaylistSummary[]>('GET', '/api/playlists'),
-  playlist: (id: number) => call<PlaylistDetail>('GET', `/api/playlists/${id}`),
+  playlist: (id: number, cursor?: string | null) => {
+    const p = new URLSearchParams();
+    if (cursor) p.set('offset', cursor);
+    const qs = p.toString();
+    return call<PlaylistDetail>('GET', `/api/playlists/${id}${qs ? `?${qs}` : ''}`);
+  },
   addToPlaylist: (playlistId: number, filmId: number) =>
     call<{ added: boolean }>('POST', `/api/playlists/${playlistId}/films`, { film_id: filmId }),
   removeFromPlaylist: (playlistId: number, filmId: number) =>
     call<{ removed: boolean }>('DELETE', `/api/playlists/${playlistId}/films/${filmId}`),
-  diary: () => call<DiaryEntry[]>('GET', '/api/diary'),
+  diary: (cursor?: string | null) => {
+    const p = new URLSearchParams();
+    if (cursor) p.set('offset', cursor);
+    const qs = p.toString();
+    return call<Page<DiaryEntry>>('GET', `/api/diary${qs ? `?${qs}` : ''}`);
+  },
   letterboxdStatus: () => call<LetterboxdStatus>('GET', '/api/letterboxd/status'),
   letterboxdSync: () => call<LetterboxdSyncResult>('POST', '/api/letterboxd/sync'),
   recommendations: () => call<Recommendations>('GET', '/api/recommendations'),
@@ -359,14 +380,22 @@ export const api = {
   appIconUrl: (id: string) => apiUrl(`/api/remote/apps/${encodeURIComponent(id)}/icon`),
   launchApp: (id: string) => call<{ app_id: string }>('POST', `/api/remote/apps/${encodeURIComponent(id)}/launch`),
   nowPlaying: () => call<NowPlaying>('GET', '/api/now-playing'),
-  toutvTitles: (kind: TouTvKind) => call<TouTvTitle[]>('GET', `/api/toutv/titles?kind=${kind}`),
+  toutvTitles: (kind: TouTvKind, cursor?: string | null) => {
+    const p = new URLSearchParams({ kind });
+    if (cursor) p.set('offset', cursor);
+    return call<Page<TouTvTitle>>('GET', `/api/toutv/titles?${p}`);
+  },
   toutvRefresh: () => call<TouTvTitle[]>('POST', '/api/toutv/refresh'),
   toutvLaunch: (kind: TouTvKind, slug: string) =>
     call<{ slug: string; kind: TouTvKind; action?: EcpAction }>(
       'POST',
       `/api/toutv/titles/${kind}/${encodeURIComponent(slug)}/launch`,
     ),
-  youtubeSearch: (q: string) => call<{ results: YouTubeVideo[] }>('GET', `/api/youtube/search?q=${encodeURIComponent(q)}`),
+  youtubeSearch: (q: string, cursor?: string | null) => {
+    const p = new URLSearchParams({ q });
+    if (cursor) p.set('cursor', cursor);
+    return call<Page<YouTubeVideo>>('GET', `/api/youtube/search?${p}`);
+  },
   youtubeLaunch: (videoId: string) =>
     call<{ video_id: string; action?: EcpAction }>('POST', `/api/youtube/videos/${encodeURIComponent(videoId)}/launch`),
   devices: () => call<DeviceRecord[]>('GET', '/api/devices'),

@@ -65,7 +65,7 @@
     busy = true;
     (document.activeElement as HTMLElement | null)?.blur();
     try {
-      hits = (await api.search(q)).results;
+      hits = (await api.search(q)).items;
     } catch (e) {
       error = describe(e);
     } finally {

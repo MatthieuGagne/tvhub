@@ -110,3 +110,29 @@ def test_missing_thumbnail_is_empty_string() -> None:
         return httpx.Response(200, json={"items": [video("abc", "T", "C")]})
 
     assert make(handler=handle).search("x") == [YouTubeVideo("abc", "T", "C", "")]
+
+
+def test_search_paged_sends_page_token_and_returns_next() -> None:
+    seen: dict = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        return httpx.Response(200, json={
+            "items": [video("dQw4w9WgXcQ", "Rick Astley", "RickAstleyVEVO")],
+            "nextPageToken": "NEXT_PAGE_TOKEN",
+        })
+
+    videos, next_token = make(handler=handle).search_paged("rick", page_token="PAGE_1", max_results=5)
+    assert videos == [YouTubeVideo("dQw4w9WgXcQ", "Rick Astley", "RickAstleyVEVO", "")]
+    assert next_token == "NEXT_PAGE_TOKEN"
+    assert "pageToken=PAGE_1" in seen["url"]
+    assert "maxResults=5" in seen["url"]
+
+
+def test_search_paged_end_of_results() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"items": [video("a", "T", "C")]})
+
+    videos, next_token = make(handler=handle).search_paged("x")
+    assert videos == [YouTubeVideo("a", "T", "C", "")]
+    assert next_token is None

@@ -20,6 +20,7 @@ from tvhub.tmdb import TmdbDetails, TmdbMovie
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SLUG = "night-of-the-living-dead"
+NOW = "2026-12-20T00:00:00+00:00"
 
 
 def seed_slug(hub: Hub) -> int:
@@ -234,14 +235,49 @@ def test_search_returns_results(tmp_path: Path) -> None:
     client = make_client(tmp_path, runner, jw)
     r = client.get("/api/search", params={"q": " charade "})
     assert r.status_code == 200
-    assert r.json() == {"results": [{
+    assert r.json() == {"items": [{
         "title": "Charade", "year": 1963,
         "poster_url": "https://images.justwatch.com/poster/1/s332/charade.jpg",
         "tmdb_id": 4808, "justwatch_id": "tm28600",
         "available": [],
         "seen": False, "rating": None, "liked": False,
-    }]}
+    }], "has_more": False, "next": None, "total": None}
     assert jw.search_calls == ["charade"]
+
+
+def test_search_pages_via_cursor(tmp_path: Path) -> None:
+    hits = [SearchHit(f"Night {n}", 1982, None, 1000 + n, f"tm{n}") for n in range(10)]
+    page2 = SearchHit("Night 10", 1982, None, 1010, "tm10")
+
+    class PagedJustWatch(StubJustWatch):
+        def __init__(self) -> None:
+            super().__init__(search_results=hits)
+            self.paged_calls: list[tuple[str, int, str | None]] = []
+
+        def search_paged(
+            self, query: str, first: int = 30, after: str | None = None
+        ) -> tuple[list[tuple[SearchHit, tuple[StreamOffer, ...]]], bool, str | None]:
+            self.paged_calls.append((query, first, after))
+            if after is None:
+                return [(hit, ()) for hit in hits], True, "CURSOR_1"
+            return [(page2, ())], False, None
+
+    jw = PagedJustWatch()
+    client = make_client(tmp_path, runner, jw)
+    r = client.get("/api/search", params={"q": "night", "limit": 10})
+    body = r.json()
+    assert len(body["items"]) == 10
+    assert body["has_more"] is True
+    assert body["next"] == "CURSOR_1"
+    assert body["total"] is None
+    assert jw.paged_calls == [("night", 10, None)]
+    r2 = client.get("/api/search", params={"q": "night", "cursor": body["next"]})
+    body2 = r2.json()
+    assert body2["items"][0]["tmdb_id"] == 1010
+    assert body2["items"][0]["tmdb_id"] != body["items"][0]["tmdb_id"]
+    assert body2["has_more"] is False
+    assert body2["next"] is None
+    assert jw.paged_calls[-1] == ("night", 30, "CURSOR_1")
 
 
 def test_search_marks_seen_films_with_rating_and_like(tmp_path: Path) -> None:
@@ -271,7 +307,7 @@ def test_search_marks_seen_films_with_rating_and_like(tmp_path: Path) -> None:
     conn.commit()
     conn.close()
 
-    results = client.get("/api/search", params={"q": "x"}).json()["results"]
+    results = client.get("/api/search", params={"q": "x"}).json()["items"]
     assert [(h["seen"], h["rating"], h["liked"]) for h in results] == [
         (True, 4.5, True), (True, None, False), (True, None, False), (False, None, False),
     ]
@@ -298,7 +334,7 @@ def test_search_ignores_deleted_diary_entries(tmp_path: Path) -> None:
     library.delete_diary_entry(conn, gone)
     conn.commit()
     conn.close()
-    results = client.get("/api/search", params={"q": "x"}).json()["results"]
+    results = client.get("/api/search", params={"q": "x"}).json()["items"]
     assert [(h["seen"], h["rating"], h["liked"]) for h in results] == [
         (True, 3.0, True), (False, None, False),
     ]
@@ -306,7 +342,9 @@ def test_search_ignores_deleted_diary_entries(tmp_path: Path) -> None:
 
 def test_search_marks_subscribed_services_and_toutv_catalog_matches(tmp_path: Path) -> None:
     class SearchJustWatch(StubJustWatch):
-        def search(self, query: str) -> list[tuple[SearchHit, tuple[StreamOffer, ...]]]:
+        def search_paged(
+            self, query: str, first: int = 30, after: str | None = None
+        ) -> tuple[list[tuple[SearchHit, tuple[StreamOffer, ...]]], bool, str | None]:
             self.search_calls.append(query)
             return [
                 (SearchHit("TOOTSIE", 1982, None, 10661, "tm10661"), (
@@ -316,7 +354,7 @@ def test_search_marks_subscribed_services_and_toutv_catalog_matches(tmp_path: Pa
                 (SearchHit("Charade", 1963, None, 4808, "tm28600"), (
                     StreamOffer("crave", "Crave", "https://www.crave.ca/en/movie/1"),
                 )),
-            ]
+            ], False, None
 
     fake = FakeRoku()
     tmdb = StubTmdb()
@@ -328,7 +366,7 @@ def test_search_marks_subscribed_services_and_toutv_catalog_matches(tmp_path: Pa
     hub.refresh_toutv_titles()
     r = TestClient(create_app(hub)).get("/api/search", params={"q": "tootsie"})
     assert r.status_code == 200
-    assert [hit["available"] for hit in r.json()["results"]] == [["Tubi", "ICI TOU.TV"], []]
+    assert [hit["available"] for hit in r.json()["items"]] == [["Tubi", "ICI TOU.TV"], []]
 
 
 def test_film_detail_offers_toutv_only_when_film_is_in_catalog(tmp_path: Path) -> None:
@@ -381,7 +419,9 @@ def test_search_empty_query_is_bad_request(tmp_path: Path) -> None:
 
 def test_search_justwatch_failure_maps_to_502(tmp_path: Path) -> None:
     class DownJustWatch(StubJustWatch):
-        def search(self, query: str) -> list[SearchHit]:
+        def search_paged(
+            self, query: str, first: int = 30, after: str | None = None
+        ) -> tuple[list[tuple[SearchHit, tuple[StreamOffer, ...]]], bool, str | None]:
             raise JustWatchError("JustWatch unreachable: no route")
 
     client = make_client(tmp_path, runner, DownJustWatch())
@@ -531,12 +571,12 @@ def test_add_film_to_playlist(setup, tmp_path: Path) -> None:
     fid = film_id(client)
     assert client.post(f"/api/playlists/{pid}/films", json={"film_id": fid}).json() == {"added": True}
     assert client.post(f"/api/playlists/{pid}/films", json={"film_id": fid}).json() == {"added": False}
-    entries = client.get(f"/api/playlists/{pid}").json()["entries"]
+    entries = client.get(f"/api/playlists/{pid}").json()["items"]
     assert [e["letterboxd_slug"] for e in entries] == ["heat", SLUG]
     for path, body in ((f"/api/playlists/999/films", {"film_id": fid}), (f"/api/playlists/{pid}/films", {"film_id": 999})):
         r = client.post(path, json=body)
         assert (r.status_code, r.json()["error"]) == (404, "not_found")
-    assert [e["letterboxd_slug"] for e in client.get(f"/api/playlists/{pid}").json()["entries"]] == ["heat", SLUG]
+    assert [e["letterboxd_slug"] for e in client.get(f"/api/playlists/{pid}").json()["items"]] == ["heat", SLUG]
 
 
 def test_remove_film_from_playlist_renumbers_positions(setup, tmp_path: Path) -> None:
@@ -556,7 +596,7 @@ def test_remove_film_from_playlist_renumbers_positions(setup, tmp_path: Path) ->
     conn.close()
     r = client.delete(f"/api/playlists/{pid}/films/{ids[1]}")
     assert (r.status_code, r.json()) == (200, {"removed": True})
-    entries = client.get(f"/api/playlists/{pid}").json()["entries"]
+    entries = client.get(f"/api/playlists/{pid}").json()["items"]
     assert [(e["letterboxd_slug"], e["position"]) for e in entries] == [("heat", 0), ("thief", 1)]
 
 
@@ -579,7 +619,7 @@ def test_log_film_creates_diary_entry_and_marks_seen(setup, tmp_path: Path) -> N
     r = client.post(f"/api/films/{fid}/log", json={"watched_date": "2026-12-19", "rating": 4.0, "liked": True})
     assert r.status_code == 200
     assert r.json()["lb_sync_state"] == "pending"
-    entry = next(d for d in client.get("/api/diary").json() if d["film_id"] == fid)
+    entry = next(d for d in client.get("/api/diary").json()["items"] if d["film_id"] == fid)
     assert (entry["watched_date"], entry["rating"], entry["origin"]) == ("2026-12-19", 4.0, "app")
     conn = db.connect(tmp_path / "t.db")
     try:
@@ -657,10 +697,10 @@ def test_toutv_titles_fetch_once_then_serve_cache_by_kind(tmp_path: Path) -> Non
          "tmdb_id": None, "year": None, "poster_url": None},
     ]
     r = client.get("/api/toutv/titles")
-    assert r.status_code == 200 and r.json() == films
+    assert r.status_code == 200 and r.json()["items"] == films
     assert stub.calls == 1
-    assert client.get("/api/toutv/titles", params={"kind": "film"}).json() == films
-    assert client.get("/api/toutv/titles", params={"kind": "serie"}).json() == series
+    assert client.get("/api/toutv/titles", params={"kind": "film"}).json()["items"] == films
+    assert client.get("/api/toutv/titles", params={"kind": "serie"}).json()["items"] == series
     assert stub.calls == 1
     assert client.get("/api/toutv/titles", params={"kind": "bogus"}).status_code == 422
 
@@ -684,8 +724,8 @@ def test_toutv_refresh_replaces_cache_for_both_kinds(tmp_path: Path) -> None:
          "tmdb_id": None, "year": None, "poster_url": None},
     ]
     assert stub.calls == 2
-    assert client.get("/api/toutv/titles").json() == r.json()[:1]
-    assert client.get("/api/toutv/titles", params={"kind": "serie"}).json() == r.json()[1:]
+    assert client.get("/api/toutv/titles").json()["items"] == r.json()[:1]
+    assert client.get("/api/toutv/titles", params={"kind": "serie"}).json()["items"] == r.json()[1:]
 
 
 def _hub_toutv(tmp_path: Path, stub_toutv: StubTouTv, tmdb: StubTmdb) -> Hub:
@@ -907,13 +947,13 @@ def test_toutv_fetch_failure_maps_to_502_and_keeps_cache(tmp_path: Path) -> None
     r = client.get("/api/toutv/titles", params={"kind": "serie"})
     assert (r.status_code, r.json()["error"]) == (502, "toutv_error")
     stub.fail = False
-    assert len(client.get("/api/toutv/titles").json()) == 2
-    assert len(client.get("/api/toutv/titles", params={"kind": "serie"}).json()) == 1
+    assert len(client.get("/api/toutv/titles").json()["items"]) == 2
+    assert len(client.get("/api/toutv/titles", params={"kind": "serie"}).json()["items"]) == 1
     stub.fail = True
     r = client.post("/api/toutv/refresh")
     assert (r.status_code, r.json()["error"]) == (502, "toutv_error")
-    assert len(client.get("/api/toutv/titles").json()) == 2
-    assert len(client.get("/api/toutv/titles", params={"kind": "serie"}).json()) == 1
+    assert len(client.get("/api/toutv/titles").json()["items"]) == 2
+    assert len(client.get("/api/toutv/titles", params={"kind": "serie"}).json()["items"]) == 1
 
 
 def test_remote_keypress(setup) -> None:
@@ -1050,7 +1090,7 @@ def test_sync_with_missing_lbd_returns_503(tmp_path: Path) -> None:
 def test_edit_and_delete_diary_entry(tmp_path: Path) -> None:
     client = make_sync_client(tmp_path, runner, letterboxd_sync=True)
     log_a_session(client)
-    entry = client.get("/api/diary").json()[0]
+    entry = client.get("/api/diary").json()["items"][0]
     assert entry["lb_sync_state"] == "synced"
     r = client.patch(
         f"/api/diary/{entry['id']}",
@@ -1059,10 +1099,10 @@ def test_edit_and_delete_diary_entry(tmp_path: Path) -> None:
     )
     assert r.status_code == 200
     assert r.json()["lb_sync_state"] == "dirty"
-    assert client.get("/api/diary").json()[0]["lb_sync_state"] == "dirty"
+    assert client.get("/api/diary").json()["items"][0]["lb_sync_state"] == "dirty"
     r = client.delete(f"/api/diary/{entry['id']}")
     assert (r.status_code, r.json()) == (200, {"deleted": entry["id"]})
-    assert client.get("/api/diary").json() == []
+    assert client.get("/api/diary").json() == {"items": [], "has_more": False, "next": None, "total": 0}
     body = {"watched_date": "2026-12-17", "rating": 5.0}
     for resp in (
         client.patch("/api/diary/999", json=body),
@@ -1128,3 +1168,65 @@ def test_services_endpoints(setup) -> None:
     assert next(s for s in r.json() if s["id"] == "crave")["channel_id"] == "12"
     r = client.put("/api/services", json={"services": [{"id": "netflix"}]})
     assert (r.status_code, r.json()["error"]) == (400, "bad_request")
+
+
+def test_diary_pages(tmp_path: Path) -> None:
+    client = make_client(tmp_path, runner)
+    with db.connect(tmp_path / "t.db") as conn, conn:
+        for n in range(5):
+            fid = library.find_or_create_film(conn, title=f"Film {n}", year=2000 + n, letterboxd_slug=f"film-{n}")
+            library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 12, 20 - n)), origin="app")
+    r = client.get("/api/diary", params={"limit": 2})
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["items"]) == 2
+    assert body["total"] == 5
+    assert body["has_more"] is True
+    assert body["next"] == "2"
+    r2 = client.get("/api/diary", params={"offset": body["next"], "limit": 2})
+    assert r2.json()["items"][0]["id"] != body["items"][0]["id"]
+
+
+def test_playlist_pages(tmp_path: Path) -> None:
+    client = make_client(tmp_path, runner)
+    with db.connect(tmp_path / "t.db") as conn, conn:
+        ids = [library.find_or_create_film(conn, title=f"F{n}", year=2000 + n, letterboxd_slug=f"f{n}")
+               for n in range(4)]
+        pid = library.local_playlist_id(conn, "À voir")
+        for fid in ids:
+            library.add_playlist_entry(conn, pid, fid, NOW)
+    r = client.get(f"/api/playlists/{pid}", params={"limit": 3})
+    body = r.json()
+    assert "playlist" in body and len(body["items"]) == 3
+    assert body["total"] == 4
+    assert body["has_more"] is True
+    assert body["next"] == "3"
+
+
+def test_toutv_titles_pages(tmp_path: Path) -> None:
+    client = make_client(tmp_path, runner)
+    titles = [TouTvTitle("film", f"slug{n}", f"key{n}", f"Title {n}", "info", "tier") for n in range(6)]
+    with db.connect(tmp_path / "t.db") as conn, conn:
+        library.replace_toutv_titles(conn, titles, NOW)
+    r = client.get("/api/toutv/titles", params={"kind": "film", "limit": 4})
+    body = r.json()
+    assert len(body["items"]) == 4
+    assert body["total"] == 6
+    assert body["has_more"] is True
+    assert body["next"] == "4"
+
+
+def test_diary_limit_clamped(tmp_path: Path) -> None:
+    client = make_client(tmp_path, runner)
+    with db.connect(tmp_path / "t.db") as conn, conn:
+        for n in range(2):
+            fid = library.find_or_create_film(conn, title=f"Film {n}", year=2000 + n, letterboxd_slug=f"film-{n}")
+            library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 12, 20 - n)), origin="app")
+    r = client.get("/api/diary", params={"limit": 999})
+    assert r.status_code == 200
+    assert len(r.json()["items"]) == 2
+    r0 = client.get("/api/diary", params={"limit": 0})
+    assert r0.status_code == 200
+    body = r0.json()
+    assert len(body["items"]) == 1
+    assert body["has_more"] is True

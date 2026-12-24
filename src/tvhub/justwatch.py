@@ -43,14 +43,15 @@ def build_poster_url(path: str | None) -> str | None:
     return POSTER_BASE_URL + path.replace("{profile}", POSTER_PROFILE).replace("{format}", POSTER_FORMAT)
 
 _SEARCH = """
-query($c: Country!, $l: Language!, $q: String!) {
-  popularTitles(country: $c, first: 10, filter: {searchQuery: $q, objectTypes: [MOVIE]}) {
+query($c: Country!, $l: Language!, $q: String!, $first: Int!, $after: String) {
+  popularTitles(country: $c, first: $first, after: $after, filter: {searchQuery: $q, objectTypes: [MOVIE]}) {
     edges { node { id ... on Movie {
       content(country: $c, language: $l) { title originalReleaseYear posterUrl externalIds { tmdbId } }
       offers(country: $c, platform: WEB) {
         monetizationType standardWebURL package { clearName technicalName }
       }
     } } }
+    pageInfo { hasNextPage endCursor }
   }
 }"""
 
@@ -122,7 +123,7 @@ class JustWatch:
         return body.get("data") or {}
 
     def find_id(self, title: str, year: int | None, tmdb_id: int | None) -> JustWatchMatch | None:
-        data = self._query(_SEARCH, {"c": self.country, "l": self.language, "q": title})
+        data = self._query(_SEARCH, {"c": self.country, "l": self.language, "q": title, "first": 10, "after": None})
         nodes = [edge["node"] for edge in (data.get("popularTitles") or {}).get("edges", [])]
         if tmdb_id is not None:
             wanted = str(tmdb_id)
@@ -139,9 +140,17 @@ class JustWatch:
         return None
 
     def search(self, query: str) -> list[tuple[SearchHit, tuple[StreamOffer, ...]]]:
-        """Return each hit with its playable JustWatch offers."""
-        data = self._query(_SEARCH, {"c": self.country, "l": self.language, "q": query})
-        nodes = [edge["node"] for edge in (data.get("popularTitles") or {}).get("edges", [])]
+        """Return each hit with its playable JustWatch offers (first page, first=10)."""
+        hits, _, _ = self.search_paged(query, first=10)
+        return hits
+
+    def search_paged(
+        self, query: str, first: int = 30, after: str | None = None
+    ) -> tuple[list[tuple[SearchHit, tuple[StreamOffer, ...]]], bool, str | None]:
+        """Return (hits, has_more, end_cursor) for one page of JustWatch results."""
+        data = self._query(_SEARCH, {"c": self.country, "l": self.language, "q": query, "first": first, "after": after})
+        titles = data.get("popularTitles") or {}
+        nodes = [edge["node"] for edge in titles.get("edges", [])]
         hits: list[tuple[SearchHit, tuple[StreamOffer, ...]]] = []
         for node in nodes:
             content = node.get("content") or {}
@@ -163,7 +172,8 @@ class JustWatch:
                 ),
                 node_offers,
             ))
-        return hits
+        page_info = titles.get("pageInfo") or {}
+        return hits, bool(page_info.get("hasNextPage")), page_info.get("endCursor")
 
     def title(self, jw_id: str) -> JustWatchTitle:
         """Playable offers plus genres, production countries (ISO codes) and scores (jw_score is 0..1)."""

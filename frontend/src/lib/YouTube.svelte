@@ -5,23 +5,48 @@
   let { tvDown }: { tvDown: boolean } = $props();
 
   let query = $state('');
+  let searchedQuery = $state('');
   let busy = $state(false);
   let error = $state('');
   let results = $state<YouTubeVideo[] | null>(null);
   let playing = $state<YouTubeVideo | null>(null);
+  let next = $state<string | null>(null);
+  let hasMore = $state(false);
 
   async function search(e: Event) {
     e.preventDefault();
     const q = query.trim();
     if (!q) return;
+    searchedQuery = q;
     busy = true;
     error = '';
     playing = null;
     try {
-      results = (await api.youtubeSearch(q)).results;
+      const page = await api.youtubeSearch(q);
+      results = page.items;
+      next = page.next;
+      hasMore = page.has_more;
     } catch (err) {
       error = describe(err);
       results = null;
+      next = null;
+      hasMore = false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function loadMore() {
+    if (!hasMore || busy) return;
+    busy = true;
+    error = '';
+    try {
+      const page = await api.youtubeSearch(searchedQuery, next);
+      results = [...(results ?? []), ...page.items];
+      next = page.next;
+      hasMore = page.has_more;
+    } catch (err) {
+      error = describe(err);
     } finally {
       busy = false;
     }
@@ -78,6 +103,9 @@
       </button>
     {/each}
   </div>
+  {#if hasMore}
+    <button class="primary" onclick={loadMore} disabled={busy}>More results</button>
+  {/if}
 {/if}
 
 <style>

@@ -83,7 +83,7 @@ def test_search_parses_charade_fixture() -> None:
     data = json.loads((FIXTURES / "jw_search_charade.json").read_text(encoding="utf-8"))
     api = FakeJustWatchApi([data])
     results = make(api).search("charade")
-    assert api.requests[0]["variables"] == {"c": "CA", "l": "en", "q": "charade"}
+    assert api.requests[0]["variables"] == {"c": "CA", "l": "en", "q": "charade", "first": 10, "after": None}
     assert results == [
         (SearchHit("Charade", 1963, "https://images.justwatch.com/poster/302748328/s332/charade.jpg", 4808, "tm28600"), ()),
         (SearchHit("The Christmas Charade", 2024,
@@ -187,3 +187,28 @@ def test_unreachable_raises() -> None:
 
 def test_unknown_node_gives_no_offers() -> None:
     assert make(FakeJustWatchApi([{"data": {"node": None}}])).title("tm0").offers == []
+
+
+def test_search_paged_returns_has_more_and_cursor() -> None:
+    search = {"data": {"popularTitles": {
+        "edges": [{"node": {"id": "tm1", "content": {"title": "Tootsie", "originalReleaseYear": 1982,
+                                                     "posterUrl": None, "externalIds": {"tmdbId": "10661"}},
+                          "offers": []}}],
+        "pageInfo": {"hasNextPage": True, "endCursor": "CURSOR_XYZ"},
+    }}}
+    hits, has_more, cursor = make(FakeJustWatchApi([search])).search_paged("tootsie")
+    assert has_more is True
+    assert cursor == "CURSOR_XYZ"
+    assert hits == [(SearchHit("Tootsie", 1982, None, 10661, "tm1"), ())]
+
+
+def test_search_paged_sends_first_and_after() -> None:
+    api = FakeJustWatchApi([{"data": {"popularTitles": {"edges": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}])
+    make(api).search_paged("x", first=50, after="CURSOR_ABC")
+    assert api.requests[0]["variables"] == {"c": "CA", "l": "en", "q": "x", "first": 50, "after": "CURSOR_ABC"}
+
+
+def test_search_paged_end_of_results() -> None:
+    api = FakeJustWatchApi([{"data": {"popularTitles": {"edges": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}])
+    hits, has_more, cursor = make(api).search_paged("x")
+    assert hits == [] and has_more is False and cursor is None

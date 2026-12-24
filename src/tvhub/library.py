@@ -238,12 +238,22 @@ def get_playlist(conn: sqlite3.Connection, playlist_id: int) -> sqlite3.Row | No
     return conn.execute("SELECT * FROM playlist WHERE id = ?", (playlist_id,)).fetchone()
 
 
-def playlist_entries(conn: sqlite3.Connection, playlist_id: int) -> list[sqlite3.Row]:
-    return conn.execute(
-        """SELECT e.position, f.* FROM playlist_entry e JOIN film f ON f.id = e.film_id
-           WHERE e.playlist_id = ? ORDER BY e.position, e.rowid""",
-        (playlist_id,),
-    ).fetchall()
+def playlist_entries(
+    conn: sqlite3.Connection, playlist_id: int, offset: int = 0, limit: int | None = None
+) -> list[sqlite3.Row]:
+    sql = (
+        "SELECT e.position, f.* FROM playlist_entry e JOIN film f ON f.id = e.film_id"
+        " WHERE e.playlist_id = ? ORDER BY e.position, e.rowid"
+    )
+    args: list[object] = [playlist_id]
+    if limit is not None:
+        sql += " LIMIT ? OFFSET ?"
+        args += [limit, offset]
+    return conn.execute(sql, args).fetchall()
+
+
+def count_playlist_entries(conn: sqlite3.Connection, playlist_id: int) -> int:
+    return conn.execute("SELECT COUNT(*) FROM playlist_entry WHERE playlist_id = ?", (playlist_id,)).fetchone()[0]
 
 
 def local_playlist_id(conn: sqlite3.Connection, name: str) -> int:
@@ -291,13 +301,22 @@ def remove_watched_from_playlists(conn: sqlite3.Connection, film_id: int) -> int
     return sum(remove_playlist_entry(conn, pid, film_id) for pid in ids)
 
 
-def list_diary(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute(
-        """SELECT d.*, f.title, f.year, f.letterboxd_slug, f.poster_url
-           FROM diary_entry d JOIN film f ON f.id = d.film_id
-           WHERE d.lb_sync_state != 'deleted'
-           ORDER BY d.watched_date DESC, d.id DESC"""
-    ).fetchall()
+def list_diary(conn: sqlite3.Connection, offset: int = 0, limit: int | None = None) -> list[sqlite3.Row]:
+    sql = (
+        "SELECT d.*, f.title, f.year, f.letterboxd_slug, f.poster_url"
+        " FROM diary_entry d JOIN film f ON f.id = d.film_id"
+        " WHERE d.lb_sync_state != 'deleted'"
+        " ORDER BY d.watched_date DESC, d.id DESC"
+    )
+    args: list[object] = []
+    if limit is not None:
+        sql += " LIMIT ? OFFSET ?"
+        args += [limit, offset]
+    return conn.execute(sql, args).fetchall()
+
+
+def count_diary(conn: sqlite3.Connection) -> int:
+    return conn.execute("SELECT COUNT(*) FROM diary_entry WHERE lb_sync_state != 'deleted'").fetchone()[0]
 
 
 def watched_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
@@ -685,10 +704,19 @@ def delete_diary_entry(conn: sqlite3.Connection, entry_id: int) -> bool:
     return cur.rowcount == 1
 
 
-def list_toutv_titles(conn: sqlite3.Connection, kind: TouTvKind) -> list[sqlite3.Row]:
-    return conn.execute(
-        f"SELECT {_TOUTV_COLUMNS} FROM toutv_title WHERE kind = ? ORDER BY rowid", (kind,)
-    ).fetchall()
+def list_toutv_titles(
+    conn: sqlite3.Connection, kind: TouTvKind, offset: int = 0, limit: int | None = None
+) -> list[sqlite3.Row]:
+    sql = f"SELECT {_TOUTV_COLUMNS} FROM toutv_title WHERE kind = ? ORDER BY rowid"
+    args: list[object] = [kind]
+    if limit is not None:
+        sql += " LIMIT ? OFFSET ?"
+        args += [limit, offset]
+    return conn.execute(sql, args).fetchall()
+
+
+def count_toutv_titles(conn: sqlite3.Connection, kind: TouTvKind) -> int:
+    return conn.execute("SELECT COUNT(*) FROM toutv_title WHERE kind = ?", (kind,)).fetchone()[0]
 
 
 def get_toutv_title(conn: sqlite3.Connection, kind: TouTvKind, slug: str) -> sqlite3.Row | None:

@@ -20,10 +20,14 @@ class StubJustWatch:
         offers: list[StreamOffer] = OFFERS,
         jw_id: str | None = "tm1",
         search_results: list[SearchHit] | None = None,
+        has_more: bool = False,
+        next_cursor: str | None = None,
     ) -> None:
         self.offer_list = list(offers)
         self.jw_id = jw_id
         self.search_results = list(search_results or [])
+        self.has_more = has_more
+        self.next_cursor = next_cursor
         self.find_calls: list[tuple[str, int | None, int | None]] = []
         self.title_calls: list[str] = []
         self.search_calls: list[str] = []
@@ -40,6 +44,12 @@ class StubJustWatch:
         return JustWatchTitle(list(self.offer_list), self.film_details)
 
     def search(self, query: str) -> list[tuple[SearchHit, tuple[StreamOffer, ...]]]:
+        hits, _, _ = self.search_paged(query)
+        return hits
+
+    def search_paged(
+        self, query: str, first: int = 30, after: str | None = None
+    ) -> tuple[list[tuple[SearchHit, tuple[StreamOffer, ...]]], bool, str | None]:
         self.search_calls.append(query)
-        return [(hit, ()) for hit in self.search_results]
+        return [(hit, ()) for hit in self.search_results], self.has_more, self.next_cursor
 
