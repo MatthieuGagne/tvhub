@@ -10,8 +10,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #88 Pull-to-refresh and long-press | Reuses #83's bottom sheets | S | — |
 | **Core library features** ||||
 | #154 Open a film on the phone when no Roku is reachable | New capability: watch away from home; spike + PRD done | M | — |
-| #107 Load long lists and search in pages | Search stops at 10 results; #89 and #84 should be built on paged results | M | — |
-| #89 One search for TMDB and TOU.TV | TOU.TV now shares the Apps tab (with YouTube); unify its search with TMDB lookup | L | #107 |
+| #89 One search for TMDB and TOU.TV | TOU.TV now shares the Apps tab (with YouTube); unify its search with TMDB lookup | L | — |
 | #102 Seen sessions cleanups | Touches the seen-session code #110 just changed | S | — |
 | #138 Rewatch updates the existing diary entry | Rewatches now duplicate entries on Letterboxd; needs an `lbd` edit spike | M | — |
 | #143 Edits to a synced diary entry never reach Letterboxd (dirty state is dead) | Same `lbd` edit spike as #138; dirty entries never re-sync | M | — |
