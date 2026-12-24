@@ -8,7 +8,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 |---|---|---|---|
 | **Next: quick UX wins** ||||
 | #88 Pull-to-refresh and long-press | Reuses #83's bottom sheets | S | — |
-| #144 Marking a film seen removes it from all playlists | Drop `remove_when_watched` scoping; every playlist, not just Watchlist | S | — |
 | **Core library features** ||||
 | #154 Open a film on the phone when no Roku is reachable | New capability: watch away from home; spike + PRD done | M | — |
 | #107 Load long lists and search in pages | Search stops at 10 results; #89 and #84 should be built on paged results | M | — |
@@ -28,7 +27,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | **Music & YouTube on the TV** ||||
 | #132 Open a YouTube Music playlist on the TV | Play my music without the remote; needs playlist source + playlist deep-link check | M | — |
 | #133 Now Playing shows music casting from my phone | Notification listener; the phone is the only source of "what's playing" | M | — |
-| #12 Crave search fallback | The `Lit_` key approach is fragile | M | — |
 | #44 VF badge and rental fallback | Nice to have | M | — |
 | #91 Share to tvhub | Low priority | M | #52 |
 | #22 Share a review to the Facebook group | Low priority | S/M | — |
