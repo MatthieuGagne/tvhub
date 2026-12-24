@@ -29,16 +29,17 @@ describe('createPagedList', () => {
   });
 
   it('does not double-fetch while a page is in flight', async () => {
-    const pending = Promise.withResolvers<Page<number>>();
+    let resolve!: (p: Page<number>) => void;
+    const pending = new Promise<Page<number>>((r) => (resolve = r));
     const fetchPage = vi
       .fn()
       .mockResolvedValueOnce(page([1, 2], '2', true, 5))
-      .mockReturnValueOnce(pending.promise);
+      .mockReturnValueOnce(pending);
     const list = createPagedList<number>(fetchPage);
     await list.loadInitial();
     const first = list.loadMore();
     const second = list.loadMore();
-    pending.resolve(page([3, 4], '4', true, 5));
+    resolve(page([3, 4], '4', true, 5));
     await Promise.all([first, second]);
     expect(fetchPage).toHaveBeenCalledTimes(2);
     expect(list.items).toEqual([1, 2, 3, 4]);
