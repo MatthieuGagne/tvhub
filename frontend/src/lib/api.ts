@@ -30,6 +30,7 @@ export type FilmDetails = {
   overview: string | null;
   cast: string[];
   trailer_key: string | null;
+  french_title: string | null;
   genres: string[];
   countries: string[];
   imdb_score: number | null;

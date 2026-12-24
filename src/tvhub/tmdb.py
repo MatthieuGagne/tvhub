@@ -214,6 +214,11 @@ class Tmdb:
             vote_count=int(raw.get("vote_count") or 0),
         )
 
+    def french_title(self, tmdb_id: int) -> str | None:
+        """The Canadian-French (fr-CA) title, or None when TMDB has no French title."""
+        raw = self._get(f"/movie/{tmdb_id}", language="fr-CA")
+        return str(raw.get("title") or "").strip() or None
+
     def recommendations(self, tmdb_id: int, page: int = 1) -> list[TmdbMovie]:
         return self._movies(f"/movie/{tmdb_id}/recommendations", page=page)
 

@@ -380,6 +380,14 @@ class Hub:
                 if self._is_stale(row["fetched_at"]):
                     with self._db() as conn:
                         library.update_film_details(conn, film_id, tmdb, self.now())
+        french_title = None
+        if tmdb is not None:
+            try:
+                french_title = self.tmdb.french_title(row["tmdb_id"])
+            except TmdbError as e:
+                log.warning("TMDB French title for film %d unavailable: %s", film_id, e)
+            if french_title is not None and _normalize_title(french_title) == _normalize_title(tmdb.title):
+                french_title = None
         with self._db() as conn:
             film = dict(library.get_film(conn, film_id))
         if film["justwatch_id"] is None:
@@ -429,6 +437,7 @@ class Hub:
                 "overview": tmdb.overview if tmdb else None,
                 "cast": [name for _, name in tmdb.cast[:CAST_SHOWN]] if tmdb else [],
                 "trailer_key": tmdb.trailer_key if tmdb else None,
+                "french_title": french_title,
                 **asdict(jw),
             },
             "my_entry": _my_entry(entry),
