@@ -13,7 +13,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #144 Marking a film seen removes it from all playlists | Drop `remove_when_watched` scoping; every playlist, not just Watchlist | S | — |
 | **Core library features** ||||
 | #154 Open a film on the phone when no Roku is reachable | New capability: watch away from home; spike + PRD done | M | — |
-| #151 TOU.TV: match French-translated film titles via TMDB language=fr | Recovers translation-only titles (e.g. *Une éducation* → An Education) still unmatched after #47 | S | — |
 | #107 Load long lists and search in pages | Search stops at 10 results; #89 and #84 should be built on paged results | M | — |
 | #89 One search for TMDB and TOU.TV | TOU.TV now shares the Apps tab (with YouTube); unify its search with TMDB lookup | L | #107 |
 | #102 Seen sessions cleanups | Touches the seen-session code #110 just changed | S | — |
