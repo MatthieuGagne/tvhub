@@ -22,6 +22,8 @@ export type LookupFilm = {
 export type LookupSnapshot = {
   query: string;
   results: SearchHit[] | null;
+  resultsNext: string | null;
+  resultsHasMore: boolean;
   resultsQuery: string;
   film: {
     open: FilmOpen;
@@ -33,7 +35,7 @@ export type LookupSnapshot = {
 };
 
 export function emptyLookupSnapshot(): LookupSnapshot {
-  return { query: '', results: null, resultsQuery: '', film: null };
+  return { query: '', results: null, resultsNext: null, resultsHasMore: false, resultsQuery: '', film: null };
 }
 
 let seq = 0;
@@ -42,6 +44,8 @@ class LookupStore {
   /** The user's own search text; never replaced by a film id. */
   query = $state('');
   results = $state<SearchHit[] | null>(null);
+  resultsNext = $state<string | null>(null);
+  resultsHasMore = $state(false);
   /** The query the current results came from. */
   resultsQuery = $state('');
   film = $state<LookupFilm | null>(null);
@@ -63,6 +67,8 @@ class LookupStore {
     return {
       query: this.query,
       results: $state.snapshot(this.results) as SearchHit[] | null,
+      resultsNext: this.resultsNext,
+      resultsHasMore: this.resultsHasMore,
       resultsQuery: this.resultsQuery,
       film: film
         ? {
@@ -80,6 +86,8 @@ class LookupStore {
     const snap = snapshot ?? emptyLookupSnapshot();
     this.query = typeof snap.query === 'string' ? snap.query : '';
     this.results = snap.results ?? null;
+    this.resultsNext = typeof snap.resultsNext === 'string' ? snap.resultsNext : null;
+    this.resultsHasMore = snap.resultsHasMore === true;
     this.resultsQuery = typeof snap.resultsQuery === 'string' ? snap.resultsQuery : '';
     this.film = snap.film
       ? {
@@ -95,6 +103,22 @@ class LookupStore {
     this.error = null;
     this.busy = false;
     this.hitPanel = null;
+  }
+
+  async loadMoreResults() {
+    if (this.results === null || !this.resultsHasMore || this.busy) return;
+    this.busy = true;
+    this.error = null;
+    try {
+      const page = await api.search(this.resultsQuery, this.resultsNext);
+      this.results = [...this.results, ...page.items];
+      this.resultsNext = page.next;
+      this.resultsHasMore = page.has_more;
+    } catch (e) {
+      this.error = describe(e);
+    } finally {
+      this.busy = false;
+    }
   }
 
   /** Shows the film immediately from `open`; the caller refreshes its detail in the background. */

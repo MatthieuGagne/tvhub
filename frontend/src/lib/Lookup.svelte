@@ -49,10 +49,12 @@
     searching = true;
     (document.activeElement as HTMLElement | null)?.blur();
     try {
-      const results = (await api.search(q)).results;
+      const page = await api.search(q);
       lookup.film = null;
       lookup.hitPanel = null;
-      lookup.results = results;
+      lookup.results = page.items;
+      lookup.resultsNext = page.next;
+      lookup.resultsHasMore = page.has_more;
       lookup.resultsQuery = q;
       onupdate();
     } catch (e) {
@@ -225,6 +227,11 @@
         </FilmCard>
       {/each}
     </div>
+    {#if lookup.resultsHasMore}
+      <button class="primary" onclick={() => void lookup.loadMoreResults()} disabled={lookup.busy}>
+        More results
+      </button>
+    {/if}
   {/if}
 {:else if searching}
   <div class="card loading" role="status">
