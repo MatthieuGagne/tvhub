@@ -174,10 +174,12 @@ class Tmdb:
     def _movies(self, path: str, **params: Any) -> list[TmdbMovie]:
         return [_movie(r) for r in self._get(path, **params).get("results", []) if r.get("id")]
 
-    def search(self, title: str, year: int | None) -> list[TmdbMovie]:
+    def search(self, title: str, year: int | None, language: str | None = None) -> list[TmdbMovie]:
         params: dict[str, Any] = {"query": title}
         if year is not None:
             params["year"] = year
+        if language is not None:
+            params["language"] = language
         return self._movies("/search/movie", **params)
 
     def details(self, tmdb_id: int) -> TmdbDetails:

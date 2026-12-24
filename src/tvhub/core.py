@@ -709,20 +709,23 @@ class Hub:
 
         Tries the title, then — when TOU.TV appends the original title in parentheses —
         the French base and the parenthetical English title. Exact normalized-title matches
-        only; several exact matches resolve by runtime (±5 min). A TMDB error on this title
-        alone leaves it unmatched.
+        only; several exact matches resolve by runtime (±5 min). A title whose French
+        translation differs from its original is retried with `language="fr"`. A TMDB error
+        on this title alone leaves it unmatched.
         """
         for query in _toutv_match_queries(title):
             result = self._match_toutv_query(query, runtime_min)
+            if result is None:
+                result = self._match_toutv_query(query, runtime_min, language="fr")
             if result is not None:
                 return result
         return None, None, None
 
     def _match_toutv_query(
-        self, query: str, runtime_min: int | None
+        self, query: str, runtime_min: int | None, language: str | None = None
     ) -> tuple[int | None, int | None, str | None] | None:
         try:
-            candidates = self.tmdb.search(query, None)
+            candidates = self.tmdb.search(query, None, language=language)
         except TmdbError as e:
             log.warning("TMDB search for TOU.TV title %r failed: %s", query, e)
             return None
