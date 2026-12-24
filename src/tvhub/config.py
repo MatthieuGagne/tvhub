@@ -76,6 +76,7 @@ class Config:
     turso: TursoConfig | None = None
     tmdb_api_key: str | None = field(default=None, repr=False)
     youtube_api_key: str | None = field(default=None, repr=False)
+    youtube_relevance_language: str | None = None
     roku_mode: RokuMode = "direct"
     api_token: str | None = field(default=None, repr=False)
     justwatch_rate_rps: float = 2.0
@@ -92,6 +93,7 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         return Config(
             tmdb_api_key=_secret("TMDB_API_KEY", env_file),
             youtube_api_key=_secret("YOUTUBE_API_KEY", env_file),
+            youtube_relevance_language=_secret("YOUTUBE_RELEVANCE_LANGUAGE", env_file),
             api_token=_secret("TVHUB_API_TOKEN", env_file),
         )
     data = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -163,6 +165,7 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         turso=turso,
         tmdb_api_key=_secret("TMDB_API_KEY", env_file),
         youtube_api_key=_secret("YOUTUBE_API_KEY", env_file),
+        youtube_relevance_language=_secret("YOUTUBE_RELEVANCE_LANGUAGE", env_file),
         roku_mode=roku_mode,
         api_token=_secret("TVHUB_API_TOKEN", env_file),
         justwatch_rate_rps=float(data.get("justwatch_rate_rps", defaults.justwatch_rate_rps)),

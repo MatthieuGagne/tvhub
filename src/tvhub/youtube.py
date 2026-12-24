@@ -14,9 +14,17 @@ class YouTubeError(Exception):
 
 
 class YouTube:
-    def __init__(self, api_key: str | None, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        api_key: str | None,
+        transport: httpx.BaseTransport | None = None,
+        region_code: str = "CA",
+        relevance_language: str | None = None,
+    ) -> None:
         self._api_key = api_key
         self._transport = transport
+        self._region_code = region_code
+        self._relevance_language = relevance_language
 
     def search(self, query: str) -> list[YouTubeVideo]:
         if not self._api_key:
@@ -28,6 +36,10 @@ class YouTube:
             "maxResults": str(YOUTUBE_MAX_RESULTS),
             "key": self._api_key,
         }
+        if self._region_code:
+            params["regionCode"] = self._region_code
+        if self._relevance_language:
+            params["relevanceLanguage"] = self._relevance_language
         with httpx.Client(timeout=YOUTUBE_TIMEOUT_S, transport=self._transport) as client:
             try:
                 resp = client.get(YOUTUBE_SEARCH_URL, params=params)

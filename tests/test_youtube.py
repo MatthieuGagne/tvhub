@@ -32,6 +32,34 @@ def test_search_parses_results_and_sends_query() -> None:
     assert "type=video" in url
 
 
+def test_search_sends_region_code() -> None:
+    seen: dict = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        return httpx.Response(200, json={"items": []})
+
+    make(handler=handle).search("x")  # default region
+    assert "regionCode=CA" in seen["url"]
+
+    YouTube("k", transport=httpx.MockTransport(handle), region_code="US").search("x")
+    assert "regionCode=US" in seen["url"]
+
+
+def test_search_sends_relevance_language_only_when_set() -> None:
+    seen: dict = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        return httpx.Response(200, json={"items": []})
+
+    make(handler=handle).search("x")
+    assert "relevanceLanguage" not in seen["url"]
+
+    YouTube("k", transport=httpx.MockTransport(handle), relevance_language="fr").search("x")
+    assert "relevanceLanguage=fr" in seen["url"]
+
+
 def test_missing_key_raises() -> None:
     with pytest.raises(YouTubeError, match="YOUTUBE_API_KEY"):
         YouTube(None).search("anything")

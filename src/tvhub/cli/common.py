@@ -42,7 +42,11 @@ def make_tmdb(config: Config) -> Tmdb:
 
 
 def make_youtube(config: Config) -> YouTube:
-    return YouTube(config.youtube_api_key)
+    return YouTube(
+        config.youtube_api_key,
+        region_code=config.country,
+        relevance_language=config.youtube_relevance_language,
+    )
 
 
 def make_hub(config: Config) -> Hub:
