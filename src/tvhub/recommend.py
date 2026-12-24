@@ -608,7 +608,7 @@ class RecommendationEngine:
 
     def _collect_exclusions(self) -> tuple[set[int], set[str]]:
         with self._db() as conn:
-            return library.excluded_keys(conn, self.now())
+            return library.excluded_film_ids(conn, include_recommendation_exclusions_after=self.now())
 
     def _fill_meta(self, ids: Sequence[int | None]) -> dict[int, library.FilmMeta]:
         wanted = list(dict.fromkeys(i for i in ids if i is not None))
