@@ -541,12 +541,16 @@ def test_attach_creates_open_session_and_closes_previous(env) -> None:
     assert fake.calls == []  # attaching never talks to the TV
 
 
-def test_attach_rejects_unknown_film_and_unsubscribed_channel(env) -> None:
+def test_attach_rejects_unknown_film_and_links_known_channel(env) -> None:
     hub, *_ = env
     with pytest.raises(NotFound):
         hub.attach(999, "13")
-    with pytest.raises(Conflict):
-        hub.attach(film_id(hub), "291097")  # Disney+ is known but not subscribed here
+    # Disney+ is known but not subscribed: it still links, unlike an untracked app.
+    session = hub.attach(film_id(hub), "291097")
+    assert (session["service_id"], session["channel_id"]) == ("disney", "291097")
+    # An app tvhub does not track stores only its channel, with no service.
+    untracked = hub.attach(film_id(hub), "999999")
+    assert (untracked["service_id"], untracked["channel_id"]) == (None, "999999")
 
 
 def test_record_progress(env) -> None:

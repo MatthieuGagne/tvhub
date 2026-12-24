@@ -72,7 +72,7 @@ export type SearchResult = { results: SearchHit[] };
 export type Session = {
   id: number;
   film_id: number;
-  service_id: string;
+  service_id: string | null;
   plan: string;
   status: 'playing' | 'finished' | 'unfinished' | 'not_watched';
   started_at: string;

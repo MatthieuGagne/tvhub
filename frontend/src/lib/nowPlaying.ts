@@ -17,7 +17,7 @@ export type NowView = {
   remaining_s: number | null;
   /** Only while playing: paused or buffering, it keeps moving. */
   ends_at: Date | null;
-  /** "Match a film" is available on a subscribed app, unless tvhub launched what's matched there. */
+  /** "Match a film" is available on any active app, unless tvhub launched what's matched there. */
   can_attach: boolean;
 };
 
@@ -37,7 +37,6 @@ export type ProgressMark = { at: number; state: string; sessionId: number };
 export function deriveNow(
   tv: TvNow | null,
   sessions: CurrentSessions | null,
-  subscribed: readonly string[],
   nowMs: number,
 ): NowView {
   const open = sessions?.open ?? null;
@@ -56,7 +55,7 @@ export function deriveNow(
     media: tv !== null && tv.app !== null && Object.hasOwn(STATE_LABEL, tv.state),
     remaining_s,
     ends_at: remaining_s !== null && tv?.state === 'play' && !ad ? new Date(nowMs + remaining_s * 1000) : null,
-    can_attach: (!matched || open?.manual === 1) && app !== null && subscribed.includes(app.id),
+    can_attach: (!matched || open?.manual === 1) && app !== null,
   };
 }
 

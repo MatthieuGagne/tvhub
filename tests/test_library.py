@@ -154,7 +154,7 @@ def test_session_rows_carry_year_channel_and_runtime(conn) -> None:
     with conn:
         fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
         conn.execute("UPDATE film SET runtime = 91 WHERE id = ?", (fid,))
-        sid = library.create_session(conn, fid, "tubi", "open", NOW)
+        sid = library.create_session(conn, fid, "tubi", "open", NOW, channel_id="41468")
     row = library.get_session(conn, sid)
     assert (row["year"], row["channel_id"], row["runtime"]) == (1982, "41468", 91)
 
