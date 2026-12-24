@@ -710,13 +710,13 @@ class Hub:
         Tries the title, then — when TOU.TV appends the original title in parentheses —
         the French base and the parenthetical English title. Exact normalized-title matches
         only; several exact matches resolve by runtime (±5 min). A title whose French
-        translation differs from its original is retried with `language="fr"`. A TMDB error
+        translation differs from its original is retried with `language="fr-CA"`. A TMDB error
         on this title alone leaves it unmatched.
         """
         for query in _toutv_match_queries(title):
             result = self._match_toutv_query(query, runtime_min)
             if result is None:
-                result = self._match_toutv_query(query, runtime_min, language="fr")
+                result = self._match_toutv_query(query, runtime_min, language="fr-CA")
             if result is not None:
                 return result
         return None, None, None
