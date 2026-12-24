@@ -17,6 +17,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #32 Letterboxd sync status on the PC | Watchlist now syncs to Letterboxd; failed syncs must be visible | M | — |
 | #52 Add to playlist from any card, with Undo | Most frequent library action | M | — |
 | #84 Playlist header, search, Diary grouping | The merged Watchlist (114+ films) can't be searched | M | — |
+| #169 Drag to reorder films in a playlist | Follow-up to #3: replace Move up/down with a touch drag UI; the position-based move endpoint already ships | S | — |
 | #162 CLI as a full DB management surface (diary, reviews, playlists, seen) with local + prod targets | Tooling: everything the phone does, from the terminal | M | #143 |
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
 | #64 Availability on playlist cards | Needs per-film storage and a background refresh | L | — |
