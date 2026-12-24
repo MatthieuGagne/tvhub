@@ -447,11 +447,9 @@ def upsert_auto_link(
     conn: sqlite3.Connection, film_id: int, service_id: str, content_id: str, media_type: str
 ) -> None:
     conn.execute(
-        """INSERT INTO content_link (film_id, service_id, content_id, media_type, source, verified_at)
-           VALUES (?, ?, ?, ?, 'auto', NULL)
+        """INSERT INTO content_link (film_id, service_id, content_id, media_type, source)
+           VALUES (?, ?, ?, ?, 'auto')
            ON CONFLICT(film_id, service_id, source) DO UPDATE SET
-             verified_at = CASE WHEN content_link.content_id = excluded.content_id
-                                THEN content_link.verified_at ELSE NULL END,
              content_id = excluded.content_id, media_type = excluded.media_type""",
         (film_id, service_id, content_id, media_type),
     )
@@ -459,7 +457,7 @@ def upsert_auto_link(
 
 def list_links(conn: sqlite3.Connection, film_id: int) -> list[Link]:
     return [
-        Link(r["service_id"], r["content_id"], r["media_type"], r["source"], r["verified_at"] is not None)
+        Link(r["service_id"], r["content_id"], r["media_type"], r["source"])
         for r in conn.execute(
             "SELECT * FROM content_link WHERE film_id = ? ORDER BY service_id, source", (film_id,)
         )
@@ -478,16 +476,10 @@ def links_by_tmdb(conn: sqlite3.Connection, tmdb_ids: Iterable[int]) -> dict[int
     )
     for r in rows:
         out.setdefault(r["tmdb_id"], []).append(
-            Link(r["service_id"], r["content_id"], r["media_type"], r["source"], r["verified_at"] is not None)
+            Link(r["service_id"], r["content_id"], r["media_type"], r["source"])
         )
     return out
 
-
-def mark_verified(conn: sqlite3.Connection, film_id: int, service_id: str, source: str, now: str) -> None:
-    conn.execute(
-        "UPDATE content_link SET verified_at = ? WHERE film_id = ? AND service_id = ? AND source = ?",
-        (now, film_id, service_id, source),
-    )
 
 
 def create_session(

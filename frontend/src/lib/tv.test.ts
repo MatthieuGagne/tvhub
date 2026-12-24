@@ -34,7 +34,6 @@ const plan: Plan = {
   media_type: 'movie',
   post_launch_key: null,
   link_source: 'auto',
-  verified: false,
 };
 
 const session = (over: Partial<Session> = {}): Session => ({

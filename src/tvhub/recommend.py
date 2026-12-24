@@ -1103,7 +1103,7 @@ class RecommendationEngine:
     ) -> tuple[str, ...]:
         """Subscribed services for a card, in the same order search and the film screen use."""
         links = [
-            Link(s, cid, mt, "auto", False) for s, (cid, mt) in self.pluto.offer_links(offers, subscribed).items()
+            Link(s, cid, mt, "auto") for s, (cid, mt) in self.pluto.offer_links(offers, subscribed).items()
         ]
         if resolved.tmdb_id is not None:
             links += library.links_by_tmdb(conn, [resolved.tmdb_id]).get(resolved.tmdb_id, [])

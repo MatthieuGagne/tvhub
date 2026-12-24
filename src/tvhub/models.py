@@ -87,7 +87,6 @@ class Link:
     content_id: str
     media_type: str
     source: LinkSource
-    verified: bool
 
 
 @dataclass(frozen=True)
@@ -100,4 +99,3 @@ class Plan:
     media_type: str | None
     post_launch_key: str | None
     link_source: LinkSource | None
-    verified: bool
