@@ -6,6 +6,8 @@
   import FilmPanel from './FilmPanel.svelte';
   import { filmOpenFromToutv, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import type { PanelKind } from './filmCard';
+  import InfiniteSentinel from './InfiniteSentinel.svelte';
+  import { toutvFilmList, toutvSerieList } from './listCache.svelte';
 
   let {
     tvDown = false,
@@ -13,7 +15,8 @@
   }: { tvDown?: boolean; onopen: (open: FilmOpen, origin: FilmOrigin) => void } = $props();
 
   let kind = $state<TouTvKind>('film');
-  let byKind = $state<Record<TouTvKind, TouTvTitle[] | null>>({ film: null, serie: null });
+  const listFor = (k: TouTvKind) => (k === 'film' ? toutvFilmList : toutvSerieList);
+  let current = $derived(listFor(kind));
   let query = $state('');
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -27,18 +30,13 @@
   }
 
   let filtered = $derived(
-    (byKind[kind] ?? []).filter(
+    (current.items ?? []).filter(
       (title) => !query.trim() || normalize(title.title).includes(normalize(query.trim())),
     ),
   );
 
   async function load(k: TouTvKind) {
-    if (byKind[k] !== null) return;
-    try {
-      byKind[k] = await api.toutvTitles(k);
-    } catch (e) {
-      error = describe(e);
-    }
+    void listFor(k).loadInitial();
   }
   onMount(() => load('film'));
 
@@ -56,11 +54,10 @@
     query = '';
     busy = true;
     try {
-      const all = await api.toutvRefresh();
-      byKind = {
-        film: all.filter((t) => t.kind === 'film'),
-        serie: all.filter((t) => t.kind === 'serie'),
-      };
+      await api.toutvRefresh();
+      toutvFilmList.reset();
+      toutvSerieList.reset();
+      void load(kind);
     } catch (e) {
       error = describe(e);
     } finally {
@@ -135,7 +132,7 @@
   </div>
 {/if}
 
-{#if byKind[kind] === null}
+{#if current.items === null}
   {#if !error}<p class="muted">Loading…</p>{/if}
 {:else if filtered.length === 0}
   <div class="card">
@@ -169,6 +166,9 @@
       />
     {/if}
   {/each}
+  {#if current.hasMore}
+    <InfiniteSentinel onNearEnd={() => current.loadMore()} loading={current.loadingMore} />
+  {/if}
 {/if}
 
 {#if panel}
