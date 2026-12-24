@@ -1073,6 +1073,35 @@ def test_want_it_film_is_not_a_love_seed(tmp_path: Path):
 NETFLIX = StreamOffer("netflix", "Netflix", "https://www.netflix.com/title/1")
 
 
+def test_refill_lists_services_in_ranked_order(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    movie = add_movie(tmdb, 300, "Pool Film", 1995, votes=600)
+    tmdb.recs[1] = [movie]
+    prime = StreamOffer("amazonprimevideo", "Amazon Prime Video", "https://app.primevideo.com/detail?gti=x")
+    jw = FakeJustWatch(jw_hits((300, "Pool Film", 1995, (prime, TUBI))))
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"new": [], "gem": [{"id": 300, "reason": "pool fit"}], "classic": []}},
+    ])
+    cfg = RecommendConfig(slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30)
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        with conn:
+            library.set_subscribed(conn, ["tubi", "prime"])
+    finally:
+        conn.close()
+    seed_film(tmp_path)
+    engine._refill()
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        [row] = library.pool_films(conn, "2000-01-01")
+    finally:
+        conn.close()
+    assert row["available"] == "Tubi, Prime Video"
+
+
 def test_refill_banks_available_candidates(tmp_path: Path):
     tmdb = StubTmdb()
     tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
