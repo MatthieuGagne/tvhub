@@ -268,7 +268,7 @@ export function apiUrl(path: string): string {
   return loadSettings().baseUrl + path;
 }
 
-async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: BodyInit, contentType?: string): Promise<T> {
+async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: BodyInit, contentType?: string): Promise<T> {
   const { token } = loadSettings();
   const headers: Record<string, string> = {};
   if (contentType) headers['content-type'] = contentType;
@@ -301,7 +301,7 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: strin
   }
 }
 
-const call = <T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) =>
+const call = <T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) =>
   request<T>(method, path, body === undefined ? undefined : JSON.stringify(body), body === undefined ? undefined : 'application/json');
 
 export const api = {
@@ -351,6 +351,13 @@ export const api = {
     call<{ added: boolean }>('POST', `/api/playlists/${playlistId}/films`, { film_id: filmId }),
   removeFromPlaylist: (playlistId: number, filmId: number) =>
     call<{ removed: boolean }>('DELETE', `/api/playlists/${playlistId}/films/${filmId}`),
+  createPlaylist: (body: { name: string; description?: string | null }) =>
+    call<PlaylistSummary>('POST', '/api/playlists', body),
+  updatePlaylist: (id: number, body: { name?: string }) =>
+    call<PlaylistSummary>('PATCH', `/api/playlists/${id}`, body),
+  deletePlaylist: (id: number) => call<{ deleted: boolean }>('DELETE', `/api/playlists/${id}`),
+  moveFilm: (playlistId: number, filmId: number, position: number) =>
+    call<{ moved: boolean }>('POST', `/api/playlists/${playlistId}/films/${filmId}/move`, { position }),
   diary: (cursor?: string | null) => {
     const p = new URLSearchParams();
     if (cursor) p.set('offset', cursor);
