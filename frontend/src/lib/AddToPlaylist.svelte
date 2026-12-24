@@ -9,6 +9,8 @@
   let message = $state<string | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
+  let newName = $state('');
+  let createOpen = $state(false);
 
   onMount(async () => {
     try {
@@ -36,6 +38,29 @@
       busy = false;
     }
   }
+
+  async function createAndAdd(event: SubmitEvent) {
+    event.preventDefault();
+    const name = newName.trim();
+    if (!name || busy) return;
+    error = null;
+    message = null;
+    busy = true;
+    try {
+      const playlist = await api.createPlaylist({ name });
+      playlists = [...playlists, playlist];
+      selected = playlist.id;
+      newName = '';
+      createOpen = false;
+      const { added } = await api.addToPlaylist(playlist.id, filmId);
+      message = added ? `Added to ${playlist.name}` : `Already in ${playlist.name}`;
+      if (added) ondone?.();
+    } catch (e) {
+      error = describe(e);
+    } finally {
+      busy = false;
+    }
+  }
 </script>
 
 {#if playlists.length}
@@ -47,6 +72,17 @@
     </select>
     <button type="submit" disabled={busy}>Add to playlist</button>
   </form>
-  {#if message}<p class="muted">{message}</p>{/if}
 {/if}
+{#if createOpen}
+  <form class="row" onsubmit={createAndAdd}>
+    <input class="grow" placeholder="Playlist name" bind:value={newName} enterkeyhint="done" aria-label="Playlist name" />
+    <button class="primary" type="submit" disabled={busy || !newName.trim()}>Create & add</button>
+  </form>
+  <button type="button" class="cancel" onclick={() => (createOpen = false)}>Cancel</button>
+{:else}
+  <div class="row">
+    <button type="button" onclick={() => (createOpen = true)}>＋ New playlist</button>
+  </div>
+{/if}
+{#if message}<p class="muted">{message}</p>{/if}
 {#if error}<p class="error">{error}</p>{/if}
