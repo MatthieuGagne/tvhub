@@ -40,7 +40,6 @@ CREATE TABLE IF NOT EXISTS content_link (
     content_id TEXT NOT NULL,
     media_type TEXT NOT NULL,
     source TEXT NOT NULL CHECK (source IN ('auto', 'manual')),
-    verified_at TEXT,
     PRIMARY KEY (film_id, service_id, source)
 );
 CREATE TABLE IF NOT EXISTS diary_entry (

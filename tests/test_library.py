@@ -119,18 +119,6 @@ def test_sync_services_rejects_unknown(conn) -> None:
         library.sync_services(conn, RULES, ["netflix"])
 
 
-def test_auto_link_upsert_resets_verification_on_change(conn) -> None:
-    with conn:
-        fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
-        library.upsert_auto_link(conn, fid, "tubi", "1", "movie")
-        library.mark_verified(conn, fid, "tubi", "auto", NOW)
-        library.upsert_auto_link(conn, fid, "tubi", "1", "movie")
-    assert library.list_links(conn, fid) == [Link("tubi", "1", "movie", "auto", True)]
-    with conn:
-        library.upsert_auto_link(conn, fid, "tubi", "2", "movie")
-    assert library.list_links(conn, fid) == [Link("tubi", "2", "movie", "auto", False)]
-
-
 def test_session_lifecycle(conn) -> None:
     with conn:
         fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
@@ -260,7 +248,7 @@ def test_links_by_tmdb_groups_stored_links(conn) -> None:
         fid = library.find_or_create_film(conn, title="The Thing", year=1982, tmdb_id=1091, letterboxd_slug="the-thing")
         library.upsert_auto_link(conn, fid, "tubi", "675222", "movie")
     tmdb = library.get_film(conn, fid)["tmdb_id"]
-    assert library.links_by_tmdb(conn, [tmdb, 999]) == {tmdb: [Link("tubi", "675222", "movie", "auto", False)]}
+    assert library.links_by_tmdb(conn, [tmdb, 999]) == {tmdb: [Link("tubi", "675222", "movie", "auto")]}
     assert library.links_by_tmdb(conn, []) == {}
 
 

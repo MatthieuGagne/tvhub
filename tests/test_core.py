@@ -441,7 +441,7 @@ def test_play_rejects_unknown_film_and_unplayable_service(env) -> None:
         hub.play(film_id(hub), "netflix", "open")
 
 
-def test_verify_launch_success_records_progress_and_verifies_link(env) -> None:
+def test_verify_launch_success_records_progress(env) -> None:
     hub, fake, _, sleeps = env
     session_id, plan = hub.play(film_id(hub), "tubi", "deep_link")
     fake.state, fake.position_ms, fake.duration_ms = "play", 5_000, 5_760_000
@@ -449,7 +449,6 @@ def test_verify_launch_success_records_progress_and_verifies_link(env) -> None:
     assert sleeps[-1] == VERIFY_DELAY_S
     s = hub.session(session_id)
     assert (s["launch_check"], s["last_position_s"], s["duration_s"]) == ("ok", 5, 5760)
-    assert hub.film_detail(TMDB_REF)["plans"][0]["verified"] is True
 
 
 def test_verify_launch_failure_when_tv_left_the_app(env) -> None:

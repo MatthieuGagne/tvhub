@@ -13,7 +13,6 @@ export type Plan = {
   media_type: string | null;
   post_launch_key: string | null;
   link_source: 'manual' | 'auto' | null;
-  verified: boolean;
 };
 
 export type Film = {

@@ -244,9 +244,7 @@ def links_from_offers(offers: list[StreamOffer]) -> dict[str, tuple[str, str]]:
 
 
 def _tier(link: Link) -> int:
-    if link.source == "manual":
-        return 0
-    return 1 if link.verified else 2
+    return 0 if link.source == "manual" else 1
 
 
 def best_link(links: list[Link], service_id: str) -> Link | None:
@@ -259,12 +257,12 @@ def _plan(service: ServiceState, link: Link | None) -> Plan:
     if link is None:
         return Plan(
             service_id=service.id, service_name=service.name, kind="open", channel_id=service.channel_id,
-            content_id=None, media_type=None, post_launch_key=None, link_source=None, verified=False,
+            content_id=None, media_type=None, post_launch_key=None, link_source=None,
         )
     return Plan(
         service_id=service.id, service_name=service.name, kind="deep_link", channel_id=service.channel_id,
         content_id=link.content_id, media_type=link.media_type,
-        post_launch_key=rule_for(service.id).post_launch_key, link_source=link.source, verified=link.verified,
+        post_launch_key=rule_for(service.id).post_launch_key, link_source=link.source,
     )
 
 

@@ -299,7 +299,7 @@ class Hub:
             if "toutv" in subscribed and hit.tmdb_id in toutv_film_ids:
                 offered.add("toutv")
             current = [
-                Link(s, cid, mt, "auto", False) for s, (cid, mt) in self.pluto.offer_links(offers, subscribed).items()
+                Link(s, cid, mt, "auto") for s, (cid, mt) in self.pluto.offer_links(offers, subscribed).items()
             ]
             links = current + stored.get(hit.tmdb_id, [])
             names = tuple(rule_for(s).name for s, _ in rank_services(subscribed, links, offered))
@@ -525,8 +525,6 @@ class Hub:
             library.set_launch_check(conn, session_id, "ok" if ok else "failed")
             if ok:
                 library.update_session_progress(conn, session_id, position_s, duration_s)
-                if session["plan"] == "deep_link" and link_source is not None:
-                    library.mark_verified(conn, session["film_id"], session["service_id"], link_source, self.now())
         return self.session(session_id)
 
     # --- sessions ------------------------------------------------------------
@@ -835,7 +833,6 @@ class Hub:
             media_type="movie",
             post_launch_key=rule.post_launch_key,
             link_source=None,
-            verified=False,
         )
         if self.remote:
             return {"video_id": video_id, "action": self.ecp_action(plan)}
