@@ -108,7 +108,7 @@ def test_toutv_launch_returns_action(tmp_path: Path) -> None:
     fake = FakeRoku()
     hub = make_hub(tmp_path, fake, "remote", ["toutv"])
     hub.startup()
-    title = hub.toutv_titles("film")[0]
+    title = hub.toutv_titles("film")["items"][0]
     result = hub.launch_toutv("film", title["slug"])
     assert result["action"]["params"] == {"contentId": title["slug"], "mediaType": "movie"}
     assert result["action"]["post_launch"] is None

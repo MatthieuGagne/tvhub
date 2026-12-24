@@ -41,5 +41,5 @@ def test_whole_app_without_letterboxd(tmp_path: Path) -> None:
         f"/api/sessions/{session['session_id']}/log", json={"watched_date": "2026-12-21", "rating": 4}
     ).json()
     assert logged["lb_sync_state"] == "pending"
-    assert [e["title"] for e in client.get("/api/diary").json()] == [result["title"]]
+    assert [e["title"] for e in client.get("/api/diary").json()["items"]] == [result["title"]]
     assert client.get("/api/letterboxd/status").json()["counts"]["pending"] == 1

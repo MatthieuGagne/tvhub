@@ -23,6 +23,12 @@ from .toutv import TouTvError
 from .youtube import YouTubeError
 
 
+def _page_limit(limit: int | None, maximum: int) -> int:
+    if limit is None:
+        return 30
+    return min(max(limit, 1), maximum)
+
+
 class PlayBody(BaseModel):
     service_id: str
     kind: Literal["deep_link", "open"]
@@ -214,8 +220,8 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.playlists()
 
     @app.get("/api/playlists/{playlist_id}")
-    def playlist(playlist_id: int) -> dict:
-        return hub.playlist(playlist_id)
+    def playlist(playlist_id: int, offset: int = 0, limit: int | None = None) -> dict:
+        return hub.playlist(playlist_id, max(0, offset), _page_limit(limit, 100))
 
     @app.post("/api/playlists/{playlist_id}/films")
     def add_to_playlist(playlist_id: int, body: AddFilmBody, background: BackgroundTasks) -> dict:
@@ -230,8 +236,8 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return result
 
     @app.get("/api/diary")
-    def diary() -> list[dict]:
-        return hub.diary()
+    def diary(offset: int = 0, limit: int | None = None) -> dict:
+        return hub.diary(max(0, offset), _page_limit(limit, 100))
 
     @app.patch("/api/diary/{entry_id}")
     def update_diary(entry_id: int, body: LogBody) -> dict:
@@ -282,8 +288,8 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.recommendation_reason(item_id, body.reason)
 
     @app.get("/api/toutv/titles")
-    def toutv_titles(kind: Literal["film", "serie"] = "film") -> list[dict]:
-        return hub.toutv_titles(kind)
+    def toutv_titles(kind: Literal["film", "serie"] = "film", offset: int = 0, limit: int | None = None) -> dict:
+        return hub.toutv_titles(kind, max(0, offset), _page_limit(limit, 100))
 
     @app.post("/api/toutv/refresh")
     def toutv_refresh() -> list[dict]:

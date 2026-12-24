@@ -599,7 +599,7 @@ def test_log_closes_earlier_unfinished_sessions(env) -> None:
     assert hub.session(earlier)["diary_entry_id"] is None  # one entry, only on the logged session
     assert hub.session(later)["diary_entry_id"] == result["diary_entry_id"]
     assert hub.current_sessions()["continue_watching"] == []
-    assert len(hub.diary()) == 1
+    assert len(hub.diary()["items"]) == 1
 
 
 def test_sync_letterboxd_reports_failures_then_posts(env) -> None:

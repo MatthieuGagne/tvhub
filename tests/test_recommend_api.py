@@ -214,7 +214,7 @@ def test_feedback_seen_logs_to_letterboxd_and_local_diary(tmp_path: Path) -> Non
     assert r.status_code == 200
     assert r.json()["lb_sync_state"] == "pending"
     assert any(args[0] == "log" and "letterboxd.com/film/alpha/" in args[1] for args in logged)
-    diary = client.get("/api/diary").json()
+    diary = client.get("/api/diary").json()["items"]
     entry = next(d for d in diary if d["title"] == "Alpha")
     assert (entry["rating"], entry["lb_sync_state"]) == (4.5, "synced")
 

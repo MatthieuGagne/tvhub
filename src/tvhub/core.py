@@ -42,6 +42,17 @@ from .youtube import YouTube
 
 log = logging.getLogger(__name__)
 
+
+def _paged_local(items: list[dict], offset: int, total: int) -> dict:
+    has_more = offset + len(items) < total
+    return {
+        "items": items,
+        "total": total,
+        "has_more": has_more,
+        "next": str(offset + len(items)) if has_more else None,
+    }
+
+
 def _normalize_title(text: str) -> str:
     decomposed = unicodedata.normalize("NFD", text)
     stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
@@ -643,13 +654,14 @@ class Hub:
         with self._db() as conn:
             return [dict(r) for r in library.list_playlists(conn)]
 
-    def playlist(self, playlist_id: int) -> dict:
+    def playlist(self, playlist_id: int, offset: int = 0, limit: int | None = None) -> dict:
         with self._db() as conn:
             row = library.get_playlist(conn, playlist_id)
             if row is None:
                 raise NotFound(f"playlist {playlist_id}")
-            entries = library.playlist_entries(conn, playlist_id)
-        return {"playlist": dict(row), "entries": [dict(e) for e in entries]}
+            entries = library.playlist_entries(conn, playlist_id, offset, limit)
+            total = library.count_playlist_entries(conn, playlist_id)
+        return {"playlist": dict(row), **_paged_local([dict(e) for e in entries], offset, total)}
 
     def add_to_playlist(self, playlist_id: int, film_id: int) -> dict:
         with self._db() as conn:
@@ -668,9 +680,11 @@ class Hub:
                 raise NotFound(f"film {film_id} in playlist {playlist_id}")
         return {"removed": True}
 
-    def diary(self) -> list[dict]:
+    def diary(self, offset: int = 0, limit: int | None = None) -> dict:
         with self._db() as conn:
-            return [dict(r) for r in library.list_diary(conn)]
+            rows = library.list_diary(conn, offset, limit)
+            total = library.count_diary(conn)
+        return _paged_local([dict(r) for r in rows], offset, total)
 
     def update_diary(self, entry_id: int, req: LogRequest) -> dict:
         with self._db() as conn:
@@ -782,14 +796,16 @@ class Hub:
             library.replace_toutv_titles(conn, matched, self.now())
         return [asdict(t) for t in matched]
 
-    def toutv_titles(self, kind: TouTvKind = "film") -> list[dict]:
+    def toutv_titles(self, kind: TouTvKind = "film", offset: int = 0, limit: int | None = None) -> dict:
         with self._db() as conn:
-            rows = library.list_toutv_titles(conn, kind)
-        if rows:
-            return [dict(r) for r in rows]
-        self._fetch_toutv_titles()
-        with self._db() as conn:
-            return [dict(r) for r in library.list_toutv_titles(conn, kind)]
+            total = library.count_toutv_titles(conn, kind)
+            rows = library.list_toutv_titles(conn, kind, offset, limit) if total else []
+        if total == 0:
+            self._fetch_toutv_titles()
+            with self._db() as conn:
+                total = library.count_toutv_titles(conn, kind)
+                rows = library.list_toutv_titles(conn, kind, offset, limit)
+        return _paged_local([dict(r) for r in rows], offset, total)
 
     def refresh_toutv_titles(self) -> list[dict]:
         return self._fetch_toutv_titles()
