@@ -911,7 +911,7 @@ def test_search_badge_matches_film_screen_for_unopened_pluto_film(tmp_path: Path
     hit = SearchHit(SEED_TITLE, SEED_YEAR, None, SEED_TMDB, "tm1")
     offers = (StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"), PLUTO_OFFER)
     jw = StubJustWatch(offers=list(offers))
-    jw.search = lambda q: [(hit, offers)]
+    jw.search_paged = lambda q, first=30, after=None: ([(hit, offers)], False, None)
     fake = FakeRoku()
     hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), jw,
               lambda: Roku("x", transport=fake.transport), ["pluto", "tubi"],
@@ -931,7 +931,7 @@ def test_search_looks_up_each_pluto_slug_once(tmp_path: Path) -> None:
         for i in range(3)
     ]
     jw = StubJustWatch()
-    jw.search = lambda q: hits
+    jw.search_paged = lambda q, first=30, after=None: (hits, False, None)
     fake = FakeRoku()
     pluto = StubPluto({f"film-{i}": f"{i:024x}" for i in range(3)})
     hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), jw,
