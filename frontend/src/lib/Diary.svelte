@@ -32,8 +32,8 @@
   }
 
   onMount(() => {
-    if (entries.items === null) void entries.loadInitial();
     if (diaryCache.status === null) void load();
+    else void entries.loadInitial();
   });
 
   async function panelDone() {
@@ -46,6 +46,7 @@
     busy = true;
     try {
       await api.letterboxdSync();
+      entries.reset();
       await load();
     } catch (e) {
       error = describe(e);
@@ -68,9 +69,9 @@
     {/if}
   </div>
 {/if}
-{#if error}<div class="card error">{error}</div>{/if}
+{#if error || entries.error}<div class="card error">{error ?? entries.error}</div>{/if}
 {#if entries.items === null}
-  {#if !error}<p class="muted">Loading…</p>{/if}
+  {#if !error && !entries.error}<p class="muted">Loading…</p>{/if}
 {:else if entries.items.length === 0}
   <div class="card"><p class="muted">No diary entries yet.</p></div>
 {:else}
