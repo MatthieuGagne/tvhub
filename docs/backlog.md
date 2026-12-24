@@ -7,7 +7,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Next: quick UX wins** ||||
-| #134 Match what's playing beyond subscribed services | Widen `can_attach`; pairs with #131 | S/M | — |
 | #39 Same service order everywhere | Small consistency fix | S | — |
 | #88 Pull-to-refresh and long-press | Reuses #83's bottom sheets | S | — |
 | #144 Marking a film seen removes it from all playlists | Drop `remove_when_watched` scoping; every playlist, not just Watchlist | S | — |
@@ -25,6 +24,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
 | #64 Availability on playlist cards | Needs per-film storage and a background refresh | L | — |
 | **Later** ||||
+| #161 Discover installed Roku apps and offer them as services | `/query/apps` already lists every installed app; today tvhub ignores anything not in `RULES` — subscribe to any installed app without a code change | M | — |
 | **Music & YouTube on the TV** ||||
 | #132 Open a YouTube Music playlist on the TV | Play my music without the remote; needs playlist source + playlist deep-link check | M | — |
 | #133 Now Playing shows music casting from my phone | Notification listener; the phone is the only source of "what's playing" | M | — |
