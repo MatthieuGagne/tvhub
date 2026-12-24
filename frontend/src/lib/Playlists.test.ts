@@ -1,0 +1,67 @@
+import { flushSync, mount, unmount } from 'svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api, type PlaylistEntry } from './api';
+import { clearListCaches, playlistsCache } from './listCache.svelte';
+import Playlists from './Playlists.svelte';
+
+class MockIntersectionObserver {
+  static instances: MockIntersectionObserver[] = [];
+  cb: IntersectionObserverCallback;
+  constructor(cb: IntersectionObserverCallback) {
+    this.cb = cb;
+    MockIntersectionObserver.instances.push(this);
+  }
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+  trigger(isIntersecting: boolean) {
+    this.cb([{ isIntersecting } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+  }
+}
+
+let destroy: (() => void) | null = null;
+afterEach(() => {
+  destroy?.();
+  destroy = null;
+  MockIntersectionObserver.instances = [];
+  clearListCaches();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  document.body.innerHTML = '';
+});
+
+const ENTRY = (id: number): PlaylistEntry => ({
+  id,
+  letterboxd_slug: '',
+  title: `Film ${id}`,
+  year: null,
+  poster_url: null,
+  runtime: null,
+  director: null,
+  tmdb_id: null,
+  position: id,
+});
+
+describe('Playlists detail paging', () => {
+  it('loads page 1 and appends the next page when the sentinel fires', async () => {
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+    playlistsCache.items = [{ id: 1, name: 'À voir', description: null, film_count: 3, poster_url: null }];
+    const playlist = vi
+      .spyOn(api, 'playlist')
+      .mockResolvedValueOnce({ playlist: playlistsCache.items![0]!, items: [ENTRY(1), ENTRY(2)], has_more: true, next: '2', total: 3 })
+      .mockResolvedValueOnce({ playlist: playlistsCache.items![0]!, items: [ENTRY(3)], has_more: false, next: null, total: 3 });
+
+    const component = mount(Playlists, {
+      target: document.body,
+      props: { playlist: 1, onopen: () => {}, onplaylist: () => {}, onclose: () => {}, onfind: () => {}, onrecommended: () => {} },
+    });
+    destroy = () => unmount(component);
+    flushSync();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Film 1'));
+
+    MockIntersectionObserver.instances[0].trigger(true);
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Film 3'));
+    expect(playlist).toHaveBeenCalledTimes(2);
+    expect(playlist).toHaveBeenNthCalledWith(2, 1, '2');
+  });
+});
