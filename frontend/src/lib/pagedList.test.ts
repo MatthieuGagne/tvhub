@@ -58,6 +58,26 @@ describe('createPagedList', () => {
     expect(list.hasMore).toBe(true);
   });
 
+  it('discards a loadMore in flight that resolves after reset', async () => {
+    let resolve!: (p: Page<number>) => void;
+    const pending = new Promise<Page<number>>((r) => (resolve = r));
+    const fetchPage = vi
+      .fn()
+      .mockResolvedValueOnce(page([1, 2], '2', true, 5))
+      .mockReturnValueOnce(pending);
+    const list = createPagedList<number>(fetchPage);
+    await list.loadInitial();
+    const more = list.loadMore();
+    list.reset();
+    resolve(page([3, 4], '4', true, 5));
+    await more;
+    expect(list.items).toBeNull();
+    expect(list.total).toBeNull();
+    expect(list.hasMore).toBe(false);
+    expect(list.loadingMore).toBe(false);
+    expect(list.error).toBeNull();
+  });
+
   it('restores from an initial snapshot without refetching', async () => {
     const fetchPage = vi.fn();
     const list = createPagedList<number>(fetchPage, { items: [7, 8], next: '2', hasMore: true, total: 9 });

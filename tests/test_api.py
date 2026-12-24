@@ -1218,6 +1218,15 @@ def test_toutv_titles_pages(tmp_path: Path) -> None:
 
 def test_diary_limit_clamped(tmp_path: Path) -> None:
     client = make_client(tmp_path, runner)
+    with db.connect(tmp_path / "t.db") as conn, conn:
+        for n in range(2):
+            fid = library.find_or_create_film(conn, title=f"Film {n}", year=2000 + n, letterboxd_slug=f"film-{n}")
+            library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 12, 20 - n)), origin="app")
     r = client.get("/api/diary", params={"limit": 999})
     assert r.status_code == 200
-    assert len(r.json()["items"]) <= 100
+    assert len(r.json()["items"]) == 2
+    r0 = client.get("/api/diary", params={"limit": 0})
+    assert r0.status_code == 200
+    body = r0.json()
+    assert len(body["items"]) == 1
+    assert body["has_more"] is True

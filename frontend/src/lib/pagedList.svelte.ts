@@ -23,42 +23,50 @@ export function createPagedList<T>(
   let loading = $state(false);
   let loadingMore = $state(false);
   let error = $state<string | null>(null);
+  let generation = 0;
 
   async function loadInitial() {
     if (items !== null) return;
+    const gen = generation;
     loading = true;
     error = null;
     try {
       const page = await fetchPage(null);
+      if (gen !== generation) return;
       items = page.items;
       total = page.total;
       next = page.next;
       hasMore = page.has_more;
     } catch (e) {
+      if (gen !== generation) return;
       error = describe(e);
     } finally {
-      loading = false;
+      if (gen === generation) loading = false;
     }
   }
 
   async function loadMore() {
     if (items === null || !hasMore || loadingMore) return;
+    const gen = generation;
     loadingMore = true;
     error = null;
     try {
       const page = await fetchPage(next);
+      if (gen !== generation) return;
       items = [...items, ...page.items];
       total = page.total;
       next = page.next;
       hasMore = page.has_more;
     } catch (e) {
+      if (gen !== generation) return;
       error = describe(e);
     } finally {
-      loadingMore = false;
+      if (gen === generation) loadingMore = false;
     }
   }
 
   function reset() {
+    generation += 1;
     items = null;
     total = null;
     next = null;

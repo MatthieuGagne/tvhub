@@ -166,9 +166,10 @@
       />
     {/if}
   {/each}
-  {#if current.hasMore}
-    <InfiniteSentinel onNearEnd={() => current.loadMore()} loading={current.loadingMore} />
-  {/if}
+{/if}
+
+{#if current.hasMore}
+  <InfiniteSentinel onNearEnd={() => current.loadMore()} loading={current.loadingMore} />
 {/if}
 
 {#if panel}

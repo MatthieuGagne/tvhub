@@ -5,6 +5,7 @@
   let { tvDown }: { tvDown: boolean } = $props();
 
   let query = $state('');
+  let searchedQuery = $state('');
   let busy = $state(false);
   let error = $state('');
   let results = $state<YouTubeVideo[] | null>(null);
@@ -16,6 +17,7 @@
     e.preventDefault();
     const q = query.trim();
     if (!q) return;
+    searchedQuery = q;
     busy = true;
     error = '';
     playing = null;
@@ -39,7 +41,7 @@
     busy = true;
     error = '';
     try {
-      const page = await api.youtubeSearch(query.trim(), next);
+      const page = await api.youtubeSearch(searchedQuery, next);
       results = [...(results ?? []), ...page.items];
       next = page.next;
       hasMore = page.has_more;
