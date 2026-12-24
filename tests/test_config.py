@@ -95,6 +95,13 @@ def test_slot_gem_alone_keeps_other_slot_defaults(tmp_path: Path) -> None:
     assert cfg.recommend.slot_new + cfg.recommend.slot_gem + cfg.recommend.slot_classic == 11
 
 
+def test_recommend_taste_summary_loads(tmp_path: Path) -> None:
+    p = tmp_path / "config.toml"
+    p.write_text('[recommend]\ntaste_summary = "Loves westerns."\n', encoding="utf-8")
+    cfg = load_config(p)
+    assert cfg.recommend.taste_summary == "Loves westerns."
+
+
 def test_recommend_defaults() -> None:
     rec = RecommendConfig()
     assert (rec.slot_new, rec.slot_gem, rec.slot_classic) == (3, 5, 2)

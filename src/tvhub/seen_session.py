@@ -74,23 +74,6 @@ def answer(
     }
 
 
-def _excluded(conn: sqlite3.Connection) -> tuple[set[int], set[str]]:
-    rows = conn.execute(
-        """SELECT f.tmdb_id, f.title FROM film f WHERE f.id IN (
-             SELECT film_id FROM diary_entry WHERE lb_sync_state != 'deleted'
-             UNION SELECT film_id FROM seen_film
-             UNION SELECT film_id FROM seen_session_answer
-             UNION SELECT e.film_id FROM playlist_entry e
-               JOIN playlist p ON p.id = e.playlist_id
-               WHERE p.source = 'local' AND p.name = ?)""",
-        (WANT_PLAYLIST,),
-    ).fetchall()
-    return (
-        {r["tmdb_id"] for r in rows if r["tmdb_id"] is not None},
-        {plain(r["title"]) for r in rows},
-    )
-
-
 def _discover(
     tmdb: Any,
     genre_id: int | None,
@@ -144,7 +127,9 @@ def candidates(
         raise ValueError(f"unknown genre: {genre!r}; valid genres: {', '.join(sorted(GENRES))}")
     if limit <= 0:
         return []
-    excluded_tmdb, excluded_titles = _excluded(conn)
+    excluded_tmdb, excluded_titles = library.excluded_film_ids(
+        conn, include_want=True, include_session_answers=True
+    )
     if genre_key is None and decade is None and person is None:
         pool = build_pool(tmdb, library.seed_films(conn, SEED_LIMIT), excluded_tmdb, excluded_titles)
         if pool is None:

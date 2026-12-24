@@ -4,7 +4,7 @@ import argparse
 import time
 
 from ..config import Config
-from ..core import press_post_launch_key, wait_for_channel
+from ..playback import press_post_launch_key, wait_for_channel
 from ..roku import Roku, RokuError, discover
 from .common import make_roku
 

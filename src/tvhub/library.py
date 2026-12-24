@@ -402,16 +402,43 @@ def seed_films(conn: sqlite3.Connection, limit: int) -> list[sqlite3.Row]:
     ).fetchall()
 
 
-def excluded_keys(conn: sqlite3.Connection, now: str) -> tuple[set[int], set[str]]:
-    rows = conn.execute(
-        """SELECT f.tmdb_id, f.title FROM film f WHERE f.id IN (
-             SELECT film_id FROM diary_entry WHERE lb_sync_state != 'deleted'
-             UNION SELECT film_id FROM seen_film
-             UNION SELECT film_id FROM recommendation_exclusion
-               WHERE kind IN ('seen', 'dismissed') OR expires_at IS NULL OR expires_at > ?)""",
-        (now,),
-    ).fetchall()
-    return {r["tmdb_id"] for r in rows if r["tmdb_id"] is not None}, {plain(r["title"]) for r in rows}
+def excluded_film_ids(
+    conn: sqlite3.Connection,
+    *,
+    include_want: bool = False,
+    include_session_answers: bool = False,
+    include_recommendation_exclusions_after: str | None = None,
+) -> tuple[set[int], set[str]]:
+    """tmdb_ids and normalized titles to exclude from discovery.
+
+    The diary (non-deleted) and seen_film sources are always included. Each flag adds one
+    feature-specific source:
+    - include_want: the watchlist playlist
+    - include_session_answers: seen-session answers
+    - include_recommendation_exclusions_after: the recommender's TTL exclusions, cutoff `now`
+    """
+    sources = [
+        "SELECT film_id FROM diary_entry WHERE lb_sync_state != 'deleted'",
+        "SELECT film_id FROM seen_film",
+    ]
+    params: list[object] = []
+    if include_want:
+        sources.append(
+            "SELECT e.film_id FROM playlist_entry e JOIN playlist p ON p.id = e.playlist_id "
+            "WHERE p.source = 'local' AND p.name = ?"
+        )
+        params.append(WATCHLIST)
+    if include_session_answers:
+        sources.append("SELECT film_id FROM seen_session_answer")
+    if include_recommendation_exclusions_after is not None:
+        sources.append(
+            "SELECT film_id FROM recommendation_exclusion "
+            "WHERE kind IN ('seen', 'dismissed') OR expires_at IS NULL OR expires_at > ?"
+        )
+        params.append(include_recommendation_exclusions_after)
+    sql = "SELECT f.tmdb_id, f.title FROM film f WHERE f.id IN (" + " UNION ".join(sources) + ")"
+    rows = conn.execute(sql, params).fetchall()
+    return ({r["tmdb_id"] for r in rows if r["tmdb_id"] is not None}, {plain(r["title"]) for r in rows})
 
 
 def set_justwatch_match(conn: sqlite3.Connection, film_id: int, justwatch_id: str) -> None:

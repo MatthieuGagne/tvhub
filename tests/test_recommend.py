@@ -671,6 +671,17 @@ def test_profile_uses_diary_ratings_deduped_per_film(tmp_path: Path):
     assert "Other liked films: Beta" in lines
 
 
+def test_profile_appends_taste_summary_from_config(tmp_path: Path):
+    cfg = RecommendConfig(taste_summary="Loves westerns.")
+    engine, _, _ = make_engine(tmp_path, FakeLLM([]), config=cfg)
+    assert "Loves westerns." in engine._build_profile().splitlines()
+
+
+def test_profile_omits_taste_summary_when_unset(tmp_path: Path):
+    engine, _, _ = make_engine(tmp_path, FakeLLM([]))
+    assert not any("Taste summary:" in line for line in engine._build_profile().splitlines())
+
+
 def test_failed_refresh_keeps_previous_ok_batch(tmp_path: Path):
     tmdb = setup_tmdb()
     llm1 = FakeLLM([

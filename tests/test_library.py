@@ -510,7 +510,9 @@ def test_want_films_are_listed_and_not_excluded(tmp_path: Path) -> None:
         film = library.find_or_create_film(conn, title="Wanted", year=1999, tmdb_id=21)
         library.record_session_answer(conn, film, "want", "2026-12-01T00:00:00+00:00")
     assert [(r["tmdb_id"], r["title"]) for r in library.want_films(conn)] == [(21, "Wanted")]
-    tmdb_ids, titles = library.excluded_keys(conn, "2026-12-20T00:00:00+00:00")
+    tmdb_ids, titles = library.excluded_film_ids(
+        conn, include_recommendation_exclusions_after="2026-12-20T00:00:00+00:00"
+    )
     assert 21 not in tmdb_ids and "wanted" not in titles
 
 
