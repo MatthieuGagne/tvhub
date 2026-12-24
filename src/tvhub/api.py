@@ -299,8 +299,8 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.launch_toutv(kind, slug)
 
     @app.get("/api/youtube/search")
-    def youtube_search(q: str = "") -> dict:
-        return {"results": hub.youtube_search(q)}
+    def youtube_search(q: str = "", cursor: str | None = None, limit: int | None = None) -> dict:
+        return hub.youtube_search(q, cursor, _page_limit(limit, 50))
 
     @app.post("/api/youtube/videos/{video_id}/launch")
     def youtube_launch(video_id: str, background: BackgroundTasks) -> dict:

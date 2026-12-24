@@ -839,11 +839,17 @@ class Hub:
         self.roku().launch(channel_id, params)
         return result
 
-    def youtube_search(self, query: str) -> list[dict]:
+    def youtube_search(self, query: str, cursor: str | None = None, limit: int = 30) -> dict:
         query = query.strip()
         if not query:
             raise ValueError("search query is empty")
-        return [asdict(v) for v in self.youtube.search(query)]
+        videos, next_token = self.youtube.search_paged(query, page_token=cursor, max_results=limit)
+        return {
+            "items": [asdict(v) for v in videos],
+            "has_more": next_token is not None,
+            "next": next_token,
+            "total": None,
+        }
 
     def launch_youtube(self, video_id: str) -> dict:
         video_id = video_id.strip()

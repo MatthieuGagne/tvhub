@@ -32,11 +32,27 @@ def test_youtube_search_maps_hits(tmp_path: Path) -> None:
     client, _ = make_client(tmp_path, stub)
     r = client.get("/api/youtube/search", params={"q": "rick"})
     assert r.status_code == 200
-    assert r.json() == {"results": [
+    assert r.json() == {"items": [
         {"video_id": "dQw4w9WgXcQ", "title": "Rick Astley", "channel": "RickAstleyVEVO",
          "thumbnail_url": "https://i.ytimg.com/vi/x/mqdefault.jpg"},
-    ]}
+    ], "has_more": False, "next": None, "total": None}
     assert stub.calls == 1
+
+
+def test_youtube_search_pages_via_cursor(tmp_path: Path) -> None:
+    stub = StubYouTube([YouTubeVideo("dQw4w9WgXcQ", "Rick Astley", "RickAstleyVEVO", "")], next_page_token="PAGE_2")
+    client, _ = make_client(tmp_path, stub)
+    r = client.get("/api/youtube/search", params={"q": "rick"})
+    body = r.json()
+    assert body == {"items": [{"video_id": "dQw4w9WgXcQ", "title": "Rick Astley",
+                                "channel": "RickAstleyVEVO", "thumbnail_url": ""}],
+                    "has_more": True, "next": "PAGE_2", "total": None}
+    stub.next_page_token = None  # simulate end of results on the second page
+    r2 = client.get("/api/youtube/search", params={"q": "rick", "cursor": "PAGE_2"})
+    assert r2.json() == {"items": [{"video_id": "dQw4w9WgXcQ", "title": "Rick Astley",
+                                    "channel": "RickAstleyVEVO", "thumbnail_url": ""}],
+                         "has_more": False, "next": None, "total": None}
+    assert stub.page_tokens == [None, "PAGE_2"]
 
 
 def test_youtube_search_empty_query_is_400(tmp_path: Path) -> None:
