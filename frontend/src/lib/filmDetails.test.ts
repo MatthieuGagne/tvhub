@@ -6,6 +6,7 @@ const none: FilmDetails = {
   overview: null,
   cast: [],
   trailer_key: null,
+  french_title: null,
   genres: [],
   countries: [],
   imdb_score: null,

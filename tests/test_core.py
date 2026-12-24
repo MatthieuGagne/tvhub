@@ -259,20 +259,21 @@ def test_film_details_are_fetched_on_every_open(tmp_path: Path) -> None:
     fid = hub.resolve_ref(TMDB_REF)
     assert hub.film(fid)["details"] == {
         "overview": "The dead rise.", "cast": ["Duane Jones", "Judith O'Dea", "Karl Hardman"],
-        "trailer_key": "yt1", "genres": ("Horror",), "countries": ("US",),
+        "trailer_key": "yt1", "french_title": None, "genres": ("Horror",), "countries": ("US",),
         "imdb_score": 7.8, "imdb_votes": 140000, "tmdb_score": 7.5, "jw_score": 0.91,
     }
     hub.justwatch.film_details = JustWatchDetails(genres=("Drama",))
     expire_film_offers(hub)
     assert hub.film(fid)["details"]["genres"] == ("Drama",)
-    assert hub.tmdb.calls == ["details"] * 3  # resolve_ref, then each open
+    assert hub.tmdb.calls == ["details", "details", "french_title", "details", "french_title"]
 
 
 def test_film_without_tmdb_details_shows_empty_items(env) -> None:
     hub, *_ = env  # no TMDB key: details() fails, JustWatch has nothing
     detail = hub.film_detail(TMDB_REF)
     assert detail["details"] == {
-        "overview": None, "cast": [], "trailer_key": None, "genres": (), "countries": (),
+        "overview": None, "cast": [], "trailer_key": None, "french_title": None,
+        "genres": (), "countries": (),
         "imdb_score": None, "imdb_votes": None, "tmdb_score": None, "jw_score": None,
     }
     assert detail["my_entry"] is None

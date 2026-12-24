@@ -13,6 +13,7 @@
   let playing = $state(false);
 </script>
 
+{#if d.french_title}<div class="muted">{d.french_title}</div>{/if}
 {#if genres}<div class="muted">{genres}</div>{/if}
 {#if countries}<div class="muted">{countries}</div>{/if}
 {#if scores}<div>{scores}</div>{/if}

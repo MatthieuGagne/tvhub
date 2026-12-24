@@ -21,6 +21,7 @@ class StubTmdb:
         self.fail = False
         self.fail_titles: set[str] = set()
         self.calls: list[str] = []
+        self.french_titles: dict[int, str | None] = {}
 
     def _check(self, name: str) -> None:
         self.calls.append(name)
@@ -41,6 +42,10 @@ class StubTmdb:
         if tmdb_id not in self.movies:
             raise TmdbNotFound(f"no movie {tmdb_id}")
         return self.movies[tmdb_id]
+
+    def french_title(self, tmdb_id: int) -> str | None:
+        self._check("french_title")
+        return self.french_titles.get(tmdb_id)
 
     def recommendations(self, tmdb_id: int, page: int = 1) -> list[TmdbMovie]:
         self._check("recommendations")

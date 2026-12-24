@@ -409,6 +409,32 @@ def test_film_lookup_by_tmdb_ref(tmp_path: Path) -> None:
     assert calls == []
 
 
+def test_film_detail_returns_french_title(tmp_path: Path) -> None:
+    tmdb = StubTmdb()
+    tmdb.movies[580175] = TmdbDetails(580175, "Another Round", 2020, 117, "Thomas Vinterberg", None)
+    tmdb.french_titles[580175] = "Alcootest"
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tubi"], tmdb=tmdb)
+    hub.startup()
+    r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:580175"})
+    assert r.status_code == 200
+    assert r.json()["details"]["french_title"] == "Alcootest"
+
+
+def test_film_detail_omits_french_title_when_same_as_english(tmp_path: Path) -> None:
+    tmdb = StubTmdb()
+    tmdb.movies[348] = TmdbDetails(348, "Alien", 1979, 117, "Ridley Scott", None)
+    tmdb.french_titles[348] = "Alien"  # identical to the English title -> not surfaced
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
+              lambda: Roku("x", transport=fake.transport), ["tubi"], tmdb=tmdb)
+    hub.startup()
+    r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:348"})
+    assert r.status_code == 200
+    assert r.json()["details"]["french_title"] is None
+
+
 def test_film_lookup_tmdb_failure_maps_to_502(tmp_path: Path) -> None:
     tmdb = StubTmdb()
     tmdb.fail = True
