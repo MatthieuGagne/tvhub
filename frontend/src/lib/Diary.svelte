@@ -1,30 +1,30 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, describe, type DiaryEntry, type LetterboxdStatus } from './api';
+  import { api, describe, type LetterboxdStatus } from './api';
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
+  import InfiniteSentinel from './InfiniteSentinel.svelte';
   import type { PanelKind } from './filmCard';
   import { filmOpenFromDiaryEntry, type FilmOpen, type FilmOrigin } from './filmOrigin';
-  import { diaryCache } from './listCache.svelte';
+  import { diaryList, diaryCache } from './listCache.svelte';
 
   let { onopen }: { onopen: (open: FilmOpen, origin: FilmOrigin) => void } = $props();
 
-  let entries = $state<DiaryEntry[] | null>(diaryCache.entries);
   let status = $state<LetterboxdStatus | null>(diaryCache.status);
   let error = $state<string | null>(null);
   let busy = $state(false);
   let panel = $state<{ entryId: number; kind: PanelKind } | null>(null);
 
+  const entries = diaryList;
+
   const waiting = $derived((status?.counts.pending ?? 0) + (status?.counts.failed ?? 0));
   const changes = $derived((status?.counts.dirty ?? 0) + (status?.counts.deleted ?? 0));
 
   async function load() {
+    void entries.loadInitial();
     try {
-      const [list, lb] = await Promise.all([api.diary(), api.letterboxdStatus()]);
-      entries = list;
-      status = lb;
-      diaryCache.entries = list;
-      diaryCache.status = lb;
+      status = await api.letterboxdStatus();
+      diaryCache.status = status;
       error = null;
     } catch (e) {
       error = describe(e);
@@ -32,11 +32,13 @@
   }
 
   onMount(() => {
-    if (diaryCache.entries === null) void load();
+    if (entries.items === null) void entries.loadInitial();
+    if (diaryCache.status === null) void load();
   });
 
   async function panelDone() {
     panel = null;
+    entries.reset();
     await load();
   }
 
@@ -67,12 +69,12 @@
   </div>
 {/if}
 {#if error}<div class="card error">{error}</div>{/if}
-{#if entries === null}
+{#if entries.items === null}
   {#if !error}<p class="muted">Loading…</p>{/if}
-{:else if entries.length === 0}
+{:else if entries.items.length === 0}
   <div class="card"><p class="muted">No diary entries yet.</p></div>
 {:else}
-  {#each entries as entry (entry.id)}
+  {#each entries.items as entry (entry.id)}
     <FilmCard
       title={entry.title}
       year={entry.year}
@@ -91,6 +93,9 @@
       {/if}
     </FilmCard>
   {/each}
+  {#if entries.hasMore}
+    <InfiniteSentinel onNearEnd={() => entries.loadMore()} loading={entries.loadingMore} />
+  {/if}
 {/if}
 
 <style>

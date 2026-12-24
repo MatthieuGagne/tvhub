@@ -5,10 +5,7 @@ import { createPagedList, type PagedList } from './pagedList.svelte';
 // and scroll position without a loading flash or a network round-trip. Tab switches clear the caches.
 
 export const playlistsCache = $state<{ items: PlaylistSummary[] | null }>({ items: null });
-export const diaryCache = $state<{ entries: DiaryEntry[] | null; status: LetterboxdStatus | null }>({
-  entries: null,
-  status: null,
-});
+export const diaryCache = $state<{ status: LetterboxdStatus | null }>({ status: null });
 export const recommendedCache = $state<{ data: Recommendations | null }>({ data: null });
 
 export const diaryList = createPagedList<DiaryEntry>((next) => api.diary(next));
@@ -31,7 +28,6 @@ export function playlistEntriesList(id: number) {
 export function clearListCaches() {
   playlistsCache.items = null;
   diaryList.reset();
-  diaryCache.entries = null;
   diaryCache.status = null;
   toutvFilmList.reset();
   toutvSerieList.reset();
