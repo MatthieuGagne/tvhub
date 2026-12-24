@@ -63,4 +63,34 @@ describe('YouTube screen', () => {
     const buttons = [...document.body.querySelectorAll('button')].map((b) => b.textContent);
     expect(buttons).not.toContain('More results');
   });
+
+  it('dedupes overlapping results from the next page', async () => {
+    // YouTube's search index is non-deterministic: page 2 can repeat videos already
+    // on page 1. Keying by video_id must not collide.
+    const DUP: YouTubeVideo = { video_id: 'dQw4w9WgXcQ', title: 'Rick Astley (again)', channel: 'RickAstleyVEVO', thumbnail_url: '' };
+    const search = vi
+      .spyOn(api, 'youtubeSearch')
+      .mockResolvedValueOnce({ items: [HIT], has_more: true, next: 'TOKEN', total: null })
+      .mockResolvedValueOnce({ items: [DUP, HIT2], has_more: false, next: null, total: null });
+
+    const component = mount(YouTube, { target: document.body, props: { tvDown: false } });
+    destroy = () => unmount(component);
+    flushSync();
+
+    const input = document.body.querySelector<HTMLInputElement>('input')!;
+    input.value = 'rick astley';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    document.body.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Rick Astley'));
+
+    const more = [...document.body.querySelectorAll('button')].find((b) => b.textContent === 'More results')!;
+    more.click();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Second Video'));
+
+    // the duplicate is dropped, the new video is added
+    expect(document.body.textContent).toContain('Rick Astley');
+    expect(document.body.textContent).not.toContain('(again)');
+    expect(document.body.textContent).toContain('Second Video');
+  });
 });

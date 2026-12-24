@@ -41,10 +41,12 @@
     busy = true;
     error = '';
     try {
-      const page = await api.youtubeSearch(searchedQuery, next);
-      results = [...(results ?? []), ...page.items];
-      next = page.next;
-      hasMore = page.has_more;
+    const page = await api.youtubeSearch(searchedQuery, next);
+    const seen = new Set((results ?? []).map((v) => v.video_id));
+    const fresh = page.items.filter((v) => !seen.has(v.video_id));
+    results = [...(results ?? []), ...fresh];
+    next = page.next;
+    hasMore = page.has_more;
     } catch (err) {
       error = describe(err);
     } finally {
