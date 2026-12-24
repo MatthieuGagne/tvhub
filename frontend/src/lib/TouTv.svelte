@@ -102,7 +102,7 @@
   }
 </script>
 
-{#if error}<div class="card error">{error}</div>{/if}
+{#if error || current.error}<div class="card error">{error ?? current.error}</div>{/if}
 
 <div class="row">
   <button class:primary={kind === 'film'} onclick={() => selectKind('film')}>Films</button>
@@ -133,7 +133,7 @@
 {/if}
 
 {#if current.items === null}
-  {#if !error}<p class="muted">Loading…</p>{/if}
+  {#if !error && !current.error}<p class="muted">Loading…</p>{/if}
 {:else if filtered.length === 0}
   <div class="card">
     <p class="muted">No {kind === 'film' ? 'films' : 'series'} found</p>
