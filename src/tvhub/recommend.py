@@ -21,9 +21,10 @@ from .config import RecommendConfig, TursoConfig
 from .deepseek import DeepSeekError
 from .errors import Conflict, NotFound
 from .justwatch import JustWatch
-from .models import LogRequest, StreamOffer
+from .models import Link, LogRequest, StreamOffer
 from .pools import SEED_LIMIT, gather
-from .resolver import offered_services, rule_for
+from .pluto import Pluto
+from .resolver import offered_services, rank_services, rule_for
 from .slots import SLOTS, Slot, classify, fill, slot_sizes
 from .taste import DiaryFilm, build_weights, love_seeds, normalized_fits
 from .text import plain
@@ -228,8 +229,10 @@ class RecommendationEngine:
         *,
         now: Callable[[], str] | None = None,
         turso: TursoConfig | None = None,
+        pluto: Pluto | None = None,
     ) -> None:
         self.db_path = db_path
+        self.pluto = pluto if pluto is not None else Pluto()
         self.turso = turso
         self.justwatch = justwatch
         self.tmdb = tmdb
@@ -965,14 +968,14 @@ class RecommendationEngine:
                     if found is None:
                         drops["unresolved"] += 1
                         continue
-                    resolved, _offers = found
+                    resolved, offers = found
                     if resolved.tmdb_id in excluded_tmdb or plain(resolved.title) in excluded_titles:
                         drops["excluded"] += 1
                         continue
                     if resolved.tmdb_id in used:
                         drops["duplicate"] += 1
                         continue
-                    avail = tuple(sid for sid in resolved.available if sid in subscribed)
+                    avail = self._ranked_services(conn, resolved, offers, subscribed)
                     if not avail:
                         drops["unavailable"] += 1
                         continue
@@ -1094,6 +1097,17 @@ class RecommendationEngine:
             available=", ".join(rule_for(sid).name for sid in avail) or None,
             gathered_at=self.now(),
         )
+
+    def _ranked_services(
+        self, conn: sqlite3.Connection, resolved: ResolvedFilm, offers: list[StreamOffer], subscribed: Sequence[str]
+    ) -> tuple[str, ...]:
+        """Subscribed services for a card, in the same order search and the film screen use."""
+        links = [
+            Link(s, cid, mt, "auto", False) for s, (cid, mt) in self.pluto.offer_links(offers, subscribed).items()
+        ]
+        if resolved.tmdb_id is not None:
+            links += library.links_by_tmdb(conn, [resolved.tmdb_id]).get(resolved.tmdb_id, [])
+        return tuple(sid for sid, _ in rank_services(subscribed, links, set(resolved.available)))
 
     def _rank_pool(
         self, rows: Sequence[library.PoolRow], *, degraded: bool = False

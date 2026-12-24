@@ -205,7 +205,7 @@ class Hub:
         rec_config = recommend_config or RecommendConfig()
         llm = deepseek if deepseek is not None else DeepSeekClient(model=rec_config.model)
         self.recommender = RecommendationEngine(
-            db_path, justwatch, self.tmdb, llm, rec_config, now=now, turso=turso
+            db_path, justwatch, self.tmdb, llm, rec_config, now=now, turso=turso, pluto=self.pluto
         )
 
     @property
@@ -279,6 +279,10 @@ class Hub:
             for row in library.list_seen_films(conn):
                 by_title.setdefault((_normalize_title(row["title"]), row["year"]), (None, False))
         results = self.justwatch.search(query)
+        if "pluto" in subscribed:
+            self.pluto.prefetch(
+                link[0] for _, offers in results if (link := links_from_offers(offers).get("pluto")) is not None
+            )
         with self._db() as conn:
             tmdb_ids = {h.tmdb_id for h, _ in results if h.tmdb_id is not None}
             stored = library.links_by_tmdb(conn, tmdb_ids)
@@ -294,23 +298,13 @@ class Hub:
             offered = offered_services(offers)
             if "toutv" in subscribed and hit.tmdb_id in toutv_film_ids:
                 offered.add("toutv")
-            # Pluto needs an HTTP lookup that film detail does per film; without it the offer is open-only.
             current = [
-                Link(s, cid, mt, "auto", False)
-                for s, (cid, mt) in links_from_offers(offers).items() if s != "pluto"
+                Link(s, cid, mt, "auto", False) for s, (cid, mt) in self.pluto.offer_links(offers, subscribed).items()
             ]
             links = current + stored.get(hit.tmdb_id, [])
             names = tuple(rule_for(s).name for s, _ in rank_services(subscribed, links, offered))
             hits.append(replace(hit, available=names))
         return hits
-
-    def _offer_links(self, offers: list, subscribed: Sequence[str]) -> dict[str, tuple[str, str]]:
-        links = links_from_offers(offers)
-        if "pluto" in links:
-            slug, media_type = links.pop("pluto")
-            if "pluto" in subscribed and (content_id := self.pluto.content_id(slug)) is not None:
-                links["pluto"] = (content_id, media_type)
-        return links
 
     def _toutv_film_tmdb_ids(self, *, fetch_if_empty: bool = False) -> set[int]:
         with self._db() as conn:
@@ -419,7 +413,7 @@ class Hub:
             offered.add("toutv")
         with self._db() as conn:
             toutv_slug = library.toutv_slug_for_tmdb(conn, film["tmdb_id"]) if "toutv" in offered else None
-            for service_id, (content_id, media_type) in self._offer_links(offers, subscribed).items():
+            for service_id, (content_id, media_type) in self.pluto.offer_links(offers, subscribed).items():
                 library.upsert_auto_link(conn, film_id, service_id, content_id, media_type)
             if toutv_slug:
                 library.upsert_auto_link(conn, film_id, "toutv", toutv_slug, "movie")

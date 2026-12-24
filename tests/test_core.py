@@ -21,6 +21,7 @@ from tvhub.core import (
 from tvhub.justwatch import JustWatchDetails
 from tvhub.letterboxd import Letterboxd, LbdError
 from tvhub.models import LogRequest, SearchHit, StreamOffer
+from tvhub.pluto import Pluto
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
 from tvhub.tmdb import TmdbDetails
@@ -377,12 +378,19 @@ def test_play_shudder_deep_link_launches_film_directly(tmp_path: Path) -> None:
     assert (s["status"], s["launch_check"], s["plan"], s["film_id"]) == ("playing", "pending", "deep_link", fid)
 
 
-class StubPluto:
+class StubPluto(Pluto):
     def __init__(self, ids: dict[str, str]) -> None:
+        super().__init__()
         self.ids = ids
+        self.lookups: list[str] = []
 
     def content_id(self, slug: str) -> str | None:
-        return self.ids.get(slug)
+        if slug in self._ids:
+            return self._ids[slug]
+        self.lookups.append(slug)
+        if (content_id := self.ids.get(slug)) is not None:
+            self._ids[slug] = content_id
+        return content_id
 
 
 PLUTO_OFFER = StreamOffer("plutotv", "Pluto TV", "https://pluto.tv/on-demand/movies/gift-the-2015-1-1?utm_source=jw")
@@ -896,3 +904,38 @@ def test_search_badge_treats_unresolved_pluto_offer_as_open_only(tmp_path: Path)
     hub.startup()
     [badge] = [h.available for h in hub.search("night")]
     assert badge == ("Tubi", "Pluto TV")
+
+
+def test_search_badge_matches_film_screen_for_unopened_pluto_film(tmp_path: Path) -> None:
+    hit = SearchHit(SEED_TITLE, SEED_YEAR, None, SEED_TMDB, "tm1")
+    offers = (StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"), PLUTO_OFFER)
+    jw = StubJustWatch(offers=list(offers))
+    jw.search = lambda q: [(hit, offers)]
+    fake = FakeRoku()
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), jw,
+              lambda: Roku("x", transport=fake.transport), ["pluto", "tubi"],
+              pluto=StubPluto({"gift-the-2015-1-1": "645d0a1691275e001a8283d7"}))
+    hub.startup()
+    [badge] = [h.available for h in hub.search("gift")]
+    assert badge == ("Pluto TV", "Tubi")
+    seed_slug(hub)
+    detail = hub.film_detail(TMDB_REF)
+    assert tuple(p["service_name"] for p in detail["plans"]) == badge
+
+
+def test_search_looks_up_each_pluto_slug_once(tmp_path: Path) -> None:
+    hits = [
+        (SearchHit(f"Film {i}", 2000 + i, None, 500 + i, f"tm{i}"),
+         (StreamOffer("plutotv", "Pluto TV", f"https://pluto.tv/on-demand/movies/film-{i}"),))
+        for i in range(3)
+    ]
+    jw = StubJustWatch()
+    jw.search = lambda q: hits
+    fake = FakeRoku()
+    pluto = StubPluto({f"film-{i}": f"{i:024x}" for i in range(3)})
+    hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), jw,
+              lambda: Roku("x", transport=fake.transport), ["pluto"], pluto=pluto)
+    hub.startup()
+    hub.search("film")
+    hub.search("film")
+    assert sorted(pluto.lookups) == ["film-0", "film-1", "film-2"]
