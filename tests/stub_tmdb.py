@@ -7,7 +7,7 @@ class StubTmdb:
     def __init__(self) -> None:
         self.movies: dict[int, TmdbDetails] = {}
         self.search_results: dict[str, list[TmdbMovie]] = {}
-        self.fr_search_results: dict[str, list[TmdbMovie]] = {}
+        self.fr_ca_search_results: dict[str, list[TmdbMovie]] = {}
         self.recs: dict[int, list[TmdbMovie]] = {}
         self.rec_pages: dict[tuple[int, int], list[TmdbMovie]] = {}
         self.rec_calls: list[tuple[int, int]] = []
@@ -31,7 +31,7 @@ class StubTmdb:
         self._check("search")
         if title in self.fail_titles:
             raise TmdbError(f"search failed for {title}")
-        hits = self.fr_search_results.get(title, []) if language == "fr" else self.search_results.get(title, [])
+        hits = self.fr_ca_search_results.get(title, []) if language == "fr-CA" else self.search_results.get(title, [])
         if year is None:
             return hits
         return [m for m in hits if m.year is None or m.year == year]
