@@ -613,6 +613,54 @@ def test_remove_film_from_playlist_errors(setup, tmp_path: Path) -> None:
 
 
 
+def test_create_rename_and_delete_playlist(setup) -> None:
+    client, _ = setup
+    r = client.post("/api/playlists", json={"name": "Noir", "description": "heists"})
+    assert r.status_code == 200
+    pid = r.json()["id"]
+    assert r.json()["name"] == "Noir"
+    r = client.patch(f"/api/playlists/{pid}", json={"name": "Heists"})
+    assert (r.status_code, r.json()["name"]) == (200, "Heists")
+    assert client.delete(f"/api/playlists/{pid}").json() == {"deleted": True}
+    assert client.get(f"/api/playlists/{pid}").status_code == 404
+
+
+def test_create_playlist_requires_name(setup) -> None:
+    client, _ = setup
+    r = client.post("/api/playlists", json={"name": "   "})
+    assert (r.status_code, r.json()["error"]) == (400, "bad_request")
+
+
+def test_update_and_delete_missing_playlist_404(setup) -> None:
+    client, _ = setup
+    assert client.patch("/api/playlists/999", json={"name": "X"}).status_code == 404
+    assert client.delete("/api/playlists/999").status_code == 404
+
+
+def test_move_film_in_playlist(setup, tmp_path: Path) -> None:
+    client, _ = setup
+    conn = db.connect(tmp_path / "t.db")
+    with conn:
+        ids = [
+            library.find_or_create_film(conn, title=t, year=1995, letterboxd_slug=t.lower())
+            for t in ("Heat", "Ronin", "Thief")
+        ]
+        pid = conn.execute("INSERT INTO playlist (name, source) VALUES ('P', 'local')").lastrowid
+        for pos, fid in enumerate(ids):
+            conn.execute(
+                "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, ?, ?)",
+                (pid, fid, pos, "2026-01-01T00:00:00+00:00"),
+            )
+    conn.close()
+    r = client.post(f"/api/playlists/{pid}/films/{ids[2]}/move", json={"position": 0})
+    assert (r.status_code, r.json()) == (200, {"moved": True})
+    entries = client.get(f"/api/playlists/{pid}").json()["items"]
+    assert [e["letterboxd_slug"] for e in entries] == ["thief", "heat", "ronin"]
+    # missing film / playlist
+    assert client.post(f"/api/playlists/{pid}/films/999/move", json={"position": 0}).status_code == 404
+    assert client.post(f"/api/playlists/999/films/{ids[0]}/move", json={"position": 0}).status_code == 404
+
+
 def test_log_film_creates_diary_entry_and_marks_seen(setup, tmp_path: Path) -> None:
     client, _ = setup
     fid = film_id(client)

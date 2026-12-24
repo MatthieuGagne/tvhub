@@ -85,6 +85,60 @@ def test_add_playlist_entry_appends_once(conn) -> None:
     assert added_at == NOW  # a repeat add leaves the existing entry alone
 
 
+def test_create_and_rename_playlist(conn) -> None:
+    with conn:
+        pid = library.create_playlist(conn, "Noir", "heist classics")
+        assert library.get_playlist(conn, pid)["source"] == "local"
+        assert library.rename_playlist(conn, pid, "Heist night") is True
+    row = library.get_playlist(conn, pid)
+    assert (row["name"], row["description"]) == ("Heist night", "heist classics")
+    assert library.rename_playlist(conn, 999, "x") is False
+
+
+def test_delete_playlist_removes_its_entries(conn) -> None:
+    with conn:
+        film = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
+        pid = library.create_playlist(conn, "Doomed", None)
+        library.add_playlist_entry(conn, pid, film, NOW)
+        assert library.delete_playlist(conn, pid) is True
+    assert conn.execute("SELECT COUNT(*) FROM playlist_entry WHERE playlist_id = ?", (pid,)).fetchone()[0] == 0
+    assert library.get_playlist(conn, pid) is None
+    assert library.delete_playlist(conn, pid) is False
+
+
+def test_move_playlist_entry_reorders(conn) -> None:
+    with conn:
+        films = [
+            library.find_or_create_film(conn, title=t, year=1995, letterboxd_slug=t.lower())
+            for t in ("Heat", "Ronin", "Thief")
+        ]
+        pid = library.create_playlist(conn, "Reorder", None)
+        for f in films:
+            library.add_playlist_entry(conn, pid, f, NOW)
+        # move last (Thief) to front
+        assert library.move_playlist_entry(conn, pid, films[2], 0) is True
+    assert [e["letterboxd_slug"] for e in library.playlist_entries(conn, pid)] == ["thief", "heat", "ronin"]
+    with conn:
+        # move first back to the end (position 2)
+        assert library.move_playlist_entry(conn, pid, films[2], 2) is True
+    assert [e["letterboxd_slug"] for e in library.playlist_entries(conn, pid)] == ["heat", "ronin", "thief"]
+    with conn:
+        assert library.move_playlist_entry(conn, pid, 999, 0) is False
+
+
+def test_move_playlist_entry_clamps_position(conn) -> None:
+    with conn:
+        films = [
+            library.find_or_create_film(conn, title=t, year=1995, letterboxd_slug=t.lower())
+            for t in ("Heat", "Ronin", "Thief")
+        ]
+        pid = library.create_playlist(conn, "Clamp", None)
+        for f in films:
+            library.add_playlist_entry(conn, pid, f, NOW)
+        library.move_playlist_entry(conn, pid, films[0], 99)  # past the end -> last
+    assert [e["letterboxd_slug"] for e in library.playlist_entries(conn, pid)] == ["ronin", "thief", "heat"]
+
+
 def test_sync_services_seeds_only_on_fresh_db(conn) -> None:
     tubi = library.get_service(conn, "tubi")
     assert (tubi.subscribed, tubi.priority, tubi.channel_id) == (True, 0, "41468")
