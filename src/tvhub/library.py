@@ -20,8 +20,8 @@ WATCHLIST = "Watchlist"
 _TOUTV_COLUMNS = "kind, slug, key, title, info, tier, image_url, tmdb_id, year, poster_url"
 
 _SESSION_SELECT = (
-    "SELECT s.*, f.title, f.year, f.runtime, f.poster_url, f.letterboxd_slug, sv.roku_channel_id AS channel_id"
-    " FROM play_session s JOIN film f ON f.id = s.film_id LEFT JOIN service sv ON sv.id = s.service_id"
+    "SELECT s.*, f.title, f.year, f.runtime, f.poster_url, f.letterboxd_slug"
+    " FROM play_session s JOIN film f ON f.id = s.film_id"
 )
 
 
@@ -491,12 +491,18 @@ def mark_verified(conn: sqlite3.Connection, film_id: int, service_id: str, sourc
 
 
 def create_session(
-    conn: sqlite3.Connection, film_id: int, service_id: str, plan_kind: str, now: str, manual: bool = False
+    conn: sqlite3.Connection,
+    film_id: int,
+    service_id: str | None,
+    plan_kind: str,
+    now: str,
+    manual: bool = False,
+    channel_id: str | None = None,
 ) -> int:
     cur = conn.execute(
-        """INSERT INTO play_session (film_id, service_id, plan, status, started_at, launch_check, manual)
-           VALUES (?, ?, ?, 'playing', ?, 'pending', ?)""",
-        (film_id, service_id, plan_kind, now, int(manual)),
+        """INSERT INTO play_session (film_id, service_id, plan, status, started_at, launch_check, manual, channel_id)
+           VALUES (?, ?, ?, 'playing', ?, 'pending', ?, ?)""",
+        (film_id, service_id, plan_kind, now, int(manual), channel_id),
     )
     return cur.lastrowid
 

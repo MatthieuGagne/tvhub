@@ -459,7 +459,9 @@ class Hub:
         if not self.remote:
             self.roku().launch(plan.channel_id, self._launch_params(plan))
         with self._db() as conn:
-            session_id = library.create_session(conn, film_id, service_id, plan.kind, self.now())
+            session_id = library.create_session(
+                conn, film_id, service_id, plan.kind, self.now(), channel_id=plan.channel_id
+            )
         return session_id, plan
 
     @staticmethod
@@ -562,18 +564,22 @@ class Hub:
         return {"open": open_session, "continue_watching": [dict(r) for r in keep]}
 
     def attach(self, film_id: int, channel_id: str) -> dict:
-        """Record that `film_id` is what the TV shows on `channel_id`, which tvhub did not launch."""
+        """Record that `film_id` is what the TV shows on `channel_id`, which tvhub did not launch.
+
+        The channel may be any Roku app: a known service (subscribed or not) links to it, an untracked
+        app stores only the raw channel id with no service.
+        """
         with self._db() as conn:
             if library.get_film(conn, film_id) is None:
                 raise NotFound(f"film {film_id}")
             service = next(
-                (s for s in library.list_services(conn, subscribed_only=True) if s.channel_id == channel_id), None
+                (s for s in library.list_services(conn) if s.channel_id == channel_id), None
             )
-            if service is None:
-                raise Conflict(f"no subscribed service plays on channel {channel_id}")
             now = self.now()
             library.close_open_sessions(conn, "unfinished", now)
-            session_id = library.create_session(conn, film_id, service.id, "open", now, manual=True)
+            session_id = library.create_session(
+                conn, film_id, service.id if service else None, "open", now, manual=True, channel_id=channel_id
+            )
             library.set_launch_check(conn, session_id, "ok")  # nothing was launched, so nothing to verify
         return self.session(session_id)
 

@@ -162,6 +162,28 @@ def test_migrate_v11_finishes_open_sessions_logged_on_local_date(tmp_path: Path)
     assert statuses == ["finished", "playing"]
 
 
+def test_migrate_v13_stores_channel_and_allows_null_service(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "t.db")
+    conn.execute("INSERT INTO film (title, fetched_at) VALUES ('Titane', ?)", (STUB,))
+    conn.execute("INSERT INTO service (id, name, roku_channel_id) VALUES ('tubi', 'Tubi', '41468')")
+    conn.execute(
+        "INSERT INTO play_session (film_id, service_id, plan, status, started_at, launch_check) "
+        "VALUES (1, 'tubi', 'open', 'playing', '2026-12-22T03:46:17+00:00', 'ok')"
+    )
+    conn.execute("UPDATE schema_version SET version = 12")
+    conn.commit()
+    conn.close()
+    conn = db.connect(tmp_path / "t.db")
+    row = conn.execute("SELECT service_id, channel_id FROM play_session WHERE id = 1").fetchone()
+    assert (row[0], row[1]) == ("tubi", "41468")  # channel copied from the service
+    # service_id is now nullable: a match on an untracked app stores only its channel.
+    conn.execute(
+        "INSERT INTO play_session (film_id, service_id, plan, status, started_at, launch_check, channel_id) "
+        "VALUES (1, NULL, 'open', 'playing', '2026-12-22T04:00:00+00:00', 'ok', '999999')"
+    )
+    conn.commit()
+
+
 def test_migrate_v7_to_v8_drops_genre_penalty(tmp_path: Path) -> None:
     path = tmp_path / "v7.db"
     _make_v6_database(path)

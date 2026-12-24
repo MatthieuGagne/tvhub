@@ -12,7 +12,6 @@ const SESSIONS_POLL_MS = 10_000;
 class NowPlayingStore {
   tvNow = $state<TvNow | null>(null);
   sessions = $state<CurrentSessions | null>(null);
-  subscribed = $state<string[]>([]);
   /** null until the first check answers. */
   tvStatus = $state<HeaderTv | null>(null);
   /** The status check itself failed (backend unreachable, bad token). */
@@ -29,7 +28,7 @@ class NowPlayingStore {
   );
   sessionsError = $state<string | null>(null);
   now = $state(Date.now());
-  view: NowView = $derived(deriveNow(this.tvNow, this.sessions, this.subscribed, this.now));
+  view: NowView = $derived(deriveNow(this.tvNow, this.sessions, this.now));
 
   #users = 0;
   #timers: ReturnType<typeof setInterval>[] = [];
@@ -38,7 +37,6 @@ class NowPlayingStore {
   /** Start polling while at least one component is mounted; returns the cleanup for `onMount`. */
   start(): () => void {
     if (this.#users++ === 0) {
-      void this.#loadSubscribed();
       void this.pollTv();
       void this.refreshSessions();
       this.#timers = [
@@ -60,14 +58,6 @@ class NowPlayingStore {
     void this.pollTv();
     void this.refreshSessions();
   };
-
-  async #loadSubscribed() {
-    try {
-      this.subscribed = (await api.remoteContext()).subscribed_channels;
-    } catch {
-      // Without it "What's this?" stays hidden; the next start() retries.
-    }
-  }
 
   /** One check feeds every screen: the header, the strip and Now Playing read the same status. */
   async pollTv() {

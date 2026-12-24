@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS diary_entry (
 CREATE TABLE IF NOT EXISTS play_session (
     id INTEGER PRIMARY KEY,
     film_id INTEGER NOT NULL REFERENCES film(id),
-    service_id TEXT NOT NULL REFERENCES service(id),
+    service_id TEXT REFERENCES service(id),
     plan TEXT NOT NULL CHECK (plan IN ('deep_link', 'search', 'open')),
     status TEXT NOT NULL CHECK (status IN ('playing', 'finished', 'unfinished', 'not_watched')),
     started_at TEXT NOT NULL,
@@ -72,7 +72,8 @@ CREATE TABLE IF NOT EXISTS play_session (
     duration_s INTEGER,
     launch_check TEXT NOT NULL CHECK (launch_check IN ('pending', 'ok', 'failed')),
     diary_entry_id INTEGER REFERENCES diary_entry(id),
-    manual INTEGER NOT NULL DEFAULT 0  -- matched by hand ("Match a film"), not launched by tvhub
+    manual INTEGER NOT NULL DEFAULT 0,  -- matched by hand ("Match a film"), not launched by tvhub
+    channel_id TEXT  -- the Roku channel the session is matched to; NULL only for legacy rows
 );
 CREATE TABLE IF NOT EXISTS playlist (
     id INTEGER PRIMARY KEY,
@@ -195,7 +196,7 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 
 def _migrate_v7(conn: Any) -> None:
@@ -352,11 +353,49 @@ def _migrate_v12(conn: Any) -> None:
     conn.execute("UPDATE schema_version SET version = 12")
 
 
+def _migrate_v13(conn: Any) -> None:
+    """Store the matched Roku channel on each session and let `service_id` be NULL.
+
+    A "Match a film" on an app tvhub does not track has no `service` row to point at (#134), so the
+    session now carries its own `channel_id` and the service becomes optional. Existing rows copy
+    their service's channel over.
+    """
+    conn.executescript(
+        """
+        CREATE TABLE play_session_new (
+            id INTEGER PRIMARY KEY,
+            film_id INTEGER NOT NULL REFERENCES film(id),
+            service_id TEXT REFERENCES service(id),
+            plan TEXT NOT NULL CHECK (plan IN ('deep_link', 'search', 'open')),
+            status TEXT NOT NULL CHECK (status IN ('playing', 'finished', 'unfinished', 'not_watched')),
+            started_at TEXT NOT NULL,
+            ended_at TEXT,
+            last_position_s INTEGER,
+            duration_s INTEGER,
+            launch_check TEXT NOT NULL CHECK (launch_check IN ('pending', 'ok', 'failed')),
+            diary_entry_id INTEGER REFERENCES diary_entry(id),
+            manual INTEGER NOT NULL DEFAULT 0,
+            channel_id TEXT
+        );
+        INSERT INTO play_session_new
+            (id, film_id, service_id, plan, status, started_at, ended_at, last_position_s,
+             duration_s, launch_check, diary_entry_id, manual, channel_id)
+        SELECT s.id, s.film_id, s.service_id, s.plan, s.status, s.started_at, s.ended_at, s.last_position_s,
+               s.duration_s, s.launch_check, s.diary_entry_id, s.manual, sv.roku_channel_id
+        FROM play_session s LEFT JOIN service sv ON sv.id = s.service_id;
+        DROP TABLE play_session;
+        ALTER TABLE play_session_new RENAME TO play_session;
+        UPDATE schema_version SET version = 13;
+        """
+    )
+
+
 # Forward migrations, keyed by the schema version they bring the database TO.
 # To add a migration, bump SCHEMA_VERSION and add an entry here; init_schema runs every entry
 # above the database's current version in order. Each migration must update schema_version itself.
 MIGRATIONS: dict[int, Callable[[Any], None]] = {
     7: _migrate_v7, 8: _migrate_v8, 9: _migrate_v9, 10: _migrate_v10, 11: _migrate_v11, 12: _migrate_v12,
+    13: _migrate_v13,
 }
 
 
