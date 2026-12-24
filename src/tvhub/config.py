@@ -55,6 +55,7 @@ class RecommendConfig:
     chunk_size: int = 10
     refill_budget: int = 100
     pool_max_age_days: int = 60
+    taste_summary: str = ""
 
 
 @dataclass(frozen=True)
@@ -124,6 +125,7 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         chunk_size=int(rec.get("chunk_size", rec_defaults.chunk_size)),
         refill_budget=int(rec.get("refill_budget", rec_defaults.refill_budget)),
         pool_max_age_days=int(rec.get("pool_max_age_days", rec_defaults.pool_max_age_days)),
+        taste_summary=str(rec.get("taste_summary", rec_defaults.taste_summary)),
     )
     turso = None
     if (section := data.get("turso")) is not None:

@@ -721,18 +721,8 @@ class RecommendationEngine:
         if liked_films:
             names = ", ".join(str(f["title"]) for f in liked_films[:20])
             lines.append(f"Other liked films: {names}")
-        lines.append(
-            "Taste summary: rates generously (4 stars is typical; 3 is a mild letdown). Core love is "
-            "1970s-90s genre cinema with an auteur's hand: Carpenter, Cronenberg-adjacent body horror, "
-            "Lynch, the Coens, Scorsese, Tarantino, Kubrick, P.T. Anderson, Verhoeven, Miller. Equally at "
-            "home in severe art-house (Bergman, von Trier, Kieślowski) and landmark anime (Akira, Ghost in "
-            "the Shell, Evangelion). Loves gonzo splatter and practical effects (Braindead, Evil Dead II, "
-            "Battle Royale), muscular action with personality (Mad Max 2, Die Hard, First Blood, John Wick), "
-            "and sincere crowd-pleasers. Enjoys cheap schlock and B-movies without needing them to be good. "
-            "Lukewarm on late franchise sequels, sentimental fantasy, and slow, polished modern "
-            "'elevated' arthouse/horror (Aftersun, The Lighthouse, It Follows, Ad Astra). "
-            "Favour bold deep cuts with a distinctive director over safe famous titles."
-        )
+        if self.config.taste_summary:
+            lines.append(self.config.taste_summary)
         return "\n".join(lines)
 
     def _propose(self, profile: str) -> list[tuple[str, int | None, str]]:
