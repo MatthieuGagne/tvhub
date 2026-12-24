@@ -698,6 +698,24 @@ def test_refresh_matches_single_and_ambiguous_and_unmatched_titles(tmp_path: Pat
     assert rows["unmatched"] == (None, None, None)
 
 
+def test_refresh_matches_french_translation_via_language_fr(tmp_path: Path) -> None:
+    # "Une éducation" is a pure French translation of "An Education": the en-US search
+    # returns only the English title, so it's retried with language=fr.
+    tmdb = StubTmdb()
+    tmdb.search_results["Une éducation"] = [
+        TmdbMovie(12049, "An Education", 2009, poster_path="/edu.jpg", original_title="An Education")
+    ]
+    tmdb.fr_search_results["Une éducation"] = [
+        TmdbMovie(12049, "Une éducation", 2009, poster_path="/edu.jpg", original_title="An Education")
+    ]
+    stub = StubTouTv([_film("Une éducation")])
+    hub = _hub_toutv(tmp_path, stub, tmdb)
+    hub.refresh_toutv_titles()
+    with hub._db() as conn:
+        rows = {r["slug"]: (r["tmdb_id"], r["year"]) for r in library.list_toutv_titles(conn, "film")}
+    assert rows["une-éducation"] == (12049, 2009)
+
+
 def test_refresh_matches_via_original_title(tmp_path: Path) -> None:
     # French-original film whose TMDB title is English; matched via original_title.
     tmdb = StubTmdb()
