@@ -300,6 +300,61 @@ def remove_watched_from_playlists(conn: sqlite3.Connection, film_id: int) -> int
     return sum(remove_playlist_entry(conn, pid, film_id) for pid in ids)
 
 
+def create_playlist(conn: sqlite3.Connection, name: str, description: str | None) -> int:
+    """Create a local playlist; returns its id."""
+    cur = conn.execute(
+        "INSERT INTO playlist (name, description, source) VALUES (?, ?, 'local')",
+        (name, description),
+    )
+    return cur.lastrowid
+
+
+def rename_playlist(conn: sqlite3.Connection, playlist_id: int, name: str) -> bool:
+    cur = conn.execute("UPDATE playlist SET name = ? WHERE id = ?", (name, playlist_id))
+    return cur.rowcount == 1
+
+
+def delete_playlist(conn: sqlite3.Connection, playlist_id: int) -> bool:
+    """Delete the playlist and its entries; True when the playlist existed."""
+    conn.execute("DELETE FROM playlist_entry WHERE playlist_id = ?", (playlist_id,))
+    cur = conn.execute("DELETE FROM playlist WHERE id = ?", (playlist_id,))
+    return cur.rowcount == 1
+
+
+def move_playlist_entry(conn: sqlite3.Connection, playlist_id: int, film_id: int, new_position: int) -> bool:
+    """Move `film_id` to `new_position`, renumbering the others; False when it is absent."""
+    row = conn.execute(
+        "SELECT position FROM playlist_entry WHERE playlist_id = ? AND film_id = ?",
+        (playlist_id, film_id),
+    ).fetchone()
+    if row is None:
+        return False
+    old = row["position"]
+    count = conn.execute(
+        "SELECT COUNT(*) FROM playlist_entry WHERE playlist_id = ?", (playlist_id,)
+    ).fetchone()[0]
+    new_position = max(0, min(new_position, count - 1))
+    if new_position == old:
+        return True
+    if new_position < old:
+        conn.execute(
+            "UPDATE playlist_entry SET position = position + 1 "
+            "WHERE playlist_id = ? AND position >= ? AND position < ?",
+            (playlist_id, new_position, old),
+        )
+    else:
+        conn.execute(
+            "UPDATE playlist_entry SET position = position - 1 "
+            "WHERE playlist_id = ? AND position > ? AND position <= ?",
+            (playlist_id, old, new_position),
+        )
+    conn.execute(
+        "UPDATE playlist_entry SET position = ? WHERE playlist_id = ? AND film_id = ?",
+        (new_position, playlist_id, film_id),
+    )
+    return True
+
+
 def list_diary(conn: sqlite3.Connection, offset: int = 0, limit: int | None = None) -> list[sqlite3.Row]:
     sql = (
         "SELECT d.*, f.title, f.year, f.letterboxd_slug, f.poster_url"

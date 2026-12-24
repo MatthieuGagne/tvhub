@@ -63,6 +63,19 @@ class AddFilmBody(BaseModel):
     film_id: int
 
 
+class CreatePlaylistBody(BaseModel):
+    name: str
+    description: str | None = None
+
+
+class UpdatePlaylistBody(BaseModel):
+    name: str | None = None
+
+
+class MoveFilmBody(BaseModel):
+    position: int
+
+
 class CloseBody(BaseModel):
     status: Literal["unfinished", "not_watched"]
 
@@ -233,6 +246,23 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         result = hub.remove_from_playlist(playlist_id, film_id)
         background.add_task(hub.sync_letterboxd_quietly)
         return result
+
+    @app.post("/api/playlists")
+    def create_playlist(body: CreatePlaylistBody) -> dict:
+        return hub.create_playlist(body.name, body.description)
+
+    @app.patch("/api/playlists/{playlist_id}")
+    def update_playlist(playlist_id: int, body: UpdatePlaylistBody) -> dict:
+        return hub.update_playlist(playlist_id, body.name)
+
+    @app.delete("/api/playlists/{playlist_id}")
+    def delete_playlist(playlist_id: int) -> dict:
+        hub.delete_playlist(playlist_id)
+        return {"deleted": True}
+
+    @app.post("/api/playlists/{playlist_id}/films/{film_id}/move")
+    def move_film(playlist_id: int, film_id: int, body: MoveFilmBody) -> dict:
+        return hub.move_playlist_entry(playlist_id, film_id, body.position)
 
     @app.get("/api/diary")
     def diary(offset: int = 0, limit: int | None = None) -> dict:

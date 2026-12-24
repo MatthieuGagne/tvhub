@@ -693,6 +693,40 @@ class Hub:
                 raise NotFound(f"film {film_id} in playlist {playlist_id}")
         return {"removed": True}
 
+    def create_playlist(self, name: str, description: str | None = None) -> dict:
+        name = name.strip()
+        if not name:
+            raise ValueError("playlist name cannot be empty")
+        with self._db() as conn:
+            playlist_id = library.create_playlist(conn, name, description)
+            row = library.get_playlist(conn, playlist_id)
+        return dict(row)
+
+    def update_playlist(self, playlist_id: int, name: str | None = None) -> dict:
+        with self._db() as conn:
+            if library.get_playlist(conn, playlist_id) is None:
+                raise NotFound(f"playlist {playlist_id}")
+            if name is not None:
+                name = name.strip()
+                if not name:
+                    raise ValueError("playlist name cannot be empty")
+                library.rename_playlist(conn, playlist_id, name)
+            row = library.get_playlist(conn, playlist_id)
+        return dict(row)
+
+    def delete_playlist(self, playlist_id: int) -> None:
+        with self._db() as conn:
+            if not library.delete_playlist(conn, playlist_id):
+                raise NotFound(f"playlist {playlist_id}")
+
+    def move_playlist_entry(self, playlist_id: int, film_id: int, position: int) -> dict:
+        with self._db() as conn:
+            if library.get_playlist(conn, playlist_id) is None:
+                raise NotFound(f"playlist {playlist_id}")
+            if not library.move_playlist_entry(conn, playlist_id, film_id, position):
+                raise NotFound(f"film {film_id} in playlist {playlist_id}")
+        return {"moved": True}
+
     def diary(self, offset: int = 0, limit: int | None = None) -> dict:
         with self._db() as conn:
             rows = library.list_diary(conn, offset, limit)
