@@ -1,7 +1,6 @@
 """FastAPI routes. Thin: every route delegates to Hub."""
 
 import hmac
-from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -167,8 +166,8 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.film(film_id)
 
     @app.get("/api/search")
-    def search(q: str = "") -> dict:
-        return {"results": [asdict(hit) for hit in hub.search(q)]}
+    def search(q: str = "", cursor: str | None = None, limit: int | None = None) -> dict:
+        return hub.search_paged(q, cursor, _page_limit(limit, 50))
 
     @app.post("/api/films/{film_id}/play")
     def play(film_id: int, body: PlayBody, background: BackgroundTasks) -> dict:

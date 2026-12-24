@@ -26,7 +26,7 @@ def test_whole_app_without_letterboxd(tmp_path: Path) -> None:
               ["tubi"], sleep=lambda s: None, tmdb=tmdb)
     hub.startup()
     client = TestClient(create_app(hub))
-    result = client.get("/api/search", params={"q": "charade"}).json()["results"][0]
+    result = client.get("/api/search", params={"q": "charade"}).json()["items"][0]
     tmdb.movies[result["tmdb_id"]] = TmdbDetails(
         result["tmdb_id"], result["title"], result["year"], 90, "Someone", None
     )

@@ -274,6 +274,19 @@ class Hub:
         return datetime.fromisoformat(self.now()) - datetime.fromisoformat(fetched_at) > FILM_CACHE_TTL
 
     def search(self, query: str) -> list[SearchHit]:
+        hits, _, _ = self._search(query, first=10, after=None)
+        return hits
+
+    def search_paged(self, query: str, cursor: str | None = None, limit: int = 30) -> dict:
+        hits, has_more, end_cursor = self._search(query, first=limit, after=cursor)
+        return {
+            "items": [asdict(h) for h in hits],
+            "has_more": has_more,
+            "next": end_cursor,
+            "total": None,
+        }
+
+    def _search(self, query: str, first: int, after: str | None) -> tuple[list[SearchHit], bool, str | None]:
         query = query.strip()
         if not query:
             raise ValueError("search query is empty")
@@ -289,7 +302,7 @@ class Hub:
                 by_title[(_normalize_title(row["title"]), row["year"])] = status
             for row in library.list_seen_films(conn):
                 by_title.setdefault((_normalize_title(row["title"]), row["year"]), (None, False))
-        results = self.justwatch.search(query)
+        results, has_more, end_cursor = self.justwatch.search_paged(query, first=first, after=after)
         if "pluto" in subscribed:
             self.pluto.prefetch(
                 link[0] for _, offers in results if (link := links_from_offers(offers).get("pluto")) is not None
@@ -315,7 +328,7 @@ class Hub:
             links = current + stored.get(hit.tmdb_id, [])
             names = tuple(rule_for(s).name for s, _ in rank_services(subscribed, links, offered))
             hits.append(replace(hit, available=names))
-        return hits
+        return hits, has_more, end_cursor
 
     def _toutv_film_tmdb_ids(self, *, fetch_if_empty: bool = False) -> set[int]:
         with self._db() as conn:

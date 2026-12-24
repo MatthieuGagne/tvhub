@@ -235,14 +235,49 @@ def test_search_returns_results(tmp_path: Path) -> None:
     client = make_client(tmp_path, runner, jw)
     r = client.get("/api/search", params={"q": " charade "})
     assert r.status_code == 200
-    assert r.json() == {"results": [{
+    assert r.json() == {"items": [{
         "title": "Charade", "year": 1963,
         "poster_url": "https://images.justwatch.com/poster/1/s332/charade.jpg",
         "tmdb_id": 4808, "justwatch_id": "tm28600",
         "available": [],
         "seen": False, "rating": None, "liked": False,
-    }]}
+    }], "has_more": False, "next": None, "total": None}
     assert jw.search_calls == ["charade"]
+
+
+def test_search_pages_via_cursor(tmp_path: Path) -> None:
+    hits = [SearchHit(f"Night {n}", 1982, None, 1000 + n, f"tm{n}") for n in range(10)]
+    page2 = SearchHit("Night 10", 1982, None, 1010, "tm10")
+
+    class PagedJustWatch(StubJustWatch):
+        def __init__(self) -> None:
+            super().__init__(search_results=hits)
+            self.paged_calls: list[tuple[str, int, str | None]] = []
+
+        def search_paged(
+            self, query: str, first: int = 30, after: str | None = None
+        ) -> tuple[list[tuple[SearchHit, tuple[StreamOffer, ...]]], bool, str | None]:
+            self.paged_calls.append((query, first, after))
+            if after is None:
+                return [(hit, ()) for hit in hits], True, "CURSOR_1"
+            return [(page2, ())], False, None
+
+    jw = PagedJustWatch()
+    client = make_client(tmp_path, runner, jw)
+    r = client.get("/api/search", params={"q": "night", "limit": 10})
+    body = r.json()
+    assert len(body["items"]) == 10
+    assert body["has_more"] is True
+    assert body["next"] == "CURSOR_1"
+    assert body["total"] is None
+    assert jw.paged_calls == [("night", 10, None)]
+    r2 = client.get("/api/search", params={"q": "night", "cursor": body["next"]})
+    body2 = r2.json()
+    assert body2["items"][0]["tmdb_id"] == 1010
+    assert body2["items"][0]["tmdb_id"] != body["items"][0]["tmdb_id"]
+    assert body2["has_more"] is False
+    assert body2["next"] is None
+    assert jw.paged_calls[-1] == ("night", 30, "CURSOR_1")
 
 
 def test_search_marks_seen_films_with_rating_and_like(tmp_path: Path) -> None:
@@ -272,7 +307,7 @@ def test_search_marks_seen_films_with_rating_and_like(tmp_path: Path) -> None:
     conn.commit()
     conn.close()
 
-    results = client.get("/api/search", params={"q": "x"}).json()["results"]
+    results = client.get("/api/search", params={"q": "x"}).json()["items"]
     assert [(h["seen"], h["rating"], h["liked"]) for h in results] == [
         (True, 4.5, True), (True, None, False), (True, None, False), (False, None, False),
     ]
@@ -299,7 +334,7 @@ def test_search_ignores_deleted_diary_entries(tmp_path: Path) -> None:
     library.delete_diary_entry(conn, gone)
     conn.commit()
     conn.close()
-    results = client.get("/api/search", params={"q": "x"}).json()["results"]
+    results = client.get("/api/search", params={"q": "x"}).json()["items"]
     assert [(h["seen"], h["rating"], h["liked"]) for h in results] == [
         (True, 3.0, True), (False, None, False),
     ]
@@ -307,7 +342,9 @@ def test_search_ignores_deleted_diary_entries(tmp_path: Path) -> None:
 
 def test_search_marks_subscribed_services_and_toutv_catalog_matches(tmp_path: Path) -> None:
     class SearchJustWatch(StubJustWatch):
-        def search(self, query: str) -> list[tuple[SearchHit, tuple[StreamOffer, ...]]]:
+        def search_paged(
+            self, query: str, first: int = 30, after: str | None = None
+        ) -> tuple[list[tuple[SearchHit, tuple[StreamOffer, ...]]], bool, str | None]:
             self.search_calls.append(query)
             return [
                 (SearchHit("TOOTSIE", 1982, None, 10661, "tm10661"), (
@@ -317,7 +354,7 @@ def test_search_marks_subscribed_services_and_toutv_catalog_matches(tmp_path: Pa
                 (SearchHit("Charade", 1963, None, 4808, "tm28600"), (
                     StreamOffer("crave", "Crave", "https://www.crave.ca/en/movie/1"),
                 )),
-            ]
+            ], False, None
 
     fake = FakeRoku()
     tmdb = StubTmdb()
@@ -329,7 +366,7 @@ def test_search_marks_subscribed_services_and_toutv_catalog_matches(tmp_path: Pa
     hub.refresh_toutv_titles()
     r = TestClient(create_app(hub)).get("/api/search", params={"q": "tootsie"})
     assert r.status_code == 200
-    assert [hit["available"] for hit in r.json()["results"]] == [["Tubi", "ICI TOU.TV"], []]
+    assert [hit["available"] for hit in r.json()["items"]] == [["Tubi", "ICI TOU.TV"], []]
 
 
 def test_film_detail_offers_toutv_only_when_film_is_in_catalog(tmp_path: Path) -> None:
@@ -382,7 +419,9 @@ def test_search_empty_query_is_bad_request(tmp_path: Path) -> None:
 
 def test_search_justwatch_failure_maps_to_502(tmp_path: Path) -> None:
     class DownJustWatch(StubJustWatch):
-        def search(self, query: str) -> list[SearchHit]:
+        def search_paged(
+            self, query: str, first: int = 30, after: str | None = None
+        ) -> tuple[list[tuple[SearchHit, tuple[StreamOffer, ...]]], bool, str | None]:
             raise JustWatchError("JustWatch unreachable: no route")
 
     client = make_client(tmp_path, runner, DownJustWatch())
