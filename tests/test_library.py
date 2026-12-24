@@ -653,3 +653,51 @@ def test_tmdb_miss_round_trip_and_ttl(conn) -> None:
     with conn:
         library.put_tmdb_miss(conn, "tt123", LATER)
     assert library.get_tmdb_miss(conn, "tt123", NOW) is True
+
+
+def test_playlist_entries_pages(conn) -> None:
+    with conn:
+        ids = [library.find_or_create_film(conn, title=f"F{n}", year=2000 + n, letterboxd_slug=f"f{n}")
+               for n in range(4)]
+        pid = library.local_playlist_id(conn, "Page Test")
+        for fid in ids:
+            library.add_playlist_entry(conn, pid, fid, NOW)
+    assert library.count_playlist_entries(conn, pid) == 4
+    first = library.playlist_entries(conn, pid, offset=0, limit=2)
+    second = library.playlist_entries(conn, pid, offset=2, limit=2)
+    assert [e["letterboxd_slug"] for e in first] == ["f0", "f1"]
+    assert [e["letterboxd_slug"] for e in second] == ["f2", "f3"]
+
+
+def test_playlist_entries_no_limit_returns_all(conn) -> None:
+    with conn:
+        ids = [library.find_or_create_film(conn, title=f"F{n}", year=2000 + n, letterboxd_slug=f"f{n}")
+               for n in range(3)]
+        pid = library.local_playlist_id(conn, "All")
+        for fid in ids:
+            library.add_playlist_entry(conn, pid, fid, NOW)
+    assert len(library.playlist_entries(conn, pid)) == 3
+
+
+def test_diary_pages(conn) -> None:
+    with conn:
+        for n in range(5):
+            fid = library.find_or_create_film(conn, title=f"Film {n}", year=2000 + n, letterboxd_slug=f"film-{n}")
+            library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 12, 20 - n)), origin="app")
+    assert library.count_diary(conn) == 5
+    first = library.list_diary(conn, offset=0, limit=2)
+    second = library.list_diary(conn, offset=2, limit=2)
+    assert len(first) == 2 and len(second) == 2
+    assert first[0]["id"] != second[0]["id"]
+
+
+def test_toutv_titles_pages(conn) -> None:
+    titles = [
+        TouTvTitle("film", f"slug{n}", f"key{n}", f"Title {n}", "info", "tier") for n in range(6)
+    ]
+    with conn:
+        library.replace_toutv_titles(conn, titles, NOW)
+    assert library.count_toutv_titles(conn, "film") == 6
+    page = library.list_toutv_titles(conn, "film", offset=0, limit=4)
+    assert len(page) == 4
+    assert library.list_toutv_titles(conn, "film", offset=4, limit=4)[0]["slug"] == "slug4"
