@@ -32,7 +32,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #75 TV series alongside films | A whole new content type | XL | #89 |
 | **Refactor & cleanup** ||||
 | #116 Dedup & consistency cleanup (title norm, db.session, Roku ordering, type drift, filmByTmdb, hygiene) | Low-risk one-source-of-truth fixes that stop frontend/backend drift | S | — |
-| #117 Structural refactors (split Hub, cache TMDB posters, unify exclusion query, config taste) | Shrinks the god-modules and cuts redundant TMDB calls per refresh; its poster column must follow #94 slice 3's v5 | M | — |
 | #118 Operational risks (Cloud Run cpu-throttling, Roku key parity) | Decisions/parity tests, not urgent code | M | — |
 
 Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks, XL more.
