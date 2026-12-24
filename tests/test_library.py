@@ -328,7 +328,7 @@ def test_replace_toutv_titles_replaces_reordered_and_changed_catalog(conn) -> No
     ]
 
 
-def test_diary_entry_removes_film_from_watchlist(tmp_path) -> None:
+def test_diary_entry_removes_film_from_all_playlists(tmp_path) -> None:
     conn = db.connect(tmp_path / "t.db")
     try:
         film = library.find_or_create_film(conn, title="Alien", year=1979, tmdb_id=348)
@@ -338,7 +338,7 @@ def test_diary_entry_removes_film_from_watchlist(tmp_path) -> None:
         library.add_playlist_entry(conn, other, film, NOW)
         library.add_diary_entry(conn, film, LogRequest(date(2026, 12, 1)), "app")
         assert [r["id"] for r in library.playlist_entries(conn, wl)] == []
-        assert [r["id"] for r in library.playlist_entries(conn, other)] == [film]
+        assert [r["id"] for r in library.playlist_entries(conn, other)] == []
     finally:
         conn.close()
 
