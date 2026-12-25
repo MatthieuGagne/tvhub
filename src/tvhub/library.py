@@ -710,6 +710,66 @@ def sync_queue(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def change_queue(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Edited ('dirty') and deleted entries waiting to be applied to Letterboxd."""
+    return conn.execute(
+        """SELECT d.*, f.letterboxd_slug, f.tmdb_id, f.title FROM diary_entry d JOIN film f ON f.id = d.film_id
+           WHERE d.lb_sync_state IN ('dirty', 'deleted') ORDER BY d.id"""
+    ).fetchall()
+
+
+def missing_entry_ids(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Entries that are on Letterboxd (synced at some point) but have no entry id."""
+    return conn.execute(
+        """SELECT d.*, f.letterboxd_slug FROM diary_entry d JOIN film f ON f.id = d.film_id
+           WHERE d.lb_sync_state IN ('synced', 'dirty', 'deleted') AND d.lb_synced_at IS NOT NULL
+             AND (d.lb_entry_id IS NULL OR TRIM(d.lb_entry_id) = '')"""
+    ).fetchall()
+
+
+def set_entry_id(conn: sqlite3.Connection, entry_id: int, lb_entry_id: str) -> bool:
+    cur = conn.execute(
+        """UPDATE diary_entry SET lb_entry_id = ?
+           WHERE id = ? AND lb_sync_state IN ('synced', 'dirty', 'deleted')
+             AND (lb_entry_id IS NULL OR TRIM(lb_entry_id) = '')""",
+        (lb_entry_id, entry_id),
+    )
+    return cur.rowcount == 1
+
+
+def claim_change(conn: sqlite3.Connection, entry_id: int, now: str, stale_before: str) -> bool:
+    """Claim an edit/delete without changing its state; an in-flight create's claim also blocks it."""
+    cur = conn.execute(
+        """UPDATE diary_entry SET lb_claimed_at = ?
+           WHERE id = ? AND lb_sync_state IN ('dirty', 'deleted')
+             AND (lb_claimed_at IS NULL OR lb_claimed_at < ?)""",
+        (now, entry_id, stale_before),
+    )
+    return cur.rowcount == 1
+
+
+def release_change(conn: sqlite3.Connection, entry_id: int, error: str | None = None) -> None:
+    conn.execute("UPDATE diary_entry SET lb_claimed_at = NULL, lb_error = ? WHERE id = ?", (error, entry_id))
+
+
+def mark_edit_synced(conn: sqlite3.Connection, row: sqlite3.Row, now: str) -> bool:
+    """Mark an edited entry synced only if it still holds the values that were sent."""
+    cur = conn.execute(
+        """UPDATE diary_entry SET lb_sync_state = 'synced', lb_synced_at = ?, lb_error = NULL, lb_claimed_at = NULL
+           WHERE id = ? AND lb_sync_state = 'dirty' AND watched_date = ? AND rating IS ? AND liked = ?
+             AND rewatch = ? AND review_text IS ? AND tags IS ?""",
+        (now, row["id"], row["watched_date"], row["rating"], row["liked"], row["rewatch"], row["review_text"],
+         row["tags"]),
+    )
+    return cur.rowcount == 1
+
+
+def purge_diary_entry(conn: sqlite3.Connection, entry_id: int) -> None:
+    """Remove a deleted entry for good, once Letterboxd no longer has it."""
+    conn.execute("UPDATE play_session SET diary_entry_id = NULL WHERE diary_entry_id = ?", (entry_id,))
+    conn.execute("DELETE FROM diary_entry WHERE id = ? AND lb_sync_state = 'deleted'", (entry_id,))
+
+
 def sync_entry(conn: sqlite3.Connection, entry_id: int) -> sqlite3.Row | None:
     return conn.execute(
         """SELECT d.*, f.letterboxd_slug, f.tmdb_id, f.title FROM diary_entry d JOIN film f ON f.id = d.film_id

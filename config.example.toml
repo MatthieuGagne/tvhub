@@ -6,6 +6,9 @@ port = 8765
 db_path = "data/tvhub.db"
 # lbd executable name or full path
 lbd = "lbd"
+# Python of lbd's pipx environment, used to edit and delete Letterboxd diary entries.
+# Default: found through `pipx environment`.
+# lbd_python = "C:/Users/<you>/AppData/Local/pipx/pipx/venvs/letterboxd-cli/Scripts/python.exe"
 # JustWatch country for streaming availability (ISO 3166-1 alpha-2)
 country = "CA"
 # Recommendations (on-demand). The DeepSeek key comes from DEEPSEEK_API_KEY

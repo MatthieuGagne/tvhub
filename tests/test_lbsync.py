@@ -25,6 +25,25 @@ class FakeLetterboxd:
         self.slugs = {348: "alien"}
         self.pages: dict[str, str] = {}
         self.page_calls: list[str] = []
+        self.edited: list[tuple[str, str, LogRequest]] = []
+        self.deleted: list[tuple[str, str]] = []
+        self.gone: set[str] = set()  # entry ids Letterboxd answers 404 for
+        self.fail_entries: set[str] = set()
+        self.on_edit = None  # called mid-PATCH, to simulate a concurrent change
+
+    def edit_entry(self, lid: str, slug: str, req: LogRequest) -> bool:
+        if lid in self.fail_entries:
+            raise LbdError("entry edit", "HTTP 500")
+        if self.on_edit is not None:
+            self.on_edit()
+        self.edited.append((lid, slug, req))
+        return lid not in self.gone
+
+    def delete_entry(self, lid: str, slug: str) -> bool:
+        if lid in self.fail_entries:
+            raise LbdError("entry delete", "HTTP 500")
+        self.deleted.append((lid, slug))
+        return lid not in self.gone
 
     def username(self) -> str:
         return "tester"
@@ -152,8 +171,9 @@ def test_edit_and_delete_states(setup) -> None:
     assert state(connect, e2)["lb_sync_state"] == "deleted"
     assert sync.status()["dirty"] == 1 and sync.status()["deleted"] == 1
     posted = len(lb.posted)
-    sync.run()
-    assert len(lb.posted) == posted  # dirty/deleted are never posted
+    report = sync.run()
+    assert len(lb.posted) == posted  # dirty/deleted are never posted as new entries
+    assert (report.updated, report.deleted) == (1, 1)
 
 
 def test_edit_between_queue_and_claim_posts_edited_row(setup, monkeypatch) -> None:
@@ -198,6 +218,157 @@ def test_edit_during_post_stays_dirty(setup) -> None:
         library.mark_synced(conn, e1, NOW, "lb-9")
     row = state(connect, e1)
     assert (row["lb_sync_state"], row["lb_entry_id"]) == ("dirty", "lb-9")
+
+
+def synced_alien(connect, lb_id="https://boxd.it/abc123"):
+    with connect() as conn:
+        film = library.find_or_create_film(conn, title="Alien", year=1979, tmdb_id=348, letterboxd_slug="alien")
+        entry = library.add_diary_entry(conn, film, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
+        library.mark_synced(conn, entry, NOW, lb_id)
+    return entry
+
+
+@pytest.fixture
+def synced(tmp_path: Path):
+    connect = connect_factory(tmp_path / "t.db")
+    entry = synced_alien(connect)
+    lb = FakeLetterboxd()
+    return connect, lb, LetterboxdSync(connect, lb, lambda: NOW), entry
+
+
+def test_edit_patches_existing_entry(synced) -> None:
+    connect, lb, sync, entry = synced
+    with connect() as conn:
+        library.update_diary_entry(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5, review="Better."))
+    report = sync.run()
+    assert report.updated == 1 and report.synced == 0 and lb.posted == []
+    assert [(lid, slug, req.rating, req.review) for lid, slug, req in lb.edited] == [("abc123", "alien", 3.5, "Better.")]
+    row = state(connect, entry)
+    assert (row["lb_sync_state"], row["lb_entry_id"], row["lb_claimed_at"]) == ("synced", "https://boxd.it/abc123", None)
+
+
+def test_edit_during_patch_stays_dirty(synced) -> None:
+    connect, lb, sync, entry = synced
+    with connect() as conn:
+        library.update_diary_entry(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
+
+    def edit_again() -> None:
+        with connect() as conn:
+            library.update_diary_entry(conn, entry, LogRequest(date(2026, 12, 1), rating=2.0))
+
+    lb.on_edit = edit_again
+    sync.run()
+    assert state(connect, entry)["lb_sync_state"] == "dirty"
+    lb.on_edit = None
+    sync.run()
+    assert [req.rating for _, _, req in lb.edited] == [3.5, 2.0]
+    assert state(connect, entry)["lb_sync_state"] == "synced"
+
+
+def test_delete_purges_row_and_unlinks_sessions(synced) -> None:
+    connect, lb, sync, entry = synced
+    with connect() as conn:
+        session = library.create_session(conn, 1, None, "open", NOW)
+        library.close_session(conn, session, "finished", NOW, diary_entry_id=entry)
+        library.delete_diary_entry(conn, entry)
+    report = sync.run()
+    assert report.deleted == 1 and lb.deleted == [("abc123", "alien")]
+    assert state(connect, entry) is None
+    with connect() as conn:
+        assert library.get_session(conn, session)["diary_entry_id"] is None
+
+
+def test_delete_of_entry_already_gone_counts_as_done(synced) -> None:
+    connect, lb, sync, entry = synced
+    lb.gone.add("abc123")
+    with connect() as conn:
+        library.delete_diary_entry(conn, entry)
+    assert sync.run().deleted == 1
+    assert state(connect, entry) is None
+
+
+def test_edit_of_entry_gone_from_letterboxd_stays_dirty(synced) -> None:
+    connect, lb, sync, entry = synced
+    lb.gone.add("abc123")
+    with connect() as conn:
+        library.update_diary_entry(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
+    report = sync.run()
+    assert report.failed == [(entry, "entry no longer on Letterboxd")]
+    row = state(connect, entry)
+    assert (row["lb_sync_state"], row["lb_error"]) == ("dirty", "entry no longer on Letterboxd")
+    assert lb.posted == []
+
+
+def test_failed_edit_and_delete_keep_their_state_and_never_post(synced) -> None:
+    connect, lb, sync, entry = synced
+    other = synced_alien(connect, "https://boxd.it/zzz999")
+    lb.fail_entries |= {"abc123", "zzz999"}
+    with connect() as conn:
+        library.update_diary_entry(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
+        library.delete_diary_entry(conn, other)
+    report = sync.run()
+    assert {e for e, _ in report.failed} == {entry, other}
+    assert state(connect, entry)["lb_sync_state"] == "dirty"
+    assert state(connect, other)["lb_sync_state"] == "deleted"
+    assert state(connect, entry)["lb_claimed_at"] is None
+    lb.fail_entries.clear()
+    sync.run()
+    assert lb.posted == []
+    assert state(connect, entry)["lb_sync_state"] == "synced" and state(connect, other) is None
+
+
+def test_deleting_a_never_synced_entry_purges_without_calling(setup) -> None:
+    connect, lb, sync, (e1, _) = setup
+    with connect() as conn:
+        library.delete_diary_entry(conn, e1)
+    report = sync.run()
+    assert report.deleted == 1 and lb.deleted == [] and lb.posted == []
+    assert state(connect, e1) is None
+
+
+def test_delete_waits_for_an_in_flight_create(setup) -> None:
+    connect, lb, sync, (e1, _) = setup
+    with connect() as conn:
+        library.claim_diary_entry(conn, e1, NOW)  # another run is posting it right now
+        library.delete_diary_entry(conn, e1)
+    sync.run()
+    assert state(connect, e1)["lb_sync_state"] == "deleted" and lb.deleted == []
+
+
+def test_change_without_entry_id_is_backfilled_first(tmp_path: Path) -> None:
+    connect = connect_factory(tmp_path / "t.db")
+    entry = synced_alien(connect, None)
+    lb = FakeLetterboxd()
+    lb.pages = {"/tester/films/diary/": (FIXTURES / "lb_diary_page_1.html").read_text(encoding="utf-8")}
+    sync = LetterboxdSync(connect, lb, lambda: NOW)
+    with connect() as conn:
+        library.delete_diary_entry(conn, entry)
+    assert sync.run().deleted == 1
+    assert lb.deleted == [("hU2EAH", "alien")] and lb.posted == []
+
+
+def test_change_without_findable_entry_id_errors_and_never_posts(tmp_path: Path) -> None:
+    connect = connect_factory(tmp_path / "t.db")
+    entry = synced_alien(connect, None)
+    lb = FakeLetterboxd()
+    lb.pages = {"/tester/films/diary/": "<html></html>"}
+    sync = LetterboxdSync(connect, lb, lambda: NOW)
+    with connect() as conn:
+        library.update_diary_entry(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
+    report = sync.run()
+    assert report.failed == [(entry, "no Letterboxd entry id")]
+    row = state(connect, entry)
+    assert (row["lb_sync_state"], row["lb_error"]) == ("dirty", "no Letterboxd entry id")
+    assert lb.posted == [] and lb.edited == []
+
+
+def test_dry_run_plans_changes_without_calling(synced) -> None:
+    connect, lb, sync, entry = synced
+    with connect() as conn:
+        library.update_diary_entry(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
+    report = sync.run(dry_run=True)
+    assert report.planned == [entry] and lb.edited == []
+    assert state(connect, entry)["lb_sync_state"] == "dirty"
 
 
 def test_entry_id_parses_lbd_log_fixture() -> None:

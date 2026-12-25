@@ -6,7 +6,7 @@ from ..core import Conflict, Hub, NotFound
 from ..deepseek import DeepSeekClient, DeepSeekError
 from ..errors import DbUnreachable
 from ..justwatch import JustWatch, JustWatchError
-from ..letterboxd import Letterboxd, LbdError, subprocess_runner
+from ..letterboxd import Letterboxd, LbdError, entry_runner, subprocess_runner
 from ..roku import Roku, RokuError, RokuUnreachable
 from ..tmdb import Tmdb, TmdbError
 from ..toutv import TouTv, TouTvError
@@ -26,7 +26,7 @@ def make_roku(config: Config) -> Roku:
 
 
 def make_letterboxd(config: Config) -> Letterboxd:
-    return Letterboxd(subprocess_runner(config.lbd))
+    return Letterboxd(subprocess_runner(config.lbd), entry_runner(config.lbd_python))
 
 
 def make_justwatch(config: Config) -> JustWatch:

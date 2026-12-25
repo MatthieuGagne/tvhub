@@ -1,3 +1,4 @@
+import json
 from datetime import date
 from pathlib import Path
 
@@ -46,6 +47,30 @@ def test_log_minimal_dry_run() -> None:
     out = Letterboxd(runner).log("the-thing", LogRequest(date(2026, 12, 16), rating=4.0), dry_run=True)
     assert runner.calls == [["log", film_url("the-thing"), "--date", "2026-12-16", "--rating", "4", "--dry-run"]]
     assert out == '{"method": "POST"}'
+
+
+def test_edit_entry_runs_helper_with_patch_body() -> None:
+    entry = FakeRunner({"edit": '{"status": 200}'})
+    req = LogRequest(date(2026, 12, 20), rating=2.5, review="Fine.", liked=True, tags=("horror",))
+    assert Letterboxd(FakeRunner(), entry).edit_entry("hVvcyF", "backrooms-2026", req) is True
+    cmd, lid, slug, body = entry.calls[0]
+    assert (cmd, lid, slug) == ("edit", "hVvcyF", "backrooms-2026")
+    assert json.loads(body) == {
+        "diaryDetails": {"diaryDate": "2026-12-20", "rewatch": False},
+        "rating": 2.5,
+        "review": {"text": "Fine.", "containsSpoilers": False},
+        "like": True,
+        "tags": ["horror"],
+    }
+
+
+def test_delete_entry_reports_gone_and_raises_on_other_errors() -> None:
+    assert Letterboxd(FakeRunner(), FakeRunner({"delete": '{"status": 204}'})).delete_entry("x", "s") is True
+    assert Letterboxd(FakeRunner(), FakeRunner({"delete": '{"status": 404}'})).delete_entry("x", "s") is False
+    with pytest.raises(LbdError):
+        Letterboxd(FakeRunner(), FakeRunner({"delete": '{"status": 403}'})).delete_entry("x", "s")
+    with pytest.raises(LbdError):
+        Letterboxd(FakeRunner(), FakeRunner({"delete": "Traceback"})).delete_entry("x", "s")
 
 
 def test_username_reads_whoami_json() -> None:

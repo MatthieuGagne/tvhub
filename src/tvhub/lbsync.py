@@ -24,6 +24,8 @@ class NotOnLetterboxd(Exception):
 @dataclass
 class SyncReport:
     synced: int = 0
+    updated: int = 0
+    deleted: int = 0
     failed: list[tuple[int, str]] = field(default_factory=list)
     planned: list[int] = field(default_factory=list)
 
@@ -39,9 +41,18 @@ def request_from_row(row) -> LogRequest:
     )
 
 
+_SHORT_LINK_PREFIX = "https://boxd.it/"
+
+
 def _short_link(lid: str) -> str:
     """Entry ids are stored as boxd.it short links, the form the Letterboxd import uses."""
-    return f"https://boxd.it/{lid}"
+    return f"{_SHORT_LINK_PREFIX}{lid}"
+
+
+def _lid(lb_entry_id: str | None) -> str | None:
+    """The boxd.it code, which is the id Letterboxd's entry API takes."""
+    lid = (lb_entry_id or "").strip().removeprefix(_SHORT_LINK_PREFIX).strip("/")
+    return lid or None
 
 
 def _entry_id(output: str) -> str | None:
@@ -156,14 +167,10 @@ class LetterboxdSync:
             return library.sync_counts(conn)
 
     def backfill_entry_ids(self, *, dry_run: bool = False) -> BackfillReport:
-        """Fill lb_entry_id on synced entries from the user's Letterboxd diary (read-only)."""
+        """Fill lb_entry_id on entries already on Letterboxd, from the user's Letterboxd diary (read-only)."""
         report = BackfillReport()
         with self.connect() as conn:
-            candidates = [
-                row
-                for row in library.list_diary(conn)
-                if row["lb_sync_state"] == "synced" and not (row["lb_entry_id"] or "").strip()
-            ]
+            candidates = library.missing_entry_ids(conn)
         if not candidates:
             return report
         candidate_keys = {(row["letterboxd_slug"], row["watched_date"]) for row in candidates}
@@ -207,13 +214,7 @@ class LetterboxdSync:
                 report.updated += 1
                 continue
             with self.connect() as conn:
-                cur = conn.execute(
-                    """UPDATE diary_entry SET lb_entry_id = ?
-                       WHERE id = ? AND lb_sync_state = 'synced'
-                         AND (lb_entry_id IS NULL OR TRIM(lb_entry_id) = '')""",
-                    (entry.entry_id, row["id"]),
-                )
-                changed = cur.rowcount == 1
+                changed = library.set_entry_id(conn, row["id"], entry.entry_id)
             if changed:
                 report.updated += 1
         return report
@@ -267,4 +268,66 @@ class LetterboxdSync:
             with self.connect() as conn:
                 library.mark_synced(conn, row["id"], self.now(), lb_entry_id)
             report.synced += 1
+        self._apply_changes(report, stale_before, dry_run=dry_run)
         return report
+
+    def _apply_changes(self, report: SyncReport, stale_before: str, *, dry_run: bool) -> None:
+        """Send edits (PATCH) and deletions (DELETE) of entries already on Letterboxd. Never creates one."""
+        with self.connect() as conn:
+            changes = library.change_queue(conn)
+        if dry_run:
+            report.planned += [row["id"] for row in changes]
+            return
+        if any(row["lb_synced_at"] and _lid(row["lb_entry_id"]) is None for row in changes):
+            try:
+                self.backfill_entry_ids()
+            except LbdMissing:
+                raise
+            except LbdError as e:
+                log.warning("entry id backfill failed: %s", e)
+        for queued in changes:
+            entry_id = queued["id"]
+            with self.connect() as conn:
+                if not library.claim_change(conn, entry_id, self.now(), stale_before):
+                    log.info("entry %s: claimed by another run", entry_id)
+                    continue
+                row = library.sync_entry(conn, entry_id)
+            try:
+                error = self._apply_change(row, report)
+            except LbdMissing:
+                with self.connect() as conn:
+                    library.release_change(conn, entry_id)
+                raise
+            except (LbdError, NotOnLetterboxd) as e:
+                error = str(e)
+            if error is not None:
+                with self.connect() as conn:
+                    library.release_change(conn, entry_id, error)
+                report.failed.append((entry_id, error))
+
+    def _apply_change(self, row, report: SyncReport) -> str | None:
+        """Apply one claimed change; returns an error to record, or None once done."""
+        deleting = row["lb_sync_state"] == "deleted"
+        if deleting and row["lb_synced_at"] is None:  # never reached Letterboxd
+            with self.connect() as conn:
+                library.purge_diary_entry(conn, row["id"])
+            report.deleted += 1
+            return None
+        lid = _lid(row["lb_entry_id"])
+        if lid is None:
+            return "no Letterboxd entry id"
+        slug = self._slug(row)
+        if deleting:
+            self.letterboxd.delete_entry(lid, slug)  # False = already gone, which is the goal
+            with self.connect() as conn:
+                library.purge_diary_entry(conn, row["id"])
+            report.deleted += 1
+            return None
+        if not self.letterboxd.edit_entry(lid, slug, request_from_row(row)):
+            return "entry no longer on Letterboxd"
+        with self.connect() as conn:
+            if not library.mark_edit_synced(conn, row, self.now()):
+                library.release_change(conn, row["id"])  # edited again meanwhile: next run sends it
+                return None
+        report.updated += 1
+        return None

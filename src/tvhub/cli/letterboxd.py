@@ -16,7 +16,7 @@ from .common import make_letterboxd
 def register(sub: argparse._SubParsersAction) -> None:
     lb = sub.add_parser("letterboxd", help="Letterboxd sync")
     lsub = lb.add_subparsers(dest="letterboxd_cmd", required=True)
-    sync = lsub.add_parser("sync", help="copy waiting diary entries to Letterboxd")
+    sync = lsub.add_parser("sync", help="copy new, edited and deleted diary entries to Letterboxd")
     sync.add_argument("--dry-run", action="store_true", help="list what would be copied")
     sync.set_defaults(func=_sync)
     lsub.add_parser("status", help="show diary sync counts").set_defaults(func=_status)
@@ -38,7 +38,7 @@ def _connect(config: Config) -> Iterator[sqlite3.Connection]:
 def _sync(config: Config, args: argparse.Namespace) -> None:
     sync = LetterboxdSync(lambda: _connect(config), make_letterboxd(config), utcnow)
     report = sync.run(dry_run=args.dry_run)
-    print(f"copied {report.synced}, failed {len(report.failed)}")
+    print(f"copied {report.synced}, updated {report.updated}, deleted {report.deleted}, failed {len(report.failed)}")
     for entry_id, error in report.failed:
         print(f"#{entry_id}: {error}")
     if args.dry_run:
