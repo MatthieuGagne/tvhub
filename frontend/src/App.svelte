@@ -6,6 +6,7 @@
   import { isNative } from './lib/platform';
   import { tv } from './lib/tv';
   import { captureVolumeKeys, listenVolumeKeys } from './lib/volumeKeys';
+  import { listenOpenNowPlaying } from './lib/mediaControls';
   import Diary from './lib/Diary.svelte';
   import Lookup from './lib/Lookup.svelte';
   import NowPlayingMini from './lib/NowPlayingMini.svelte';
@@ -201,6 +202,7 @@
     setUnauthorizedHandler(openSettings);
     if (loadSettings().baseUrl === '' && isNative()) openSettings();
     const volume = isNative() ? listenVolumeKeys((key) => void pressVolume(key)) : null;
+    const openNowPlaying = isNative() ? listenOpenNowPlaying(() => void go('nowplaying')) : null;
     const unwatchKeyboard = watchKeyboard(() => topbar?.getBoundingClientRect().bottom ?? 0);
     const onOnline = () => {
       connectivity.offline = false;
@@ -214,6 +216,7 @@
       unwatchKeyboard();
       window.removeEventListener('online', onOnline);
       void volume?.then((h) => h.remove());
+      void openNowPlaying?.then((h) => h.remove());
     };
   });
 

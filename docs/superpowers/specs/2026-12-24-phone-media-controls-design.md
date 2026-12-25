@@ -12,7 +12,7 @@ While the TV is playing, the phone's quick-settings panel and lock screen show a
 | Title | The matched film; otherwise the Roku app name ("Netflix") |
 | Start | Only while tvhub is open (Android 12+ blocks starting a foreground service from the background) |
 | Lifetime | Survives leaving or swiping away the app. Stops on TV standby, after 30 s unreachable, or after 2 min on the TV's Home screen / with no media |
-| Dismiss | Hides the card until the TV leaves the media state **or** tvhub comes to the foreground again |
+| Dismiss | Swiping a paused card only hides it inside SystemUI (MediaStyle foreground-service notifications are `NO_CLEAR` on Android 14+, so a delete intent never fires); the service keeps polling. Opening tvhub removes and re-posts the notification, so the card comes back |
 | Back / Forward | `InstantReplay` (~10 s back) / `Fwd` (scan; Play resumes) |
 | Volume | Phone volume buttons send `VolumeUp`/`VolumeDown` while the card is up, including with the screen locked |
 | Tap | Opens tvhub on Now Playing |
@@ -32,7 +32,7 @@ flowchart LR
   subgraph WebView["App (TypeScript)"]
     Store["nowPlayingStore<br/>(existing 2 s poll)"] --> MC["mediaControls.ts"]
   end
-  MC -->|"sync(ip, media) · update(session)"| Plugin["MediaControlsPlugin"]
+  MC -->|"sync(ip) · update(session)"| Plugin["MediaControlsPlugin"]
   Plugin --> Svc["MediaControlsService<br/>(foreground service)"]
   Svc -->|"poll every 2 s"| Roku[(Roku ECP)]
   Svc --> Sess["MediaSession<br/>(remote playback)"]
@@ -48,8 +48,8 @@ These are new Java files in `frontend/android/app/src/main/java/ca/matthieugagne
 
 | Unit | Job | Depends on |
 |---|---|---|
-| `MediaControlsPlugin` | Thin Capacitor adapter. Methods `sync({ip, media})`, `update({session})`, plus an `openNowPlaying` event (retained until the app listens, so a cold start from the card still gets it). Calls `MediaControlsService.clearDismissed()` in `handleOnResume` | `MediaControlsService` |
-| `MediaControlsService` | Foreground service (`foregroundServiceType="mediaPlayback"`, `START_NOT_STICKY`, `stopWithTask=false`). Owns the poll loop, the `MediaSessionCompat`, the `MediaStyle` notification, its start mode and the `dismissed` flag. Static entry points `sync`, `setSession`, `clearDismissed` | `EcpClient`, `CardState` |
+| `MediaControlsPlugin` | Thin Capacitor adapter. Methods `sync({ip})`, `update({session})`, plus an `openNowPlaying` event (retained until the app listens, so a cold start from the card still gets it). Calls `MediaControlsService.reshow()` in `handleOnResume` | `MediaControlsService` |
+| `MediaControlsService` | Foreground service (`foregroundServiceType="mediaPlayback"`, `START_NOT_STICKY`, `stopWithTask=false`). Owns the poll loop, the `MediaSessionCompat`, the `MediaStyle` notification, its start mode and the remove-and-repost on app resume. Static entry points `sync`, `setSession`, `reshow` | `EcpClient`, `CardState` |
 | `EcpClient` | Roku HTTP client: `poll()` (`/query/device-info`, `/query/active-app`, `/query/media-player`), `keypress(key)`, `iconUrl(appId)`, `fetch(url)` | `HttpURLConnection`, an XML parser |
 | `CardState` | Pure: (TV snapshot, last session, clock, lifecycle state) → the card's contents or "hide/stop". Holds the lifecycle rules below | none |
 
@@ -65,9 +65,8 @@ Android setup:
 
 - **`frontend/src/lib/mediaControls.ts`:** a `registerPlugin` wrapper, like `volumeKeys.ts`. Every call is a no-op outside the Android app (`isNative()`).
 - **`nowPlayingStore`:**
-  - After each successful foreground poll: `sync(ip, media)`, where `media` is the view's `media` flag (play, pause or buffer).
-  - With `media: true` and not dismissed, the service starts, or switches to the new IP if it is already running with another one. With the same IP it does nothing.
-  - With `media: false`, only `dismissed` is cleared. The service runs its own linger and stop rules.
+  - After each successful foreground poll, while media plays (the view's `media` flag is play, pause or buffer): `sync(ip)`.
+  - The service starts, or switches to the new IP if it is already running with another one. With the same IP it does nothing. The service runs its own linger and stop rules.
   - After each session refresh: `update(session)`. The service reads it on its next poll.
   - The session payload is `{title, year, artwork_url, channel_id, runtime_s}`, or `null` when nothing is open.
   - The app resolves `artwork_url` (backdrop, else poster) and `runtime_s`, so Java doesn't derive them again.
@@ -123,23 +122,19 @@ A tap on the card opens `MainActivity` with an extra. The plugin turns it into t
 ```mermaid
 stateDiagram-v2
   [*] --> Off
-  Off --> Showing: app sees media → sync(ip, media=true)
+  Off --> Showing: app sees media → sync(ip)
   Showing --> Showing: poll OK, still media
   Showing --> Lingering: TV Home screen / app without media
   Lingering --> Showing: media again within 2 min
   Lingering --> Off: 2 min without media
   Showing --> Off: standby
   Showing --> Off: unreachable for 30 s
-  Showing --> Dismissed: user dismisses the card
-  Dismissed --> Off: TV leaves the media state, or tvhub comes to the foreground
 ```
 
 - **The card stays while the app is closed:** swiping tvhub away from Recents does not stop the service (`stopWithTask=false`).
-- **Dismissing:** Android allows it only while paused. The notification's delete intent stops the service and sets the service's static `dismissed` flag, which lives as long as the process. While the flag is set, `sync(media: true)` does nothing.
-  - The flag clears on `sync(media: false)`, which means the app saw the TV leave the media state.
-  - It also clears in `MediaControlsPlugin.handleOnResume`, so opening tvhub brings the card back on its next poll.
-  - While tvhub is closed, nothing watches the TV for a dismissed card. That's fine, because reopening tvhub clears the flag anyway.
-- **Pulling down the shade over the open app** does not pause the activity. A dismissal made there therefore holds until you actually leave tvhub and come back.
+- **Swiping the card:** MediaStyle foreground-service notifications are `NO_CLEAR` on Android 14+, so swiping a paused card only hides it inside SystemUI and a delete intent never fires. The service keeps polling and stays in its current state.
+  - Opening tvhub removes and re-posts the notification (`stopForeground(REMOVE)` + `startForeground`, falling back to a plain post), so the card comes back.
+  - Reposting the same notification is not enough: SystemUI ignores updates to a player the user dismissed, hence the remove-and-repost.
 - **Polling twice:** with the app open, both the app and the service poll the Roku. That's two light HTTP requests every 2 s on the home network, accepted so the two stay independent.
 
 ## Error handling
@@ -159,7 +154,7 @@ stateDiagram-v2
 - **pytest:** migration v14, `TmdbDetails.backdrop_url`, film details storing the backdrop, and `current_sessions` fetching a missing one once, remembering `''`, and retrying after a TMDB error.
 - **JUnit** (`app/src/test`, JUnit is already a dependency):
   - `CardState`: matched and not matched, artwork then app icon, ad, buffering, the 2-minute linger then stop, standby, control disabled, 30 s unreachable, position-only changes.
-  - The `dismissed` flag is checked on the device (check 7). It is a static field read by plugin plumbing, with no logic worth a unit test.
+  - Dismissal and reshow are checked on the device (check 7).
   - `EcpClient` XML parsing, against fixtures captured from the real Roku.
 - **Vitest:** `cardSession` (backdrop, else poster; runtime in seconds; null session).
 - **On the device:** build a debug APK, install it with `pwsh frontend/scripts/emulator.ps1 -Apk <path>` (or `adb install` on the Pixel over USB), use the real Roku, and verify with `adb` screenshots and `dumpsys media_session`:
@@ -169,7 +164,7 @@ stateDiagram-v2
   4. Swipe tvhub away from Recents: the card stays and keeps updating.
   5. TV to standby: the card is gone within about 2 s.
   6. TV to the Home screen: the card is gone after 2 min.
-  7. Dismiss the card while paused, then open tvhub: the card comes back.
+  7. Swipe the paused card in SystemUI, then open tvhub: the card comes back.
   8. Media in an app tvhub didn't launch: the card shows the app name and icon.
 
 ## Out of scope

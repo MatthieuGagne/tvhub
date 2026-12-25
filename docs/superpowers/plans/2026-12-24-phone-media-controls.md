@@ -1138,6 +1138,8 @@ git commit -m "feat(android): ECP client for the media card (#171)"
 
 ### Task 5: Foreground service, MediaSession and plugin
 
+> As built: the dismiss flag/delete intent in this task could not fire on Android 14+ (media FGS notifications are NO_CLEAR); it was replaced by remove-and-repost on app resume — see the spec's Lifecycle section.
+
 **Files:**
 - Create: `frontend/android/app/src/main/java/ca/matthieugagne/tvhub/MediaControlsService.java`
 - Create: `frontend/android/app/src/main/java/ca/matthieugagne/tvhub/MediaControlsPlugin.java`

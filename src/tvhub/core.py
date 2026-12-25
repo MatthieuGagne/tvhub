@@ -36,7 +36,7 @@ from .resolver import (
 )
 from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError
-from .tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbMovie, poster_url
+from .tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbUnavailable, TmdbMovie, poster_url
 from .toutv import TouTv, TouTvError
 from .youtube import YouTube
 
@@ -441,6 +441,7 @@ class Hub:
 
     def current_sessions(self) -> dict:
         """The open session to match or close out, and the films left unfinished to resume."""
+        film = None
         with self._db() as conn:
             open_row = library.latest_open_session(conn)
             watching = library.unfinished_sessions(conn)
@@ -456,7 +457,33 @@ class Hub:
                     "my_entry": _my_entry(library.latest_diary_entry(conn, open_row["film_id"])),
                     "playlists": library.film_playlist_names(conn, open_row["film_id"]),
                 }
+                if open_row["backdrop_url"] is None:
+                    film = library.get_film(conn, open_row["film_id"])
+        if film is not None and film["backdrop_url"] is None and film["tmdb_id"] is not None:
+            open_session["backdrop_url"] = self._fetch_backdrop(film["id"], film["tmdb_id"])
         return {"open": open_session, "continue_watching": [dict(r) for r in keep]}
+
+    def _fetch_backdrop(self, film_id: int, tmdb_id: int) -> str | None:
+        """First time a film without a stored backdrop is the open session (#171): fetch and store its details.
+
+        Runs outside any DB transaction. A TMDB error stores nothing, so the next refresh retries; without an
+        API key there is nothing to try.
+        """
+        try:
+            details = self.tmdb.details(tmdb_id)
+        except TmdbUnavailable:
+            return None
+        except TmdbNotFound:
+            # TMDB has no such film: remember that nothing will change so we never ask again.
+            with self._db() as conn:
+                library.set_film_backdrop(conn, film_id, "")
+            return None
+        except TmdbError as e:
+            log.info("backdrop for film %s: %s", film_id, e)
+            return None
+        with self._db() as conn:
+            library.update_film_details(conn, film_id, details, self.now())
+        return details.backdrop_url
 
     def attach(self, film_id: int, channel_id: str) -> dict:
         """Record that `film_id` is what the TV shows on `channel_id`, which tvhub did not launch.
