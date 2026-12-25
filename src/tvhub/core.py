@@ -38,6 +38,7 @@ from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError
 from .tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbUnavailable, TmdbMovie, poster_url
 from .toutv import TouTv, TouTvError
+from .text import plain
 from .youtube import YouTube, YouTubeError, store_video_id
 
 log = logging.getLogger(__name__)
@@ -605,13 +606,30 @@ class Hub:
         with self._db() as conn:
             return [dict(r) for r in library.list_playlists(conn)]
 
-    def playlist(self, playlist_id: int, offset: int = 0, limit: int | None = None) -> dict:
+    def playlist(
+        self,
+        playlist_id: int,
+        offset: int = 0,
+        limit: int | None = None,
+        query: str = "",
+        sort: library.PlaylistSort = "position",
+    ) -> dict:
+        """One page of a playlist's films. `query` keeps titles containing it, ignoring case and accents."""
+        wanted = plain(query)
         with self._db() as conn:
             row = library.get_playlist(conn, playlist_id)
             if row is None:
                 raise NotFound(f"playlist {playlist_id}")
-            entries = library.playlist_entries(conn, playlist_id, offset, limit)
-            total = library.count_playlist_entries(conn, playlist_id)
+            if wanted:
+                # Accent folding can't run in SQL here; playlists are small enough to filter whole.
+                matches = [
+                    e for e in library.playlist_entries(conn, playlist_id, sort=sort) if wanted in plain(e["title"])
+                ]
+                total = len(matches)
+                entries = matches[offset : None if limit is None else offset + limit]
+            else:
+                entries = library.playlist_entries(conn, playlist_id, offset, limit, sort)
+                total = library.count_playlist_entries(conn, playlist_id)
         return {"playlist": dict(row), **_paged_local([dict(e) for e in entries], offset, total)}
 
     def add_to_playlist(self, playlist_id: int, film_id: int, note: str | None = None) -> dict:

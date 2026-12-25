@@ -156,6 +156,8 @@ export type PlaylistSummary = {
   poster_url: string | null;
 };
 export type PlaylistDetail = Page<PlaylistEntry> & { playlist: PlaylistSummary };
+export type PlaylistSort = 'position' | 'title' | 'year' | 'added';
+export type PlaylistView = { query: string; sort: PlaylistSort };
 export type TouTvKind = 'film' | 'serie';
 export type TouTvTitle = {
   kind: TouTvKind;
@@ -355,9 +357,12 @@ export const api = {
     body: { ok: boolean; position_s: number | null; duration_s: number | null; link_source: string | null },
   ) => call<Session>('POST', `/api/sessions/${id}/launch-check`, body),
   playlists: () => call<PlaylistSummary[]>('GET', '/api/playlists'),
-  playlist: (id: number, cursor?: string | null) => {
+  playlist: (id: number, cursor?: string | null, view?: PlaylistView) => {
     const p = new URLSearchParams();
     if (cursor) p.set('offset', cursor);
+    const q = view?.query.trim();
+    if (q) p.set('q', q);
+    if (view && view.sort !== 'position') p.set('sort', view.sort);
     const qs = p.toString();
     return call<PlaylistDetail>('GET', `/api/playlists/${id}${qs ? `?${qs}` : ''}`);
   },

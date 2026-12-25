@@ -62,6 +62,37 @@ describe('Playlists detail paging', () => {
     MockIntersectionObserver.instances[0].trigger(true);
     await vi.waitFor(() => expect(document.body.textContent).toContain('Film 3'));
     expect(playlist).toHaveBeenCalledTimes(2);
-    expect(playlist).toHaveBeenNthCalledWith(2, 1, '2');
+    expect(playlist).toHaveBeenNthCalledWith(2, 1, '2', { query: '', sort: 'position' });
+  });
+});
+
+describe('Playlists detail search and sort', () => {
+  it('refetches with the debounced query and the chosen sort', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+    playlistsCache.items = [{ id: 1, name: 'À voir', description: null, film_count: 3, poster_url: null }];
+    const summary = playlistsCache.items[0]!;
+    const playlist = vi
+      .spyOn(api, 'playlist')
+      .mockResolvedValue({ playlist: summary, items: [ENTRY(0), ENTRY(1)], has_more: false, next: null, total: 2 });
+    const component = mount(Playlists, {
+      target: document.body,
+      props: { playlist: 1, onopen: () => {}, onplaylist: () => {}, onclose: () => {}, onfind: () => {}, onrecommended: () => {} },
+    });
+    destroy = () => unmount(component);
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Film 1'));
+
+    const input = document.body.querySelector<HTMLInputElement>('input[type="search"]')!;
+    input.value = 'fil';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(playlist).toHaveBeenLastCalledWith(1, null, { query: 'fil', sort: 'position' });
+
+    const select = document.body.querySelector<HTMLSelectElement>('select')!;
+    select.value = 'title';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    await vi.waitFor(() => expect(playlist).toHaveBeenLastCalledWith(1, null, { query: 'fil', sort: 'title' }));
+    vi.useRealTimers();
   });
 });
