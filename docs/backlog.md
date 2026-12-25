@@ -7,8 +7,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Next: Letterboxd sync correctness** ||||
-| #143 Edits and deletions in the diary never reach Letterboxd | Letterboxd is going wrong now (duplicate Backrooms and Inland Empire entries); one `lbd` edit/delete spike covers both | M | — |
-| #138 Rewatch updates the existing diary entry | Same problem from the rewatch side; reuses #143's edit mechanism | M | #143 |
+| #138 Rewatch updates the existing diary entry | Same problem from the rewatch side; reuses #143's edit mechanism (`Letterboxd.edit_entry`) | M | — |
 | #32 Letterboxd sync status on the PC | Shows the next sync failure instead of hiding it | M | — |
 | **Quick UX wins** ||||
 | #88 Pull-to-refresh and long-press | Reuses #83's bottom sheets | S | — |
@@ -18,7 +17,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #154 Open a film on the phone when no Roku is reachable | New capability: watch away from home; spike + PRD done | M | — |
 | #84 Playlist search/sort, pinned header, Diary by month | The merged Watchlist (114+ films) still can't be searched | M | — |
 | #89 One search for TMDB and TOU.TV | TOU.TV now shares the Apps tab (with YouTube); its dependencies are closed | L | — |
-| #162 CLI as a full DB management surface (diary, reviews, playlists, seen) with local + prod targets | Tooling: everything the phone does, from the terminal | M | #143 |
+| #162 CLI as a full DB management surface (diary, reviews, playlists, seen) with local + prod targets | Tooling: everything the phone does, from the terminal | M | — |
 | #169 Drag to reorder films in a playlist | Follow-up to #3: replace Move up/down with a touch drag UI; the position-based move endpoint already ships | S | — |
 | #64 Availability on playlist cards | Needs per-film storage and a background refresh | L | — |
 | **TV control** ||||
