@@ -36,6 +36,8 @@
   } = $props();
 
   let menuOpen = $state(false);
+  // One attachment per card: callers rebuild `menu` every render, so it is read at fire time.
+  const pressMenu = longPress(() => (menuOpen = menu.length > 0));
   const line = $derived(metaLine(meta));
   const badge = $derived(availabilityBadge(availability));
 
@@ -52,7 +54,7 @@
       class="film-card-main"
       {disabled}
       {onclick}
-      {@attach menu.length ? longPress(() => (menuOpen = true)) : undefined}>
+      {@attach pressMenu}>
       {#if posterUrl}
         <img class="film-card-poster" src={posterUrl} alt="" />
       {:else}

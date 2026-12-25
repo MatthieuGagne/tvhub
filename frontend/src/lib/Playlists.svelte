@@ -59,10 +59,7 @@
 
   async function reload() {
     error = null;
-    if (playlist === null) return load();
-    const list = playlistEntriesList(playlist);
-    list.reset();
-    await Promise.all([load(), list.loadInitial()]);
+    await Promise.all([load(), entries?.refresh()]);
   }
 
   $effect(() => {
@@ -79,9 +76,7 @@
     const id = playlist;
     try {
       await api.removeFromPlaylist(id, filmId);
-      const list = playlistEntriesList(id);
-      list.reset();
-      const [items] = await Promise.all([api.playlists(), list.loadInitial()]);
+      const [items] = await Promise.all([api.playlists(), playlistEntriesList(id).refresh()]);
       playlistsCache.items = items;
       playlists = items;
     } catch (e) {
@@ -159,9 +154,7 @@
     error = null;
     try {
       await api.moveFilm(id, filmId, target);
-      const list = playlistEntriesList(id);
-      list.reset();
-      await list.loadInitial();
+      await playlistEntriesList(id).refresh();
     } catch (e) {
       error = describe(e);
     }

@@ -42,10 +42,7 @@
   onMount(() => load('film'));
 
   /** Re-reads the stored catalogue; the Refresh button re-scrapes TOU.TV instead. */
-  async function reload() {
-    current.reset();
-    await current.loadInitial();
-  }
+  const reload = () => current.refresh();
 
   function selectKind(k: TouTvKind) {
     kind = k;

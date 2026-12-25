@@ -10,6 +10,8 @@ export type PagedList<T> = {
   loadInitial(): Promise<void>;
   loadMore(): Promise<void>;
   reset(): void;
+  /** Drops the loaded pages and fetches the first one again. */
+  refresh(): Promise<void>;
 };
 
 export function createPagedList<T>(
@@ -24,20 +26,9 @@ export function createPagedList<T>(
   let loadingMore = $state(false);
   let error = $state<string | null>(null);
   let generation = 0;
-  let firstPage: Promise<void> | null = null;
 
-  /** Fetches the first page unless loaded; concurrent callers share one request. */
-  function loadInitial() {
-    if (items !== null) return Promise.resolve();
-    if (firstPage) return firstPage;
-    const pending = fetchInitial().finally(() => {
-      if (firstPage === pending) firstPage = null;
-    });
-    firstPage = pending;
-    return pending;
-  }
-
-  async function fetchInitial() {
+  async function loadInitial() {
+    if (items !== null) return;
     const gen = generation;
     loading = true;
     error = null;
@@ -78,7 +69,6 @@ export function createPagedList<T>(
 
   function reset() {
     generation += 1;
-    firstPage = null;
     items = null;
     total = null;
     next = null;
@@ -98,5 +88,9 @@ export function createPagedList<T>(
     loadInitial,
     loadMore,
     reset,
+    refresh() {
+      reset();
+      return loadInitial();
+    },
   };
 }

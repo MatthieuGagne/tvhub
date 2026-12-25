@@ -22,7 +22,7 @@
   const changes = $derived((status?.counts.dirty ?? 0) + (status?.counts.deleted ?? 0));
 
   async function load() {
-    void entries.loadInitial();
+    const list = entries.loadInitial();
     try {
       status = await api.letterboxdStatus();
       diaryCache.status = status;
@@ -30,6 +30,7 @@
     } catch (e) {
       error = describe(e);
     }
+    await list;
   }
 
   onMount(() => {
@@ -39,21 +40,19 @@
 
   async function reload() {
     entries.reset();
-    await Promise.all([load(), entries.loadInitial()]);
+    await load();
   }
 
   async function panelDone() {
     panel = null;
-    entries.reset();
-    await load();
+    await reload();
   }
 
   async function syncNow() {
     busy = true;
     try {
       await api.letterboxdSync();
-      entries.reset();
-      await load();
+      await reload();
     } catch (e) {
       error = describe(e);
     } finally {

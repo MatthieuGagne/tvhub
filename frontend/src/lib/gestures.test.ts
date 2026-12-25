@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LONG_PRESS_MS, PULL_THRESHOLD_PX, longPress, pullOffset } from './gestures';
+import { LONG_PRESS_MS, PULL_MAX_PX, PULL_THRESHOLD_PX, longPress, pullOffset } from './gestures';
 
 function pointer(type: string, x = 0, y = 0) {
   return new PointerEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true });
@@ -58,6 +58,6 @@ describe('pullOffset', () => {
   it('ignores upward drags, damps and caps the pull', () => {
     expect(pullOffset(-50)).toBe(0);
     expect(pullOffset(2 * PULL_THRESHOLD_PX)).toBe(PULL_THRESHOLD_PX);
-    expect(pullOffset(10_000)).toBeLessThan(200);
+    expect(pullOffset(10_000)).toBe(PULL_MAX_PX);
   });
 });

@@ -113,9 +113,9 @@
 
   /** Re-reads the current batch; the Refresh button builds a new one. */
   async function reload() {
+    error = null;
     try {
       await load();
-      error = null;
     } catch (e) {
       error = describe(e);
     }
