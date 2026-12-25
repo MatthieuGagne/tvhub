@@ -353,19 +353,15 @@ class RecommendationEngine:
             item = library.get_recommendation_item(conn, item_id)
             if item is None:
                 raise NotFound(f"recommendation {item_id}")
-            entry_id = None
+            result: dict[str, Any] = {}
             if status == "seen":
                 assert req is not None
                 entry_id = library.add_diary_entry(conn, item["film_id"], req, origin="app")
+                library.add_seen_film(conn, item["film_id"], "feedback", now)
+                result = library.log_result(conn, entry_id)
             library.set_recommendation_feedback(conn, item_id, status, now)
             expires_at = None if status in ("seen", "dismissed") else self._future(self.config.cooldown_days)
             library.upsert_recommendation_exclusion(conn, item["film_id"], status, now, expires_at)
-            if status == "seen":
-                library.add_seen_film(conn, item["film_id"], "feedback", now)
-        result: dict[str, Any] = {}
-        if status == "seen":
-            assert entry_id is not None
-            result = {"diary_entry_id": entry_id, "lb_sync_state": "pending"}
         with self._db() as conn:
             updated = library.get_recommendation_item(conn, item_id)
         return {"item": dict(updated) if updated else None, **result}

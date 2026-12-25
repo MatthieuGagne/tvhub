@@ -175,7 +175,7 @@ def get_tmdb_meta(conn: sqlite3.Connection, ids: Iterable[int], fresh_after: str
 
 def latest_diary_entry(conn: sqlite3.Connection, film_id: int) -> sqlite3.Row | None:
     return conn.execute(
-        """SELECT watched_date, rating, liked, review_text FROM diary_entry
+        """SELECT id, watched_date, rating, liked, review_text FROM diary_entry
            WHERE film_id = ? AND lb_sync_state != 'deleted'
            ORDER BY watched_date DESC, id DESC LIMIT 1""",
         (film_id,),
@@ -680,17 +680,31 @@ def delete_unfinished_sessions(conn: sqlite3.Connection, film_ids: Sequence[int]
 
 
 def add_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str) -> int:
-    cur = conn.execute(
-        """INSERT INTO diary_entry (film_id, watched_date, rating, liked, rewatch, review_text, tags, origin)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-        (
-            film_id, req.watched_date.isoformat(), req.rating, int(req.liked), int(req.rewatch),
-            req.review, ",".join(req.tags) or None, origin,
-        ),
-    )
+    """Log a watch. A rewatch of a film already in the diary overwrites its latest entry instead of adding
+    a second one, so Letterboxd gets an edit rather than a duplicate log (#138); `origin` applies to new rows only."""
+    previous = latest_diary_entry(conn, film_id) if req.rewatch else None
+    if previous is not None:
+        entry_id = previous["id"]
+        update_diary_entry(conn, entry_id, req)
+    else:
+        cur = conn.execute(
+            """INSERT INTO diary_entry (film_id, watched_date, rating, liked, rewatch, review_text, tags, origin)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                film_id, req.watched_date.isoformat(), req.rating, int(req.liked), int(req.rewatch),
+                req.review, ",".join(req.tags) or None, origin,
+            ),
+        )
+        entry_id = cur.lastrowid
     if "abandoned" not in req.tags:
         remove_watched_from_playlists(conn, film_id)
-    return cur.lastrowid
+    return entry_id
+
+
+def log_result(conn: sqlite3.Connection, entry_id: int) -> dict:
+    """What a log endpoint returns: the entry and its sync state ('pending', or 'dirty' for an overwritten one)."""
+    state = conn.execute("SELECT lb_sync_state FROM diary_entry WHERE id = ?", (entry_id,)).fetchone()[0]
+    return {"diary_entry_id": entry_id, "lb_sync_state": state}
 
 
 def mark_synced(conn: sqlite3.Connection, entry_id: int, now: str, lb_entry_id: str | None = None) -> None:
