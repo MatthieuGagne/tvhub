@@ -26,7 +26,7 @@ def make_roku(config: Config) -> Roku:
 
 
 def make_letterboxd(config: Config) -> Letterboxd:
-    return Letterboxd(subprocess_runner(config.lbd), entry_runner(config.lbd_python))
+    return Letterboxd(subprocess_runner(config.lbd), entry=entry_runner(config.lbd_python))
 
 
 def make_justwatch(config: Config) -> JustWatch:

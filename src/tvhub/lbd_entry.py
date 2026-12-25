@@ -6,8 +6,9 @@
     python lbd_entry.py edit ENTRY_ID FILM_SLUG BODY_JSON
     python lbd_entry.py delete ENTRY_ID FILM_SLUG
 
-Prints {"status": <HTTP status>}. ENTRY_ID is the boxd.it code; the film's page supplies
-the CSRF token. Never prints the session.
+Prints {"status": <HTTP status>} for a success or a 404 (entry gone); any other status exits
+non-zero. ENTRY_ID is the boxd.it code; the film's page supplies the CSRF token. Never prints
+the session.
 """
 
 import json
@@ -18,10 +19,11 @@ def main(argv: list[str]) -> int:
     from letterboxd_cli.cli import build_parser
     from letterboxd_cli.web import LetterboxdWebClient
 
-    action, entry_id, slug, *rest = argv
-    if action not in ("edit", "delete") or (action == "edit") != (len(rest) == 1):
+    arity = {"edit": 4, "delete": 3}
+    if not argv or arity.get(argv[0]) != len(argv):
         print(__doc__, file=sys.stderr)
         return 2
+    action, entry_id, slug, *rest = argv
     client = LetterboxdWebClient.from_args(build_parser().parse_args(["web", "get", "/"]))
     film = client.get(f"/film/{slug}/json/")
     if film.status != 200:
@@ -37,6 +39,9 @@ def main(argv: list[str]) -> int:
         headers["Content-Type"] = "application/json; charset=UTF-8"
     method = "PATCH" if action == "edit" else "DELETE"
     response = client.request(method, f"/api/v0/production-log-entry/{entry_id}", body=body, headers=headers)
+    if response.status != 404 and not 200 <= response.status < 300:
+        print(f"{method} entry {entry_id}: HTTP {response.status}", file=sys.stderr)
+        return 1
     print(json.dumps({"status": response.status}))
     return 0
 

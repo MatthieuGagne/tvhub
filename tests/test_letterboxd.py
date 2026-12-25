@@ -64,11 +64,9 @@ def test_edit_entry_runs_helper_with_patch_body() -> None:
     }
 
 
-def test_delete_entry_reports_gone_and_raises_on_other_errors() -> None:
+def test_delete_entry_reports_gone_and_raises_on_bad_output() -> None:
     assert Letterboxd(FakeRunner(), FakeRunner({"delete": '{"status": 204}'})).delete_entry("x", "s") is True
     assert Letterboxd(FakeRunner(), FakeRunner({"delete": '{"status": 404}'})).delete_entry("x", "s") is False
-    with pytest.raises(LbdError):
-        Letterboxd(FakeRunner(), FakeRunner({"delete": '{"status": 403}'})).delete_entry("x", "s")
     with pytest.raises(LbdError):
         Letterboxd(FakeRunner(), FakeRunner({"delete": "Traceback"})).delete_entry("x", "s")
 

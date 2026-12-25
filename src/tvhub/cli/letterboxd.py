@@ -17,7 +17,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     lb = sub.add_parser("letterboxd", help="Letterboxd sync")
     lsub = lb.add_subparsers(dest="letterboxd_cmd", required=True)
     sync = lsub.add_parser("sync", help="copy new, edited and deleted diary entries to Letterboxd")
-    sync.add_argument("--dry-run", action="store_true", help="list what would be copied")
+    sync.add_argument("--dry-run", action="store_true", help="list the entries that would be created, updated or deleted")
     sync.set_defaults(func=_sync)
     lsub.add_parser("status", help="show diary sync counts").set_defaults(func=_status)
     backfill = lsub.add_parser("backfill-ids", help="fill missing Letterboxd entry ids from the Letterboxd diary")
