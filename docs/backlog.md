@@ -20,7 +20,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #64 Availability on playlist cards | Needs per-film storage and a background refresh | L | — |
 | **TV control** ||||
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
-| #171 Phone media controls for what's playing on the TV | Pause/skip and see time left from the lock screen, no app open; native MediaSession + foreground service polling the Roku | M | — |
 | **Music** ||||
 | #132 Open a YouTube Music playlist on the TV | Play my music without the remote; needs playlist source + playlist deep-link check | M | — |
 | #133 Now Playing shows music casting from my phone | Notification listener; the phone is the only source of "what's playing" | M | — |
