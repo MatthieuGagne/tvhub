@@ -11,6 +11,7 @@
   } from './api';
   import ContinueWatching from './ContinueWatching.svelte';
   import LogForm from './LogForm.svelte';
+  import PullToRefresh from './PullToRefresh.svelte';
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
   import { SLOT_LABEL, scoreLine, type MenuItem, type PanelKind } from './filmCard';
@@ -110,6 +111,16 @@
     }
   });
 
+  /** Re-reads the current batch; the Refresh button builds a new one. */
+  async function reload() {
+    error = null;
+    try {
+      await load();
+    } catch (e) {
+      error = describe(e);
+    }
+  }
+
   async function refresh() {
     error = null;
     busy = true;
@@ -152,6 +163,32 @@
   }
 </script>
 
+{#snippet card(item: RecommendationItem, inMaybeLater: boolean)}
+  <FilmCard
+    variant="detailed"
+    title={item.title}
+    year={item.year}
+    posterUrl={item.poster_url}
+    tag={item.slot ? SLOT_LABEL[item.slot] : null}
+    meta={[scoreLine(item)]}
+    availability={item.available ? item.available.split(', ') : []}
+    onclick={() => onopen(filmOpenFromRecommendation(item), { kind: 'recommended' })}
+    menu={menuFor(item, inMaybeLater)}
+  >
+    {#if item.reason}<p>{item.reason}</p>{/if}
+    {#if logging?.id === item.id}
+      <LogForm title={item.title} defaultDate={today()} submit={submitLog} ondone={logged} onclose={() => (logging = null)} />
+    {/if}
+    {#if panel?.itemId === item.id}
+      <FilmPanel kind={panel.kind} filmId={item.film_id} title={item.title} ondone={() => (panel = null)} onclose={() => (panel = null)} />
+    {/if}
+    {#snippet actions()}
+      <button class="primary" onclick={() => (logging = item)}>Seen: rate it</button>
+    {/snippet}
+  </FilmCard>
+{/snippet}
+
+<PullToRefresh onrefresh={reload}>
 {#if error}<div class="card error">{error}</div>{/if}
 
 <ContinueWatching />
@@ -193,31 +230,6 @@
   </div>
 {/if}
 
-{#snippet card(item: RecommendationItem, inMaybeLater: boolean)}
-  <FilmCard
-    variant="detailed"
-    title={item.title}
-    year={item.year}
-    posterUrl={item.poster_url}
-    tag={item.slot ? SLOT_LABEL[item.slot] : null}
-    meta={[scoreLine(item)]}
-    availability={item.available ? item.available.split(', ') : []}
-    onclick={() => onopen(filmOpenFromRecommendation(item), { kind: 'recommended' })}
-    menu={menuFor(item, inMaybeLater)}
-  >
-    {#if item.reason}<p>{item.reason}</p>{/if}
-    {#if logging?.id === item.id}
-      <LogForm title={item.title} defaultDate={today()} submit={submitLog} ondone={logged} onclose={() => (logging = null)} />
-    {/if}
-    {#if panel?.itemId === item.id}
-      <FilmPanel kind={panel.kind} filmId={item.film_id} title={item.title} ondone={() => (panel = null)} onclose={() => (panel = null)} />
-    {/if}
-    {#snippet actions()}
-      <button class="primary" onclick={() => (logging = item)}>Seen: rate it</button>
-    {/snippet}
-  </FilmCard>
-{/snippet}
-
 {#if data === null}
   <div class="card loading" role="status">
     <span class="spinner" aria-hidden="true"></span>
@@ -241,6 +253,7 @@
     {@render card(item, true)}
   {/each}
 {/if}
+</PullToRefresh>
 
 <style>
   p { margin: 0; }

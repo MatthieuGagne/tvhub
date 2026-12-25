@@ -1,3 +1,9 @@
+<script lang="ts" module>
+  /** How many sheets are open; gestures on the page underneath (pull-to-refresh) stay off while any is.
+   *  Plain (not $state): read only in event handlers, and the mount effect both reads and writes it. */
+  export const sheets = { open: 0 };
+</script>
+
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { backCloses } from './backCloses.svelte';
@@ -26,7 +32,9 @@
   $effect(() => {
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    sheets.open += 1;
     return () => {
+      sheets.open -= 1;
       document.body.style.overflow = prev;
     };
   });

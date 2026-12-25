@@ -7,6 +7,7 @@
   import type { PanelKind } from './filmCard';
   import { filmOpenFromFilm, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import InfiniteSentinel from './InfiniteSentinel.svelte';
+  import PullToRefresh from './PullToRefresh.svelte';
   import { playlistEntriesList, playlistsCache } from './listCache.svelte';
   import { nowPlaying } from './nowPlayingStore.svelte';
   import { tv } from './tv';
@@ -56,6 +57,11 @@
     if (playlistsCache.items === null) void load();
   });
 
+  async function reload() {
+    error = null;
+    await Promise.all([load(), entries?.refresh()]);
+  }
+
   $effect(() => {
     const id = playlist;
     panel = null;
@@ -70,9 +76,7 @@
     const id = playlist;
     try {
       await api.removeFromPlaylist(id, filmId);
-      const list = playlistEntriesList(id);
-      list.reset();
-      const [items] = await Promise.all([api.playlists(), list.loadInitial()]);
+      const [items] = await Promise.all([api.playlists(), playlistEntriesList(id).refresh()]);
       playlistsCache.items = items;
       playlists = items;
     } catch (e) {
@@ -150,9 +154,7 @@
     error = null;
     try {
       await api.moveFilm(id, filmId, target);
-      const list = playlistEntriesList(id);
-      list.reset();
-      await list.loadInitial();
+      await playlistEntriesList(id).refresh();
     } catch (e) {
       error = describe(e);
     }
@@ -212,6 +214,7 @@
   </Sheet>
 {/if}
 
+<PullToRefresh onrefresh={reload}>
 {#if playlist !== null}
   <button onclick={onclose}>← Playlists</button>
   {#if summary && entries}
@@ -282,6 +285,7 @@
     </button>
   {/each}
 {/if}
+</PullToRefresh>
 
 <style>
   h2 { font-size: 1.1rem; margin: 0; }

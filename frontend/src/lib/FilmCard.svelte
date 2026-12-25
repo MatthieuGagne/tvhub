@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import { availabilityBadge, initials, metaLine, type MenuItem } from './filmCard';
   import Sheet from './Sheet.svelte';
+  import { longPress } from './gestures';
 
   let {
     title,
@@ -35,6 +36,8 @@
   } = $props();
 
   let menuOpen = $state(false);
+  // One attachment per card: callers rebuild `menu` every render, so it is read at fire time.
+  const pressMenu = longPress(() => (menuOpen = menu.length > 0));
   const line = $derived(metaLine(meta));
   const badge = $derived(availabilityBadge(availability));
 
@@ -46,7 +49,12 @@
 
 <div class="card film-card {variant}" class:wide>
   <div class="film-card-head">
-    <button type="button" class="film-card-main" {disabled} {onclick}>
+    <button
+      type="button"
+      class="film-card-main"
+      {disabled}
+      {onclick}
+      {@attach pressMenu}>
       {#if posterUrl}
         <img class="film-card-poster" src={posterUrl} alt="" />
       {:else}

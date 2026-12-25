@@ -4,6 +4,7 @@
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
   import InfiniteSentinel from './InfiniteSentinel.svelte';
+  import PullToRefresh from './PullToRefresh.svelte';
   import type { PanelKind } from './filmCard';
   import { filmOpenFromDiaryEntry, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import { diaryList, diaryCache } from './listCache.svelte';
@@ -21,7 +22,7 @@
   const changes = $derived((status?.counts.dirty ?? 0) + (status?.counts.deleted ?? 0));
 
   async function load() {
-    void entries.loadInitial();
+    const list = entries.loadInitial();
     try {
       status = await api.letterboxdStatus();
       diaryCache.status = status;
@@ -29,6 +30,7 @@
     } catch (e) {
       error = describe(e);
     }
+    await list;
   }
 
   onMount(() => {
@@ -36,18 +38,21 @@
     else void entries.loadInitial();
   });
 
-  async function panelDone() {
-    panel = null;
+  async function reload() {
     entries.reset();
     await load();
+  }
+
+  async function panelDone() {
+    panel = null;
+    await reload();
   }
 
   async function syncNow() {
     busy = true;
     try {
       await api.letterboxdSync();
-      entries.reset();
-      await load();
+      await reload();
     } catch (e) {
       error = describe(e);
     } finally {
@@ -56,6 +61,7 @@
   }
 </script>
 
+<PullToRefresh onrefresh={reload}>
 {#if status && (waiting > 0 || changes > 0 || status.enabled)}
   <div class="card">
     {#if waiting > 0}
@@ -98,6 +104,7 @@
     <InfiniteSentinel onNearEnd={() => entries.loadMore()} loading={entries.loadingMore} />
   {/if}
 {/if}
+</PullToRefresh>
 
 <style>
   p { margin: 0; white-space: pre-wrap; }

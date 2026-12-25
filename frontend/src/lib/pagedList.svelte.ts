@@ -10,6 +10,8 @@ export type PagedList<T> = {
   loadInitial(): Promise<void>;
   loadMore(): Promise<void>;
   reset(): void;
+  /** Drops the loaded pages and fetches the first one again. */
+  refresh(): Promise<void>;
 };
 
 export function createPagedList<T>(
@@ -86,5 +88,9 @@ export function createPagedList<T>(
     loadInitial,
     loadMore,
     reset,
+    refresh() {
+      reset();
+      return loadInitial();
+    },
   };
 }
