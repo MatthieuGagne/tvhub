@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, type FilmDetail, type SearchHit } from './api';
 import { filmOpenFromHit } from './filmOrigin';
 import Lookup from './Lookup.svelte';
+import { tv } from './tv';
 import { emptyLookupSnapshot, lookup } from './lookupState.svelte';
 
 const baseDetail: FilmDetail = {
@@ -19,6 +20,7 @@ const baseDetail: FilmDetail = {
   plans: [],
   where_to_watch: [],
   rentals: [],
+  youtube_rental: null,
   details: {
     overview: null,
     cast: [],
@@ -116,6 +118,24 @@ describe('Lookup film detail rentals', () => {
 
     expect(document.body.querySelector('.where')?.textContent).toContain('Netflix VF');
     expect(document.body.querySelector('.rentals')?.textContent).toBe('Apple TV Store · Rent · CA$ 6.99 · HD/4K · VF');
+  });
+
+  it('opens the YouTube store video on the TV, even with no JustWatch rentals', async () => {
+    vi.spyOn(api, 'playlists').mockResolvedValue([]);
+    vi.spyOn(api, 'film').mockResolvedValue({ ...baseDetail, youtube_rental: 'fVhKn6vmheQ' });
+    const launch = vi.spyOn(tv, 'youtubeLaunch').mockResolvedValue(undefined);
+    const hit = { tmdb_id: 329865, justwatch_id: 'tm123', title: 'Inland Empire', year: 2006, poster_url: null } as SearchHit;
+    await lookup.refreshFilm(lookup.openFilm(filmOpenFromHit(hit), { kind: 'results' }));
+    const component = mount(Lookup, {
+      target: document.body,
+      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {} },
+    });
+    destroy = () => unmount(component);
+    flushSync();
+
+    expect(document.body.querySelector('.rentals')).toBeNull();
+    button(document.body, /Rent on YouTube/).click();
+    expect(launch).toHaveBeenCalledWith('fVhKn6vmheQ');
   });
 });
 

@@ -287,3 +287,15 @@ def test_migrate_v15_adds_film_offer_rentals(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "t.db")
     assert conn.execute("SELECT rentals FROM film_offer WHERE justwatch_id = 'tm1'").fetchone()["rentals"] is None
     assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
+
+
+def test_migrate_v16_adds_film_youtube_rental(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "t.db")
+    conn.execute("ALTER TABLE film DROP COLUMN youtube_video_id")
+    conn.execute("ALTER TABLE film DROP COLUMN youtube_checked_at")
+    conn.execute("UPDATE schema_version SET version = 15")
+    conn.commit()
+    conn.close()
+    conn = db.connect(tmp_path / "t.db")
+    assert {"youtube_video_id", "youtube_checked_at"} <= {r[1] for r in conn.execute("PRAGMA table_info(film)")}
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION

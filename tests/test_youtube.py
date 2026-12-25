@@ -32,6 +32,18 @@ def test_search_parses_results_and_sends_query() -> None:
     assert "type=video" in url
 
 
+def test_movie_search_sends_video_type_and_unescapes_titles() -> None:
+    seen: dict = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        return httpx.Response(200, json={"items": [video("v1", "Can&#39;t Be Stopped", "YouTube Movies")]})
+
+    videos, _ = make(handler=handle).search_paged("x", video_type="movie")
+    assert "videoType=movie" in seen["url"]
+    assert videos[0].title == "Can't Be Stopped"
+
+
 def test_search_sends_region_code() -> None:
     seen: dict = {}
 
