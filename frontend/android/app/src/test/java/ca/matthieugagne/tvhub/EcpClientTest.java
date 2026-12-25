@@ -70,6 +70,15 @@ public class EcpClientTest {
         assertNull(new EcpClient("10.0.0.5", http).poll().appId());
     }
 
+    @Test public void emptyPowerModeIsOn() {
+        FakeHttp http = new FakeHttp()
+            .on("/query/device-info", 200, "<device-info><power-mode></power-mode></device-info>")
+            .on("/query/active-app", 200, "<active-app><app id=\"13\" type=\"appl\">Prime Video</app></active-app>")
+            .on("/query/media-player", 200,
+                "<player error=\"false\" state=\"play\"><position>61500 ms</position><duration>5400000 ms</duration></player>");
+        assertEquals(CardState.Poll.Kind.TV, new EcpClient("10.0.0.5", http).poll().kind());
+    }
+
     @Test public void standbyWhenPowerModeIsNotPowerOn() {
         FakeHttp http = new FakeHttp()
             .on("/query/device-info", 200, "<device-info><power-mode>DisplayOff</power-mode></device-info>");

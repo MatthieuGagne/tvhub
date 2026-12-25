@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
@@ -20,6 +21,14 @@ final class EcpClient {
     /** Built once; only the service's single worker thread parses. */
     private static final DocumentBuilderFactory XML = DocumentBuilderFactory.newInstance();
 
+    static {
+        try {
+            XML.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        } catch (ParserConfigurationException ignored) {
+            // parser doesn't support the feature
+        }
+    }
+
     interface Http {
         Response get(String url, int timeoutMs) throws IOException;
         void post(String url, int timeoutMs) throws IOException;
@@ -28,10 +37,12 @@ final class EcpClient {
     record Response(int status, byte[] body) {}
 
     private final Http http;
+    final String ip;
     private final String base;
 
     EcpClient(String ip, Http http) {
         this.http = http;
+        this.ip = ip;
         this.base = "http://" + ip + ":" + PORT;
     }
 
@@ -42,12 +53,18 @@ final class EcpClient {
             if (info.status() == 403) return CardState.Poll.controlDisabled();
             if (info.status() >= 400) return CardState.Poll.unreachable();
             String mode = childText(parse(info.body()), "power-mode");
-            if (mode != null && !mode.equals("PowerOn")) return CardState.Poll.standby();
+            if (mode != null && !mode.isEmpty() && !mode.equals("PowerOn")) return CardState.Poll.standby();
             Response app = http.get(base + "/query/active-app", TIMEOUT_MS);
+            if (app.status() == 403) return CardState.Poll.controlDisabled();
+            if (app.status() >= 400) return CardState.Poll.unreachable();
+            Element active = activeApp(app.body());
+            if (active == null || active.getAttribute("id").isEmpty() || "home".equals(active.getAttribute("type"))) {
+                return CardState.Poll.tv(null, null, "close", null, null);
+            }
             Response media = http.get(base + "/query/media-player", TIMEOUT_MS);
-            if (app.status() == 403 || media.status() == 403) return CardState.Poll.controlDisabled();
-            if (app.status() >= 400 || media.status() >= 400) return CardState.Poll.unreachable();
-            return parseTv(app.body(), media.body());
+            if (media.status() == 403) return CardState.Poll.controlDisabled();
+            if (media.status() >= 400) return CardState.Poll.unreachable();
+            return parseTv(active, media.body());
         } catch (IOException | RuntimeException e) {
             return CardState.Poll.unreachable();
         }
@@ -75,16 +92,17 @@ final class EcpClient {
         }
     }
 
-    private static CardState.Poll parseTv(byte[] activeApp, byte[] mediaPlayer) {
+    private static Element activeApp(byte[] activeApp) {
         NodeList apps = parse(activeApp).getElementsByTagName("app");
-        Element app = apps.getLength() == 0 ? null : (Element) apps.item(0);
-        String id = app == null ? "" : app.getAttribute("id");
-        boolean home = id.isEmpty() || "home".equals(app.getAttribute("type"));
+        return apps.getLength() == 0 ? null : (Element) apps.item(0);
+    }
+
+    private static CardState.Poll parseTv(Element app, byte[] mediaPlayer) {
         Element player = parse(mediaPlayer);
         String state = player.getAttribute("state");
         return CardState.Poll.tv(
-            home ? null : id,
-            home ? null : app.getTextContent().trim(),
+            app.getAttribute("id"),
+            app.getTextContent().trim(),
             state.isEmpty() ? "none" : state,
             seconds(childText(player, "position")),
             seconds(childText(player, "duration")));

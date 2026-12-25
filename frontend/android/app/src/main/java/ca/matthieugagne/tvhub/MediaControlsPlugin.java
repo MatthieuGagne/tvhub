@@ -41,7 +41,7 @@ public class MediaControlsPlugin extends Plugin {
     @PluginMethod
     public void sync(PluginCall call) {
         try {
-            MediaControlsService.sync(getContext(), call.getString("ip"), Boolean.TRUE.equals(call.getBoolean("media", false)));
+            MediaControlsService.sync(getContext(), call.getString("ip"));
             call.resolve();
         } catch (RuntimeException e) {
             call.reject("media card: " + e.getMessage());
@@ -52,11 +52,15 @@ public class MediaControlsPlugin extends Plugin {
     public void update(PluginCall call) {
         JSObject s = call.getObject("session");
         MediaControlsService.setSession(s == null ? null : new CardState.Session(
-            s.isNull("title") ? null : s.optString("title"),
-            s.isNull("year") ? null : s.optInt("year"),
-            s.isNull("artwork_url") ? null : s.optString("artwork_url"),
-            s.isNull("channel_id") ? null : s.optString("channel_id"),
-            s.isNull("runtime_s") ? null : s.optLong("runtime_s")));
+            s.getString("title"),
+            s.getInteger("year"),
+            s.getString("artwork_url"),
+            s.getString("channel_id"),
+            longOrNull(s, "runtime_s")));
         call.resolve();
+    }
+
+    private static Long longOrNull(JSObject s, String k) {
+        return s.isNull(k) ? null : s.optLong(k);
     }
 }

@@ -16,8 +16,10 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.support.v4.media.MediaMetadataCompat;
+import android.util.Log;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
+import android.util.Log;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
@@ -39,6 +41,7 @@ public class MediaControlsService extends Service {
     private static final String EXTRA_IP = "ip";
     private static final String EXTRA_KEY = "key";
 
+    private static final String TAG = "MediaControls";
     private static final String CHANNEL_ID = "tv_playback";
     private static final int NOTIFICATION_ID = 171;
     private static final long POLL_MS = 2000;
@@ -48,15 +51,14 @@ public class MediaControlsService extends Service {
 
     /** True from onCreate to onDestroy. */
     private static volatile boolean running = false;
-    /** The TV the running service polls. */
-    private static volatile String polledIp = null;
+    /** The running service's TV client: the IP it polls and the actions it sends. */
+    private static volatile EcpClient current = null;
     /** The last open session the app sent; read by every poll, kept while the app is closed. */
     private static volatile CardState.Session session = null;
 
     /** After each foreground poll of the app. */
-    static void sync(Context context, String ip, boolean media) {
-        if (!media) return;
-        if (ip == null || ip.isEmpty() || (running && ip.equals(polledIp))) return;
+    static void sync(Context context, String ip) {
+        if (ip == null || ip.isEmpty() || (running && current != null && ip.equals(current.ip))) return;
         Intent i = new Intent(context, MediaControlsService.class).setAction(ACTION_SYNC).putExtra(EXTRA_IP, ip);
         if (running) context.startService(i);
         else ContextCompat.startForegroundService(context, i);
@@ -79,7 +81,6 @@ public class MediaControlsService extends Service {
     private PendingIntent replay;
     private PendingIntent playPause;
     private PendingIntent fwd;
-    private volatile EcpClient ecp;
     private volatile CardState state;  // created on main before the worker's first poll; then worker only
     private String artUrl;             // worker only
     private Bitmap art;                // worker only
@@ -102,9 +103,9 @@ public class MediaControlsService extends Service {
                 .putExtra(MediaControlsPlugin.EXTRA_OPEN_NOW_PLAYING, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        replay = serviceIntent(ACTION_KEY, "InstantReplay", 2);
-        playPause = serviceIntent(ACTION_KEY, "Play", 3);
-        fwd = serviceIntent(ACTION_KEY, "Fwd", 4);
+        replay = keyIntent("InstantReplay", 1);
+        playPause = keyIntent("Play", 2);
+        fwd = keyIntent("Fwd", 3);
         mediaSession = new MediaSessionCompat(this, "tvhub-tv");
         mediaSession.setPlaybackToRemote(new VolumeProviderCompat(VolumeProviderCompat.VOLUME_CONTROL_RELATIVE, 100, 50) {
             @Override public void onAdjustVolume(int direction) {
@@ -130,16 +131,13 @@ public class MediaControlsService extends Service {
         String action = intent == null ? null : intent.getAction();
         if (ACTION_SYNC.equals(action)) {
             String ip = intent.getStringExtra(EXTRA_IP);
-            boolean changed = state != null && ip != null && !ip.equals(polledIp);
-            polledIp = ip;
-            ecp = new EcpClient(ip, new EcpClient.UrlHttp());
+            current = new EcpClient(ip, new EcpClient.UrlHttp());
             if (state == null) {
                 // Must run within 5 s of startForegroundService.
-                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(null, null),
-                    Build.VERSION.SDK_INT >= 29 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : 0);
+                enterForeground(notification(null, null));
                 state = new CardState(System.currentTimeMillis());
                 worker.scheduleWithFixedDelay(this::poll, 0, POLL_MS, TimeUnit.MILLISECONDS);
-            } else if (changed) {
+            } else {
                 // New TV: fresh clocks, same single scheduled poll; assigned on the worker like every later read.
                 worker.execute(() -> state = new CardState(System.currentTimeMillis()));
             }
@@ -147,8 +145,12 @@ public class MediaControlsService extends Service {
             if (shownMeta != null) {
                 // SystemUI ignores updates to a player the user dismissed; a fresh post brings it back.
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
-                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(shownMeta, shownArt),
-                    Build.VERSION.SDK_INT >= 29 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : 0);
+                try {
+                    enterForeground(notification(shownMeta, shownArt));
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "reshow: startForeground refused", e);
+                    notifications.notify(NOTIFICATION_ID, notification(shownMeta, shownArt));
+                }
             }
         } else if (ACTION_KEY.equals(action)) {
             press(intent.getStringExtra(EXTRA_KEY));
@@ -159,7 +161,7 @@ public class MediaControlsService extends Service {
 
     @Override public void onDestroy() {
         running = false;
-        polledIp = null;
+        current = null;
         main.removeCallbacksAndMessages(null);
         worker.shutdownNow();
         mediaSession.setActive(false);
@@ -171,8 +173,9 @@ public class MediaControlsService extends Service {
     /** Worker thread. An escaping error would cancel scheduleWithFixedDelay, so reset artwork state and retry next poll. */
     private void poll() {
         try {
-            EcpClient client = ecp;
+            EcpClient client = current;
             CardState.Decision d = state.next(client.poll(), session, System.currentTimeMillis());
+            if (d.kind() == CardState.Decision.Kind.KEEP) return;
             Bitmap bitmap = d.kind() == CardState.Decision.Kind.SHOW ? artwork(client, d.card()) : null;
             main.post(() -> apply(d, bitmap));
         } catch (RuntimeException | OutOfMemoryError e) {
@@ -212,7 +215,7 @@ public class MediaControlsService extends Service {
 
     /** Main thread. The press, then a quick poll so the card catches up (single worker: runs after the press). */
     private void press(String key) {
-        EcpClient client = ecp;
+        EcpClient client = current;
         if (client == null || key == null || !running) return;
         worker.execute(() -> client.keypress(key));
         // Volume isn't on the card, and holding the button repeats: no catch-up poll per step.
@@ -257,7 +260,6 @@ public class MediaControlsService extends Service {
             .setContentIntent(openApp)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
-            .setSilent(true)
             .setOngoing(playing)
             .addAction(android.R.drawable.ic_media_rew, "Back", replay)
             .addAction(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
@@ -269,9 +271,13 @@ public class MediaControlsService extends Service {
             .build();
     }
 
-    private PendingIntent serviceIntent(String action, String key, int requestCode) {
-        Intent i = new Intent(this, MediaControlsService.class).setAction(action);
-        if (key != null) i.putExtra(EXTRA_KEY, key);
+    private PendingIntent keyIntent(String key, int requestCode) {
+        Intent i = new Intent(this, MediaControlsService.class).setAction(ACTION_KEY).putExtra(EXTRA_KEY, key);
         return PendingIntent.getService(this, requestCode, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private void enterForeground(Notification n) {
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, n,
+            Build.VERSION.SDK_INT >= 29 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : 0);
     }
 }
