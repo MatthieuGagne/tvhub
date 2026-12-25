@@ -1,4 +1,5 @@
 import { api, describe, type CurrentSessions, type TvState } from './api';
+import { syncMediaControls, updateMediaControls } from './mediaControls';
 import { deriveNow, progressDue, type NowView, type ProgressMark, type TvNow } from './nowPlaying';
 import { isNative } from './platform';
 import { tv, type TvStatus } from './tv';
@@ -83,6 +84,7 @@ class NowPlayingStore {
     }
     this.now = Date.now();
     this.#writeProgress();
+    if (isNative()) syncMediaControls(tv.currentIp(), this.view.media);
   }
 
   async refreshSessions() {
@@ -90,6 +92,7 @@ class NowPlayingStore {
     try {
       this.sessions = await api.currentSessions();
       this.sessionsError = null;
+      if (isNative()) updateMediaControls(this.sessions.open);
     } catch (e) {
       this.sessionsError = describe(e); // keep the last known sessions
     }

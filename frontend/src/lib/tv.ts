@@ -245,6 +245,11 @@ export const tv = {
     return !!currentDevice();
   },
 
+  /** The chosen TV's cached IP, as last resolved by a poll; null before the first one. */
+  currentIp(): string | null {
+    return currentDevice()?.ip ?? null;
+  },
+
   /** Android app: turn the screen on; when the TV's network is asleep too, Wake-on-LAN first (#71). */
   async wake(): Promise<void> {
     const device = currentDevice();
