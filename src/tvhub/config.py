@@ -71,6 +71,7 @@ class Config:
     port: int = 8765
     db_path: Path = Path("data/tvhub.db")
     lbd: str = "lbd"
+    lbd_python: str | None = None
     country: str = "CA"
     letterboxd_sync: bool = False
     recommend: RecommendConfig = field(default_factory=RecommendConfig)
@@ -161,6 +162,7 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         port=int(data.get("port", defaults.port)),
         db_path=Path(data.get("db_path", defaults.db_path)),
         lbd=data.get("lbd", defaults.lbd),
+        lbd_python=data.get("lbd_python", defaults.lbd_python),
         country=data.get("country", defaults.country),
         letterboxd_sync=letterboxd_sync,
         recommend=recommend,

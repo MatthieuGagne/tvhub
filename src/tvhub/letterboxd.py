@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from .models import LogRequest
@@ -58,12 +59,54 @@ def subprocess_runner(exe: str = "lbd") -> Runner:
     return run
 
 
-class Letterboxd:
-    def __init__(self, runner: Runner) -> None:
-        self._run = runner
+_ENTRY_HELPER = str(Path(__file__).with_name("lbd_entry.py"))
 
-    def _json(self, args: list[str]) -> Any:
-        out = self._run(args)
+
+def _lbd_python(configured: str | None) -> str:
+    """Python of lbd's pipx environment: `lbd_python` from config, else asked of pipx."""
+    if configured:
+        return configured
+    try:
+        venvs = subprocess_runner("pipx")(["environment", "--value", "PIPX_LOCAL_VENVS"]).strip()
+    except LbdError as e:
+        raise LbdMissing("entry", f"cannot find lbd's Python (set lbd_python in config.toml): {e}") from e
+    scripts = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    return str(Path(venvs) / "letterboxd-cli" / scripts)
+
+
+def entry_runner(configured_python: str | None) -> Runner:
+    """Runs lbd_entry.py with lbd's Python; the Python is looked up on first use only."""
+    run: Runner | None = None
+
+    def call(args: list[str]) -> str:
+        nonlocal run
+        if run is None:
+            run = subprocess_runner(_lbd_python(configured_python))
+        return run([_ENTRY_HELPER, *args])
+
+    return call
+
+
+def _patch_body(req: LogRequest) -> str:
+    body: dict[str, Any] = {
+        "diaryDetails": {"diaryDate": req.watched_date.isoformat(), "rewatch": req.rewatch},
+        "like": req.liked,
+        "tags": list(req.tags),
+    }
+    if req.rating is not None:
+        body["rating"] = req.rating
+    if req.review:
+        body["review"] = {"text": req.review, "containsSpoilers": False}
+    return json.dumps(body)
+
+
+class Letterboxd:
+    def __init__(self, runner: Runner, entry: Runner | None = None) -> None:
+        self._run = runner
+        self._entry = entry
+
+    def _json(self, args: list[str], runner: Runner | None = None) -> Any:
+        out = (runner or self._run)(args)
         try:
             return json.loads(out)
         except json.JSONDecodeError as e:
@@ -103,3 +146,18 @@ class Letterboxd:
         if dry_run:
             args.append("--dry-run")
         return self._run(args)
+
+    def edit_entry(self, lid: str, slug: str, req: LogRequest) -> bool:
+        """PATCH diary entry `lid` (its boxd.it code). False when Letterboxd no longer has it."""
+        return self._entry_call(["edit", lid, slug, _patch_body(req)])
+
+    def delete_entry(self, lid: str, slug: str) -> bool:
+        """DELETE diary entry `lid`. False when it was already gone."""
+        return self._entry_call(["delete", lid, slug])
+
+    def _entry_call(self, args: list[str]) -> bool:
+        """The helper exits non-zero (LbdError) unless the entry was changed or is gone (404)."""
+        if self._entry is None:
+            raise LbdMissing(" ".join(args[:2]), "no entry helper configured")
+        data = self._json(args, self._entry)
+        return not (isinstance(data, dict) and data.get("status") == 404)
