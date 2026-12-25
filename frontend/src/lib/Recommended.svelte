@@ -111,14 +111,9 @@
     }
   });
 
-  /** Re-reads the current batch; the Refresh button builds a new one. */
-  async function reload() {
-    error = null;
-    try {
-      await load();
-    } catch (e) {
-      error = describe(e);
-    }
+  /** Pull-to-refresh starts a rebuild and lets go at once: the card below shows its progress, which takes minutes. */
+  async function startRebuild() {
+    if (!building) void refresh();
   }
 
   async function refresh() {
@@ -188,7 +183,7 @@
   </FilmCard>
 {/snippet}
 
-<PullToRefresh onrefresh={reload}>
+<PullToRefresh onrefresh={startRebuild}>
 {#if error}<div class="card error">{error}</div>{/if}
 
 <ContinueWatching />
@@ -202,11 +197,6 @@
     {#if data?.queue_size}
       <span class="muted">{data.queue_size} films in your queue</span>
     {/if}
-    <span class="grow"></span>
-    <button class="primary" onclick={refresh} disabled={building}>
-      {#if building}<span class="spinner" aria-hidden="true"></span>{/if}
-      {building ? 'Building…' : 'Refresh'}
-    </button>
   </div>
   {#if building}
     <p class="muted rebuild" role="status" aria-live="polite">
@@ -238,7 +228,7 @@
 {:else if data.items.length === 0}
   {#if data.status !== 'running'}
     <div class="card">
-      <p class="muted">No recommendations yet. Press Refresh to build a batch.</p>
+      <p class="muted">No recommendations yet. Pull down to build a batch.</p>
     </div>
   {/if}
 {:else}
