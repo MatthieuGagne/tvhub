@@ -144,8 +144,12 @@ public class MediaControlsService extends Service {
                 worker.execute(() -> state = new CardState(System.currentTimeMillis()));
             }
         } else if (ACTION_RESHOW.equals(action)) {
-            shownMeta = null;
-            shownArt = null;
+            if (shownMeta != null) {
+                // SystemUI ignores updates to a player the user dismissed; a fresh post brings it back.
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(shownMeta, shownArt),
+                    Build.VERSION.SDK_INT >= 29 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : 0);
+            }
         } else if (ACTION_KEY.equals(action)) {
             press(intent.getStringExtra(EXTRA_KEY));
         }
