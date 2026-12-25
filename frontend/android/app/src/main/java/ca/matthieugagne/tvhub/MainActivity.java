@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(VolumeKeysPlugin.class); // before super.onCreate, per Capacitor's local-plugin docs
         registerPlugin(WakeOnLanPlugin.class);
+        registerPlugin(MediaControlsPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         // Back (button or gesture) goes to the web app's back stack (src/lib/nav.ts): each screen, menu and form
