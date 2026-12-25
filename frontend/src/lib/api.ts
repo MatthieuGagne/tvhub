@@ -71,7 +71,6 @@ export type SearchHit = {
   tmdb_id: number;
   justwatch_id: string;
   available: string[];
-  available_vf: string[];
   seen: boolean;
   rating: number | null;
   liked: boolean;

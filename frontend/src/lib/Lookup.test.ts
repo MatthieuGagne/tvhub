@@ -121,9 +121,8 @@ describe('Lookup film detail rentals', () => {
 
 describe('Lookup search pagination', () => {
   it('shows a "More results" button and appends the next page', async () => {
-    const listed = { available: [], available_vf: [], seen: false, rating: null, liked: false };
-    const hit = { tmdb_id: 329865, justwatch_id: 'tm123', title: 'Inland Empire', year: 2006, poster_url: null, ...listed };
-    const hit2 = { tmdb_id: 42, justwatch_id: 'tm42', title: 'Night on Earth', year: 1991, poster_url: null, ...listed };
+    const hit = { tmdb_id: 329865, justwatch_id: 'tm123', title: 'Inland Empire', year: 2006, poster_url: null } as SearchHit;
+    const hit2 = { tmdb_id: 42, justwatch_id: 'tm42', title: 'Night on Earth', year: 1991, poster_url: null } as SearchHit;
     const search = vi
       .spyOn(api, 'search')
       .mockResolvedValueOnce({ items: [hit], has_more: true, next: 'CURSOR_1', total: null })

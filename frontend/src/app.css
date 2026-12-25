@@ -78,6 +78,7 @@ select.grow { flex: 1 1 10rem; min-width: 10rem; }
 .where { list-style: none; margin: 0.4rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .where li { font-size: 0.85rem; padding: 0.2rem 0.6rem; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); }
 .where li.mine { border-color: var(--ok); color: var(--ok); font-weight: 600; }
+.rentals { margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.9rem; }
 .error { border-color: var(--bad); color: var(--bad); }
 .dot { width: 0.75rem; height: 0.75rem; border-radius: 50%; display: inline-block; margin-right: 0.4rem; background: var(--muted); }
 .dot.connected { background: var(--ok); }

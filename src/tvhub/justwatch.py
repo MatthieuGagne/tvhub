@@ -1,12 +1,13 @@
 """Streaming availability from the JustWatch GraphQL API (unofficial, no key)."""
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
 
 from .models import RentalKind, RentalOffer, SearchHit, StreamOffer
 from .ratelimit import RateLimiter
+from .resolver import is_hidden_package
 
 JW_URL = "https://apis.justwatch.com/graphql"
 JW_TIMEOUT_S = 10.0
@@ -17,7 +18,7 @@ PLAYABLE_MONETIZATION = frozenset({"FLATRATE", "FREE", "ADS"})
 RENTAL_MONETIZATION: dict[str, RentalKind] = {"RENT": "rent", "BUY": "buy"}
 FRENCH = "fr"
 # JustWatch's presentationType for each quality, lowest first; others (e.g. "CANVAS") are dropped.
-QUALITIES = {"SD": "SD", "HD": "HD", "_4K": "4K"}
+QUALITIES = ("SD", "HD", "_4K")
 
 
 @dataclass(frozen=True)
@@ -86,32 +87,34 @@ def _french(offer: dict[str, Any]) -> bool:
 
 def _playable_offers(raw_offers: list[dict[str, Any]] | None) -> list[StreamOffer]:
     """One offer per (package, URL); French audio if any of its qualities has it."""
-    found: dict[tuple[str, str], StreamOffer] = {}
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for offer in raw_offers or []:
         if offer.get("monetizationType") not in PLAYABLE_MONETIZATION:
             continue
-        package = offer.get("package") or {}
-        key = (package.get("technicalName", ""), offer.get("standardWebURL", ""))
-        if not all(key):
-            continue
-        if (known := found.get(key)) is not None:
-            if _french(offer) and not known.french_audio:
-                found[key] = replace(known, french_audio=True)
-            continue
-        found[key] = StreamOffer(
-            service_id=key[0], service_name=package.get("clearName", key[0]), target_url=key[1],
-            french_audio=_french(offer),
+        key = ((offer.get("package") or {}).get("technicalName", ""), offer.get("standardWebURL", ""))
+        if all(key):
+            groups.setdefault(key, []).append(offer)
+    return [
+        StreamOffer(
+            service_id=package_id, service_name=offers[0]["package"].get("clearName", package_id), target_url=url,
+            french_audio=any(map(_french, offers)),
         )
-    return list(found.values())
+        for (package_id, url), offers in groups.items()
+    ]
 
 
 def _rental_offers(raw_offers: list[dict[str, Any]] | None) -> list[RentalOffer]:
-    """One row per (store, rent/buy): its lowest price, its qualities and VF; cheapest first."""
+    """One row per (store, rent/buy): its lowest price, its qualities and VF; cheapest first.
+
+    JustWatch's own stores are left out, like its channels in where-to-watch.
+    """
     groups: dict[tuple[str, RentalKind], list[dict[str, Any]]] = {}
     for offer in raw_offers or []:
         kind = RENTAL_MONETIZATION.get(offer.get("monetizationType") or "")
         package_id = (offer.get("package") or {}).get("technicalName")
-        if kind is None or not package_id or offer.get("retailPriceValue") is None or not offer.get("retailPrice"):
+        if kind is None or not package_id or is_hidden_package(package_id):
+            continue
+        if offer.get("retailPriceValue") is None or not offer.get("retailPrice"):
             continue
         groups.setdefault((package_id, kind), []).append(offer)
     rows: list[tuple[float, RentalOffer]] = []
@@ -123,8 +126,8 @@ def _rental_offers(raw_offers: list[dict[str, Any]] | None) -> list[RentalOffer]
             service_name=(cheapest.get("package") or {}).get("clearName") or package_id,
             kind=kind,
             price=cheapest["retailPrice"],
-            qualities=tuple(label for jw, label in QUALITIES.items() if jw in present),
-            vf=any(_french(o) for o in offers),
+            qualities=tuple(q.removeprefix("_") for q in QUALITIES if q in present),
+            vf=any(map(_french, offers)),
         )))
     rows.sort(key=lambda row: (row[0], row[1].kind != "rent", row[1].service_name))
     return [rental for _, rental in rows]

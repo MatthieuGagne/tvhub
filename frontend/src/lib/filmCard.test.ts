@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SLOT_LABEL, availabilityBadge, initials, metaLine, rentalLine, scoreLine, withVf } from './filmCard';
+import { SLOT_LABEL, availabilityBadge, initials, metaLine, rentalLine, scoreLine } from './filmCard';
 
 describe('initials', () => {
   it('takes the first letter of the first two words', () => {
@@ -24,12 +24,6 @@ describe('metaLine', () => {
   it('drops null, empty and false parts', () => {
     expect(metaLine([null, '', false, '★ 4', undefined])).toBe('★ 4');
     expect(metaLine([])).toBe('');
-  });
-});
-
-describe('withVf', () => {
-  it('marks only the services with French audio', () => {
-    expect(withVf(['Netflix', 'Crave'], ['Netflix'])).toEqual(['Netflix VF', 'Crave']);
   });
 });
 

@@ -10,8 +10,7 @@ class SearchHit:
     poster_url: str | None
     tmdb_id: int
     justwatch_id: str
-    available: tuple[str, ...] = ()  # display names of subscribed services carrying the title
-    available_vf: tuple[str, ...] = ()  # those of `available` whose offer has French audio
+    available: tuple[str, ...] = ()  # display names of subscribed services carrying the title, " VF" if French audio
     seen: bool = False
     rating: float | None = None  # most recent diary rating
     liked: bool = False

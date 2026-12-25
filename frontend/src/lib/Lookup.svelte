@@ -6,7 +6,7 @@
   import FilmPanel from './FilmPanel.svelte';
   import LogForm from './LogForm.svelte';
   import type { PanelKind } from './filmCard';
-  import { metaLine, rentalLine, withVf } from './filmCard';
+  import { metaLine, rentalLine } from './filmCard';
   import { filmOpenFromHit, originLabel, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import { lookup } from './lookupState.svelte';
   import { nowPlaying } from './nowPlayingStore.svelte';
@@ -183,7 +183,7 @@
           <span class="muted">Where to watch</span>
           <ul class="where">
             {#each detail.where_to_watch as option (option.service_name)}
-              <li class:mine={option.subscribed}>{option.service_name}{#if option.vf}{' '}<span class="vf">VF</span>{/if}</li>
+              <li class:mine={option.subscribed}>{option.vf ? `${option.service_name} VF` : option.service_name}</li>
             {/each}
           </ul>
         </div>
@@ -224,7 +224,7 @@
           year={hit.year}
           posterUrl={hit.poster_url}
           meta={[hit.seen && '✓ Seen', hit.rating !== null && `★ ${hit.rating}`, hit.liked && '♥']}
-          availability={withVf(hit.available, hit.available_vf ?? [])}
+          availability={hit.available}
           disabled={lookup.busy}
           onclick={() => openHit(hit)}
           menu={[
@@ -272,6 +272,4 @@
   .back { justify-self: start; }
   .stale { opacity: 0.5; transition: opacity 0.15s; }
   .clear { padding: 0 0.5rem; flex-shrink: 0; }
-  .vf { font-size: 0.7rem; font-weight: 700; }
-  .rentals { margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.9rem; }
 </style>

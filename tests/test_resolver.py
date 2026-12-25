@@ -2,7 +2,6 @@ from tvhub.models import Link, StreamOffer, WatchOption
 from tvhub.resolver import (
     RULES,
     build_plans,
-    french_services,
     links_from_offers,
     offered_services,
     rank_services,
@@ -84,7 +83,6 @@ def test_where_to_watch_is_vf_when_any_variant_of_the_service_has_french_audio()
         WatchOption("Netflix", False, vf=True),
         WatchOption("MUBI", False),
     ]
-    assert french_services(offers) == {"crave"}  # Netflix has no rule: not a service tvhub can play
 
 
 def test_crave_amazon_channel_alone_counts_as_crave() -> None:

@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from .models import Link, Plan, PlanKind, ServiceState, StreamOffer, WatchOption
 
@@ -199,11 +199,6 @@ def offered_services(offers: list[StreamOffer]) -> set[str]:
     return {rule.id for o in offers if (rule := _rule_for_offer(o)) is not None}
 
 
-def french_services(offers: Sequence[StreamOffer]) -> set[str]:
-    """Services (by tvhub id) with an offer that has French audio."""
-    return {rule.id for o in offers if o.french_audio and (rule := _rule_for_offer(o)) is not None}
-
-
 # JustWatch's own channels; never a service you would pick.
 _HIDDEN_PACKAGE = re.compile(r"^justwatch")
 # Resold channels and price tiers of a service, e.g. "Crave Amazon Channel", "Netflix Standard with Ads".
@@ -228,24 +223,21 @@ def where_to_watch(offers: list[StreamOffer], offered: set[str], subscribed: Seq
     Resold channels and price tiers merge into their service, which is VF when any of them has French
     audio; JustWatch's own channels are hidden.
     """
-    french: set[str] = set()  # service keys
-    others: list[str] = []  # names of services you don't subscribe to, in offer order
-    for offer in offers:
-        if is_hidden_package(offer.service_id):
-            continue
-        rule = _rule_for_offer(offer)
-        name = rule.name if rule else _VARIANT_SUFFIX.sub("", offer.service_name)
-        if offer.french_audio:
-            french.add(_service_key(name))
-        if rule is None or rule.id not in subscribed:
-            others.append(name)
-    options = [WatchOption(rule_for(s).name, True) for s in subscribed if s in offered]
+    shown = [(offer, _rule_for_offer(offer)) for offer in offers if not is_hidden_package(offer.service_id)]
+    named = [(rule, rule.name if rule else _VARIANT_SUFFIX.sub("", offer.service_name), offer) for offer, rule in shown]
+    french = {_service_key(name) for _, name, offer in named if offer.french_audio}
+    options = [
+        WatchOption(name, True, _service_key(name) in french)
+        for s in subscribed if s in offered for name in (rule_for(s).name,)
+    ]
     seen = {_service_key(o.service_name) for o in options}
-    for name in others:
+    for rule, name, _ in named:
+        if rule is not None and rule.id in subscribed:
+            continue
         if (key := _service_key(name)) not in seen:
             seen.add(key)
-            options.append(WatchOption(name, False))
-    return [replace(o, vf=True) if _service_key(o.service_name) in french else o for o in options]
+            options.append(WatchOption(name, False, key in french))
+    return options
 
 
 def links_from_offers(offers: list[StreamOffer]) -> dict[str, tuple[str, str]]:

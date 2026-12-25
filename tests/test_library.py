@@ -726,7 +726,7 @@ def test_film_offer_details_survive_offers_only_write(conn) -> None:
         library.put_film_offer(conn, "jw1", '{"offers":[]}', NOW, details='{"genres":["Horror"]}')
         library.put_film_offer(conn, "jw1", '{"offers":[1]}', LATER)
     assert library.get_film_offer(conn, "jw1", NOW) == '{"offers":[1]}'
-    assert library.get_film_offer_details(conn, "jw1", NOW) == '{"genres":["Horror"]}'
+    assert library.get_film_offer_row(conn, "jw1", NOW)["details"] == '{"genres":["Horror"]}'
 
 
 def test_tmdb_miss_round_trip_and_ttl(conn) -> None:

@@ -229,25 +229,10 @@ def test_film_offer_cache_without_details_refetches_and_backfills(env) -> None:
     assert detail["details"]["genres"] == ("Horror",)
     assert detail["plans"][0]["service_id"] == "tubi"
     with hub._db() as conn:
-        assert library.get_film_offer_details(conn, "tm1", "2026-12-16T19:00:00+00:00") is not None
+        assert library.get_film_offer_row(conn, "tm1", "2026-12-16T19:00:00+00:00")["details"] is not None
 
 
 ITUNES_RENT = RentalOffer("itunes", "Apple TV Store", "rent", "CA$ 6.99", ("HD", "4K"), True)
-
-
-def test_rentals_show_only_when_none_of_your_services_can_play(env) -> None:
-    hub, *_ = env
-    hub.justwatch.rentals = [ITUNES_RENT, RentalOffer("justwatchtvstore", "JustWatch TV Store", "rent", "CA$ 1", (), False)]
-    assert hub.film_detail(TMDB_REF)["rentals"] == []  # Tubi and Prime can play it
-
-    expire_film_offers(hub)
-    hub.justwatch.offer_list = [StreamOffer("netflix", "Netflix", "https://www.netflix.com/title/1")]
-    detail = hub.film_detail(TMDB_REF)
-    assert detail["plans"] == []
-    assert detail["rentals"] == [
-        {"service_id": "itunes", "service_name": "Apple TV Store", "kind": "rent", "price": "CA$ 6.99",
-         "qualities": ("HD", "4K"), "vf": True},
-    ]
 
 
 def test_film_offer_cache_round_trips_rentals(env) -> None:
@@ -926,7 +911,7 @@ def test_search_lists_available_services_with_french_audio(tmp_path: Path) -> No
     hub = Hub(tmp_path / "t.db", Letterboxd(Runner()), jw, lambda: Roku("x", transport=fake.transport), ["crave", "tubi"])
     hub.startup()
     [found] = hub.search("night")
-    assert (found.available, found.available_vf) == (("Tubi", "Crave"), ("Tubi",))
+    assert found.available == ("Tubi VF", "Crave")
 
 
 def test_search_badge_lists_service_with_manual_link_but_no_offer(env) -> None:

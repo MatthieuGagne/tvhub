@@ -193,6 +193,7 @@ def test_rentals_merge_qualities_per_store_and_kind_cheapest_first() -> None:
         _offer("BUY", "itunes", "Apple TV Store", "HD", 9.99, ["en"]),
         _offer("RENT", "plex", "Plex", "HD", 5.99),
         _offer("CINEMA", "landmarkcinemas", "Landmark Cinemas", "CANVAS"),
+        _offer("RENT", "justwatchtvstore", "JustWatch TV Store", "HD", 1.99),
         _offer("FLATRATE", "netflix", "Netflix", audio=["fr"]),
     ]
     title = make(FakeJustWatchApi([{"data": {"node": {"offers": raw}}}])).title("tm1")
