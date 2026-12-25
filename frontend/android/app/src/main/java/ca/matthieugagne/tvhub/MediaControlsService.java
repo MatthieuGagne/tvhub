@@ -86,7 +86,7 @@ public class MediaControlsService extends Service {
     private PendingIntent playPause;
     private PendingIntent fwd;
     private volatile EcpClient ecp;
-    private CardState state;           // created on main before the worker's first poll; then worker only
+    private volatile CardState state;  // created on main before the worker's first poll; then worker only
     private String artUrl;             // worker only
     private Bitmap art;                // worker only
     private CardState.Card shownMeta;  // main only
@@ -137,6 +137,7 @@ public class MediaControlsService extends Service {
         String action = intent == null ? null : intent.getAction();
         if (ACTION_SYNC.equals(action)) {
             String ip = intent.getStringExtra(EXTRA_IP);
+            boolean changed = state != null && ip != null && !ip.equals(polledIp);
             polledIp = ip;
             ecp = new EcpClient(ip, new EcpClient.UrlHttp());
             if (state == null) {
@@ -145,6 +146,9 @@ public class MediaControlsService extends Service {
                     Build.VERSION.SDK_INT >= 29 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : 0);
                 state = new CardState(System.currentTimeMillis());
                 worker.scheduleWithFixedDelay(this::poll, 0, POLL_MS, TimeUnit.MILLISECONDS);
+            } else if (changed) {
+                // New TV: fresh clocks, same single scheduled poll; assigned on the worker like every later read.
+                worker.execute(() -> state = new CardState(System.currentTimeMillis()));
             }
         } else if (ACTION_KEY.equals(action)) {
             press(intent.getStringExtra(EXTRA_KEY));
@@ -167,12 +171,17 @@ public class MediaControlsService extends Service {
         super.onDestroy();
     }
 
-    /** Worker thread. */
+    /** Worker thread. An escaping error would cancel scheduleWithFixedDelay, so reset artwork state and retry next poll. */
     private void poll() {
-        EcpClient client = ecp;
-        CardState.Decision d = state.next(client.poll(), session, System.currentTimeMillis());
-        Bitmap bitmap = d.kind() == CardState.Decision.Kind.SHOW ? artwork(client, d.card()) : null;
-        main.post(() -> apply(d, bitmap));
+        try {
+            EcpClient client = ecp;
+            CardState.Decision d = state.next(client.poll(), session, System.currentTimeMillis());
+            Bitmap bitmap = d.kind() == CardState.Decision.Kind.SHOW ? artwork(client, d.card()) : null;
+            main.post(() -> apply(d, bitmap));
+        } catch (RuntimeException | OutOfMemoryError e) {
+            artUrl = null;
+            art = null;
+        }
     }
 
     /** Worker thread: one download per artwork or icon URL; a failure waits for the next URL change. */
@@ -209,7 +218,10 @@ public class MediaControlsService extends Service {
         EcpClient client = ecp;
         if (client == null || key == null || !running) return;
         worker.execute(() -> client.keypress(key));
-        worker.schedule(this::poll, AFTER_KEY_MS, TimeUnit.MILLISECONDS);
+        // Volume isn't on the card, and holding the button repeats: no catch-up poll per step.
+        if (!"VolumeUp".equals(key) && !"VolumeDown".equals(key)) {
+            worker.schedule(this::poll, AFTER_KEY_MS, TimeUnit.MILLISECONDS);
+        }
     }
 
     private static MediaMetadataCompat metadata(CardState.Card c, Bitmap bitmap) {
