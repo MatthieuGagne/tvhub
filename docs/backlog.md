@@ -7,6 +7,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Next: Letterboxd sync correctness** ||||
+| #181 `tvhub --db local` writes into the Turso replica file | Data safety: any `--db local` write can corrupt the prod replica on this machine; small config/CLI fix | S | — |
 | #175 Clearing a rating or review in tvhub leaves the old one on Letterboxd | Same edit sync as #138; one API probe for how to clear a field, then a `_patch_body` fix. #162's `--clear-review` needs it | S | — |
 | **Quick UX wins** ||||
 | #52 Undo after adding to or removing from a playlist or the Diary | All that's left of #52: add-to-playlist on every card and New playlist already shipped | S | — |
