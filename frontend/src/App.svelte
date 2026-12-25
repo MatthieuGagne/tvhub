@@ -327,7 +327,7 @@
 
 <style>
   header.topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 95; background: var(--bg); border-bottom: 1px solid var(--border); padding-top: env(safe-area-inset-top); }
-  .topbar-inner { max-width: 672px; margin: 0 auto; height: 3.25rem; padding: 0 calc(1rem + env(safe-area-inset-right)) 0 calc(1rem + env(safe-area-inset-left)); display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+  .topbar-inner { max-width: 672px; margin: 0 auto; height: var(--topbar-h); padding: 0 calc(1rem + env(safe-area-inset-right)) 0 calc(1rem + env(safe-area-inset-left)); display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
   .topbar-inner h1 { font-size: 1.25rem; margin: 0; flex-shrink: 0; }
   .topbar-inner .row { flex-wrap: nowrap; justify-content: flex-end; gap: 0.25rem; min-width: 0; }
   .topbar-inner .row.title { flex-shrink: 0; }

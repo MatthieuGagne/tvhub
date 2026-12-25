@@ -600,6 +600,34 @@ def test_remove_film_from_playlist_renumbers_positions(setup, tmp_path: Path) ->
     assert [(e["letterboxd_slug"], e["position"]) for e in entries] == [("heat", 0), ("thief", 1)]
 
 
+def test_playlist_search_ignores_accents_and_sort_orders(setup, tmp_path: Path) -> None:
+    client, _ = setup
+    conn = db.connect(tmp_path / "t.db")
+    films = (("Ronin", 1998, "2026-01-03"), ("Amélie", 2001, "2026-01-01"), ("Heat", 1995, "2026-01-02"))
+    with conn:
+        pid = conn.execute("INSERT INTO playlist (name, source) VALUES ('Mine', 'local')").lastrowid
+        for pos, (title, year, added) in enumerate(films):
+            fid = library.find_or_create_film(conn, title=title, year=year, letterboxd_slug=title.lower())
+            conn.execute(
+                "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, ?, ?)",
+                (pid, fid, pos, added),
+            )
+    conn.close()
+
+    def titles(**params) -> list[str]:
+        return [e["title"] for e in client.get(f"/api/playlists/{pid}", params=params).json()["items"]]
+
+    assert titles() == ["Ronin", "Amélie", "Heat"]
+    assert titles(sort="title") == ["Amélie", "Heat", "Ronin"]
+    assert titles(sort="year") == ["Amélie", "Ronin", "Heat"]
+    assert titles(sort="added") == ["Ronin", "Heat", "Amélie"]
+    page = client.get(f"/api/playlists/{pid}", params={"q": "AMEL"}).json()
+    assert ([e["title"] for e in page["items"]], page["total"]) == (["Amélie"], 1)
+    page = client.get(f"/api/playlists/{pid}", params={"q": "n", "sort": "title", "limit": 1}).json()
+    assert ([e["title"] for e in page["items"]], page["total"], page["next"]) == (["Ronin"], 1, None)
+    assert client.get(f"/api/playlists/{pid}", params={"sort": "rating"}).status_code == 422
+
+
 def test_remove_film_from_playlist_errors(setup, tmp_path: Path) -> None:
     client, _ = setup
     conn = db.connect(tmp_path / "t.db")

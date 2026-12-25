@@ -15,6 +15,7 @@ from .deepseek import DeepSeekError, DeepSeekMissing
 from .errors import DbUnreachable, RemoteModeDisabled, SyncDisabled
 from .justwatch import JustWatchError
 from .letterboxd import LbdError, LbdMissing
+from .library import PlaylistSort
 from .models import LogRequest
 from .roku import RokuControlDisabled, RokuError, RokuUnreachable
 from .tmdb import TmdbError, TmdbNotFound, TmdbUnavailable
@@ -232,8 +233,10 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.playlists()
 
     @app.get("/api/playlists/{playlist_id}")
-    def playlist(playlist_id: int, offset: int = 0, limit: int | None = None) -> dict:
-        return hub.playlist(playlist_id, max(0, offset), _page_limit(limit, 100))
+    def playlist(
+        playlist_id: int, offset: int = 0, limit: int | None = None, q: str = "", sort: PlaylistSort = "position"
+    ) -> dict:
+        return hub.playlist(playlist_id, max(0, offset), _page_limit(limit, 100), q, sort)
 
     @app.post("/api/playlists/{playlist_id}/films")
     def add_to_playlist(playlist_id: int, body: AddFilmBody, background: BackgroundTasks) -> dict:

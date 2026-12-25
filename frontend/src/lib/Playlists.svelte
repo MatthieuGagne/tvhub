@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, describe, type PlaylistSummary } from './api';
+  import { api, describe, type PlaylistSort, type PlaylistSummary, type PlaylistView } from './api';
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
   import Sheet from './Sheet.svelte';
@@ -8,7 +8,7 @@
   import { filmOpenFromFilm, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import InfiniteSentinel from './InfiniteSentinel.svelte';
   import PullToRefresh from './PullToRefresh.svelte';
-  import { playlistEntriesList, playlistsCache } from './listCache.svelte';
+  import { playlistEntriesList, playlistPages, playlistsCache } from './listCache.svelte';
   import { nowPlaying } from './nowPlayingStore.svelte';
   import { tv } from './tv';
 
@@ -38,11 +38,27 @@
   let renameOpen = $state(false);
   let renameValue = $state('');
   let deleteOpen = $state(false);
+  let actionsOpen = $state(false);
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   const summary = $derived(
     playlist === null ? null : (playlistsCache.items ?? []).find((p) => p.id === playlist) ?? null,
   );
-  const entries = $derived(playlist === null ? null : playlistEntriesList(playlist));
+  const pages = $derived(playlist === null ? null : playlistPages(playlist));
+  const entries = $derived(pages?.list ?? null);
+  const view = $derived(pages?.view ?? null);
+  const query = $derived(view?.query.trim() ?? '');
+  // Move up/down only make sense on the playlist's own order, unfiltered.
+  const canMove = $derived(view?.sort === 'position' && !query);
+
+  // Typing waits for a pause before refetching; a new sort refetches at once.
+  function applyView(patch: Partial<PlaylistView>, delay = 0) {
+    if (!pages) return;
+    const { list, view } = pages;
+    Object.assign(view, patch);
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => void list.refresh(), delay);
+  }
 
   async function load() {
     try {
@@ -68,6 +84,7 @@
     if (id === null) return;
     error = null;
     void playlistEntriesList(id).loadInitial();
+    return () => clearTimeout(searchTimer);
   });
 
   async function remove(filmId: number) {
@@ -202,6 +219,18 @@
   </Sheet>
 {/if}
 
+{#if actionsOpen}
+  <Sheet title={summary?.name ?? 'Playlist'} onclose={() => (actionsOpen = false)}>
+    {#snippet children(close)}
+      <div class="film-card-menu">
+        <button type="button" onclick={() => { close(); openRename(); }}>Rename</button>
+        <button type="button" onclick={() => { close(); deleteOpen = true; }}>Delete</button>
+        <button type="button" class="cancel" onclick={close}>Cancel</button>
+      </div>
+    {/snippet}
+  </Sheet>
+{/if}
+
 {#if deleteOpen}
   <Sheet title="Delete playlist?" onclose={() => (deleteOpen = false)}>
     {#snippet children(close)}
@@ -216,18 +245,33 @@
 
 <PullToRefresh onrefresh={reload}>
 {#if playlist !== null}
-  <button onclick={onclose}>← Playlists</button>
-  {#if summary && entries}
+  {#if summary && entries && view}
     {@const playlistName = summary.name}
-    <div class="card">
-      <h2>{playlistName}</h2>
-      {#if summary.description}<p class="muted">{summary.description}</p>{/if}
-      <div class="row">
-        <button onclick={openRename}>Rename</button>
-        <button onclick={() => (deleteOpen = true)}>Delete</button>
+    <div class="phead">
+      <div class="row nowrap">
+        <button type="button" class="icon" aria-label="Back to playlists" onclick={onclose}>←</button>
+        <h2 class="grow">{playlistName}</h2>
+        <span class="muted count">{entries.total ?? summary.film_count}</span>
+        <button type="button" class="icon" aria-label="Playlist actions" aria-haspopup="dialog" onclick={() => (actionsOpen = true)}>⋯</button>
       </div>
+      <div class="row nowrap">
+        <input class="grow" type="search" placeholder="Search this playlist" aria-label="Search this playlist"
+          value={view.query} oninput={(e) => applyView({ query: e.currentTarget.value }, 250)} enterkeyhint="search" />
+        <select aria-label="Sort" value={view.sort}
+          onchange={(e) => applyView({ sort: e.currentTarget.value as PlaylistSort })}>
+          <option value="position">Playlist order</option>
+          <option value="added">Recently added</option>
+          <option value="title">Title</option>
+          <option value="year">Newest</option>
+        </select>
+      </div>
+    </div>
+    <div class="card">
+      {#if summary.description}<p class="muted">{summary.description}</p>{/if}
       {#if entries.error}<p class="error">{entries.error}</p>{/if}
-      {#if entries.items && entries.items.length === 0}
+      {#if entries.items?.length === 0 && query}
+        <p class="muted">No films match “{query}”.</p>
+      {:else if entries.items?.length === 0}
         <p class="muted">No films in this playlist.</p>
         <div class="row">
           <button onclick={onfind}>Find films</button>
@@ -242,8 +286,8 @@
             onclick={() => onopen(filmOpenFromFilm(entry), { kind: 'playlist', name: playlistName })}
             menu={[
               { label: 'Play', action: () => playFilm(entry.id) },
-              ...(entry.position > 0 ? [{ label: 'Move up', action: () => move(entry.id, -1) }] : []),
-              ...(entry.position < (entries.total ?? 0) - 1
+              ...(canMove && entry.position > 0 ? [{ label: 'Move up', action: () => move(entry.id, -1) }] : []),
+              ...(canMove && entry.position < (entries.total ?? 0) - 1
                 ? [{ label: 'Move down', action: () => move(entry.id, 1) }]
                 : []),
               { label: 'Add to playlist', action: () => (panel = { filmId: entry.id, kind: 'playlist' }) },
@@ -288,7 +332,18 @@
 </PullToRefresh>
 
 <style>
-  h2 { font-size: 1.1rem; margin: 0; }
+  h2 { font-size: 1.1rem; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .phead {
+    position: sticky;
+    top: var(--below-topbar);
+    z-index: 10;
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.5rem 0;
+    background: var(--bg);
+  }
+  .icon { flex-shrink: 0; min-width: 2.75rem; }
+  .count { flex-shrink: 0; }
   .playlist {
     display: flex;
     justify-content: space-between;

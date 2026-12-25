@@ -6,7 +6,7 @@ import sqlite3
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from .models import Link, LogRequest, ServiceState, TouTvKind, TouTvTitle
 from .resolver import ServiceRule
@@ -241,12 +241,25 @@ def get_playlist(conn: sqlite3.Connection, playlist_id: int) -> sqlite3.Row | No
     return conn.execute("SELECT * FROM playlist WHERE id = ?", (playlist_id,)).fetchone()
 
 
+PlaylistSort = Literal["position", "title", "year", "added"]
+_PLAYLIST_ORDER: dict[PlaylistSort, str] = {
+    "position": "e.position, e.rowid",
+    "title": "f.title COLLATE NOCASE, f.year",
+    "year": "f.year IS NULL, f.year DESC, f.title COLLATE NOCASE",
+    "added": "e.added_at DESC, e.position",
+}
+
+
 def playlist_entries(
-    conn: sqlite3.Connection, playlist_id: int, offset: int = 0, limit: int | None = None
+    conn: sqlite3.Connection,
+    playlist_id: int,
+    offset: int = 0,
+    limit: int | None = None,
+    sort: PlaylistSort = "position",
 ) -> list[sqlite3.Row]:
     sql = (
         "SELECT e.position, e.note, f.* FROM playlist_entry e JOIN film f ON f.id = e.film_id"
-        " WHERE e.playlist_id = ? ORDER BY e.position, e.rowid"
+        f" WHERE e.playlist_id = ? ORDER BY {_PLAYLIST_ORDER[sort]}"
     )
     args: list[object] = [playlist_id]
     if limit is not None:

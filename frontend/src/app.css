@@ -1,5 +1,8 @@
 :root {
   color-scheme: dark;
+  /* The fixed top bar (App.svelte); sticky headers pin just below it. */
+  --topbar-h: 3.25rem;
+  --below-topbar: calc(var(--topbar-h) + env(safe-area-inset-top));
   --bg: #141414;
   --surface: #1f1f1f;
   --border: #333;
@@ -20,7 +23,7 @@ main {
   max-width: 672px;
   margin: 0 auto;
   padding:
-    calc(4.25rem + env(safe-area-inset-top))
+    calc(var(--below-topbar) + 1rem)
     calc(1rem + env(safe-area-inset-right))
     calc(8.5rem + env(safe-area-inset-bottom))
     calc(1rem + env(safe-area-inset-left));
@@ -33,6 +36,7 @@ main > * { min-width: 0; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; min-width: 0; overflow-wrap: break-word; }
 .list { display: grid; gap: 0.5rem; }
 .row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; min-width: 0; }
+.row.nowrap { flex-wrap: nowrap; }
 input, select, textarea, button { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.8rem; box-sizing: border-box; max-width: 100%; min-width: 0; }
 input[type='checkbox'] { width: 1.2rem; height: 1.2rem; }
 textarea { min-height: 6rem; width: 100%; box-sizing: border-box; }

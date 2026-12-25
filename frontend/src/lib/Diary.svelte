@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, describe, type LetterboxdStatus } from './api';
+  import { api, describe, type DiaryEntry, type LetterboxdStatus } from './api';
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
   import InfiniteSentinel from './InfiniteSentinel.svelte';
@@ -17,6 +17,27 @@
   let panel = $state<{ entryId: number; kind: PanelKind } | null>(null);
 
   const entries = diaryList;
+
+  // The Diary comes newest first, so a month's entries are consecutive.
+  const months = $derived.by(() => {
+    type Month = { key: string; label: string; items: DiaryEntry[] };
+    const groups: Month[] = [];
+    let current = null as Month | null;
+    for (const entry of entries.items ?? []) {
+      const key = entry.watched_date.slice(0, 7);
+      if (current?.key !== key) {
+        current = { key, label: monthLabel(key), items: [] };
+        groups.push(current);
+      }
+      current.items.push(entry);
+    }
+    return groups;
+  });
+
+  function monthLabel(key: string): string {
+    const [year, month] = key.split('-').map(Number);
+    return new Date(year, month - 1, 1).toLocaleDateString('en-CA', { month: 'long', year: 'numeric' });
+  }
 
   const waiting = $derived((status?.counts.pending ?? 0) + (status?.counts.failed ?? 0));
   const changes = $derived((status?.counts.dirty ?? 0) + (status?.counts.deleted ?? 0));
@@ -81,7 +102,10 @@
 {:else if entries.items.length === 0}
   <div class="card"><p class="muted">No diary entries yet.</p></div>
 {:else}
-  {#each entries.items as entry (entry.id)}
+  {#each months as month (month.key)}
+  <section class="month-group">
+  <h2 class="month">{month.label}</h2>
+  {#each month.items as entry (entry.id)}
     <FilmCard
       title={entry.title}
       year={entry.year}
@@ -100,6 +124,8 @@
       {/if}
     </FilmCard>
   {/each}
+  </section>
+  {/each}
   {#if entries.hasMore}
     <InfiniteSentinel onNearEnd={() => entries.loadMore()} loading={entries.loadingMore} />
   {/if}
@@ -108,4 +134,15 @@
 
 <style>
   p { margin: 0; white-space: pre-wrap; }
+  .month-group { display: grid; gap: inherit; }
+  /* Pinned under the fixed top bar until its month ends. */
+  .month {
+    position: sticky;
+    top: var(--below-topbar);
+    z-index: 10;
+    margin: 0;
+    padding: 0.4rem 0;
+    font-size: 1rem;
+    background: var(--bg);
+  }
 </style>
