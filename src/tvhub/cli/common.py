@@ -1,5 +1,8 @@
 """Factories and error policy shared by CLI commands."""
 
+import argparse
+from dataclasses import replace
+
 from .. import library
 from ..config import Config
 from ..core import Conflict, Hub, NotFound
@@ -61,6 +64,69 @@ def make_hub(config: Config) -> Hub:
         letterboxd_sync=config.letterboxd_sync,
         roku_mode=config.roku_mode,
     )
+
+
+def add_db_group(parent: argparse.ArgumentParser) -> argparse._SubParsersAction:
+    """Subcommands under `parent`, each taking --db before or after the subcommand name."""
+    add_db_option(parent)
+    return parent.add_subparsers(dest=f"{parent.prog.split()[-1]}_cmd")
+
+
+def add_db_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--db", choices=("local", "prod"), default="local", help=_DB_HELP)
+
+
+def add_db_leaf(group: argparse._SubParsersAction, name: str, **kwargs) -> argparse.ArgumentParser:
+    leaf = group.add_parser(name, **kwargs)
+    # SUPPRESS: an omitted leaf --db keeps the group's value instead of resetting it to local.
+    leaf.add_argument("--db", choices=("local", "prod"), default=argparse.SUPPRESS, help=_DB_HELP)
+    return leaf
+
+
+_DB_HELP = "local: the SQLite file at db_path, no sync (default); prod: the shared Turso database"
+
+
+def add_yes(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--yes", action="store_true", help="confirm this destructive change")
+
+
+def require_yes(args: argparse.Namespace, action: str) -> None:
+    if not args.yes:
+        raise ValueError(f"{action} is destructive on the {args.db} database; re-run with --yes")
+
+
+def make_target_hub(config: Config, args: argparse.Namespace) -> Hub:
+    """A Hub on the database named by --db, never the one [turso]'s presence implies."""
+    if args.db == "prod":
+        if config.turso is None:
+            raise ValueError("--db prod needs a [turso] section in the config")
+    else:
+        config = replace(config, turso=None)
+    hub = make_hub(config)
+    hub.startup()
+    return hub
+
+
+def check_rating(rating: float | None) -> float | None:
+    if rating is None:
+        return None
+    if not 0.5 <= rating <= 5.0 or abs(rating * 2 - round(rating * 2)) > 1e-9:
+        raise ValueError(f"rating must be between 0.5 and 5.0 in steps of 0.5, got {rating}")
+    return rating
+
+
+def resolve_playlist(hub: Hub, ref: str) -> int:
+    """Playlist id, or a name (case-insensitive, must be unique)."""
+    playlists = hub.playlists()
+    cleaned = ref.strip()
+    if cleaned.isdigit() and any(p["id"] == int(cleaned) for p in playlists):
+        return int(cleaned)
+    matches = [p["id"] for p in playlists if p["name"].casefold() == cleaned.casefold()]
+    if len(matches) == 1:
+        return matches[0]
+    if matches:
+        raise ValueError(f"several playlists are named {ref!r}; use its id ({', '.join(map(str, matches))})")
+    raise NotFound(f"playlist {ref!r}")
 
 
 def resolve_cli_ref(hub: Hub, ref: str) -> int:

@@ -10,7 +10,7 @@ from datetime import datetime
 from .. import db, seen_session
 from ..backfill import backfill_posters, backfill_tmdb
 from ..config import Config
-from .common import make_tmdb
+from .common import check_rating, make_tmdb
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -88,14 +88,6 @@ def _print_json(value: object) -> None:
     print(json.dumps(value, ensure_ascii=False))
 
 
-def _check_rating(rating: float | None) -> float | None:
-    if rating is None:
-        return None
-    if not 0.5 <= rating <= 5.0 or abs(rating * 2 - round(rating * 2)) > 1e-9:
-        raise ValueError(f"rating must be between 0.5 and 5.0 in steps of 0.5, got {rating}")
-    return rating
-
-
 def _seen_candidates(config: Config, args: argparse.Namespace) -> None:
     with _connect(config)() as conn:
         result = seen_session.candidates(
@@ -110,7 +102,7 @@ def _seen_candidates(config: Config, args: argparse.Namespace) -> None:
 
 
 def _answer(config: Config, args: argparse.Namespace) -> None:
-    rating = _check_rating(args.rating)
+    rating = check_rating(args.rating)
     now = datetime.now().astimezone()
     with _connect(config)() as conn:
         result = seen_session.answer(
