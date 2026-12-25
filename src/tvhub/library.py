@@ -5,6 +5,7 @@ import logging
 import sqlite3
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import NamedTuple
 
 from .models import Link, LogRequest, ServiceState, TouTvKind, TouTvTitle
@@ -244,7 +245,7 @@ def playlist_entries(
     conn: sqlite3.Connection, playlist_id: int, offset: int = 0, limit: int | None = None
 ) -> list[sqlite3.Row]:
     sql = (
-        "SELECT e.position, f.* FROM playlist_entry e JOIN film f ON f.id = e.film_id"
+        "SELECT e.position, e.note, f.* FROM playlist_entry e JOIN film f ON f.id = e.film_id"
         " WHERE e.playlist_id = ? ORDER BY e.position, e.rowid"
     )
     args: list[object] = [playlist_id]
@@ -269,12 +270,21 @@ def local_playlist_id(conn: sqlite3.Connection, name: str) -> int:
     return cur.lastrowid
 
 
-def add_playlist_entry(conn: sqlite3.Connection, playlist_id: int, film_id: int, now: str) -> bool:
+def add_playlist_entry(
+    conn: sqlite3.Connection, playlist_id: int, film_id: int, now: str, note: str | None = None
+) -> bool:
     """Append the film to the playlist; False, and nothing changes, when it is already there."""
     cur = conn.execute(
-        """INSERT OR IGNORE INTO playlist_entry (playlist_id, film_id, position, added_at)
-           SELECT ?, ?, COALESCE(MAX(position) + 1, 0), ? FROM playlist_entry WHERE playlist_id = ?""",
-        (playlist_id, film_id, now, playlist_id),
+        """INSERT OR IGNORE INTO playlist_entry (playlist_id, film_id, position, added_at, note)
+           SELECT ?, ?, COALESCE(MAX(position) + 1, 0), ?, ? FROM playlist_entry WHERE playlist_id = ?""",
+        (playlist_id, film_id, now, note, playlist_id),
+    )
+    return cur.rowcount == 1
+
+
+def set_playlist_entry_note(conn: sqlite3.Connection, playlist_id: int, film_id: int, note: str | None) -> bool:
+    cur = conn.execute(
+        "UPDATE playlist_entry SET note = ? WHERE playlist_id = ? AND film_id = ?", (note, playlist_id, film_id)
     )
     return cur.rowcount == 1
 
@@ -302,11 +312,13 @@ def remove_watched_from_playlists(conn: sqlite3.Connection, film_id: int) -> int
     return sum(remove_playlist_entry(conn, pid, film_id) for pid in ids)
 
 
-def create_playlist(conn: sqlite3.Connection, name: str, description: str | None) -> int:
+def create_playlist(
+    conn: sqlite3.Connection, name: str, description: str | None, remove_when_watched: bool = False
+) -> int:
     """Create a local playlist; returns its id."""
     cur = conn.execute(
-        "INSERT INTO playlist (name, description, source) VALUES (?, ?, 'local')",
-        (name, description),
+        "INSERT INTO playlist (name, description, source, remove_when_watched) VALUES (?, ?, 'local', ?)",
+        (name, description, int(remove_when_watched)),
     )
     return cur.lastrowid
 
@@ -369,6 +381,14 @@ def list_diary(conn: sqlite3.Connection, offset: int = 0, limit: int | None = No
         sql += " LIMIT ? OFFSET ?"
         args += [limit, offset]
     return conn.execute(sql, args).fetchall()
+
+
+def get_diary_entry(conn: sqlite3.Connection, entry_id: int) -> sqlite3.Row | None:
+    return conn.execute(
+        """SELECT d.*, f.title, f.year, f.letterboxd_slug FROM diary_entry d JOIN film f ON f.id = d.film_id
+           WHERE d.id = ? AND d.lb_sync_state != 'deleted'""",
+        (entry_id,),
+    ).fetchone()
 
 
 def count_diary(conn: sqlite3.Connection) -> int:
@@ -855,6 +875,18 @@ def update_diary_entry(conn: sqlite3.Connection, entry_id: int, req: LogRequest)
     return cur.rowcount == 1
 
 
+def diary_log_request(row: sqlite3.Row) -> LogRequest:
+    """The editable fields of a diary_entry row, as update_diary_entry takes them."""
+    return LogRequest(
+        watched_date=date.fromisoformat(row["watched_date"]),
+        rating=row["rating"],
+        review=row["review_text"],
+        liked=bool(row["liked"]),
+        rewatch=bool(row["rewatch"]),
+        tags=tuple(row["tags"].split(",")) if row["tags"] else (),
+    )
+
+
 def delete_diary_entry(conn: sqlite3.Connection, entry_id: int) -> bool:
     cur = conn.execute(
         "UPDATE diary_entry SET lb_sync_state = 'deleted' WHERE id = ? AND lb_sync_state != 'deleted'", (entry_id,)
@@ -1130,6 +1162,10 @@ _UPSERT_SEEN_FILM = """INSERT INTO seen_film (film_id, source, added_at) VALUES 
 
 def add_seen_film(conn: sqlite3.Connection, film_id: int, source: str, now: str) -> None:
     conn.execute(_UPSERT_SEEN_FILM, (film_id, source, now))
+
+
+def remove_seen_film(conn: sqlite3.Connection, film_id: int) -> bool:
+    return conn.execute("DELETE FROM seen_film WHERE film_id = ?", (film_id,)).rowcount == 1
 
 
 def record_session_answer(conn: sqlite3.Connection, film_id: int, status: str, now: str) -> None:

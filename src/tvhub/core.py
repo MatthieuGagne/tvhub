@@ -582,14 +582,21 @@ class Hub:
             total = library.count_playlist_entries(conn, playlist_id)
         return {"playlist": dict(row), **_paged_local([dict(e) for e in entries], offset, total)}
 
-    def add_to_playlist(self, playlist_id: int, film_id: int) -> dict:
+    def add_to_playlist(self, playlist_id: int, film_id: int, note: str | None = None) -> dict:
         with self._db() as conn:
             if library.get_playlist(conn, playlist_id) is None:
                 raise NotFound(f"playlist {playlist_id}")
             if library.get_film(conn, film_id) is None:
                 raise NotFound(f"film {film_id}")
-            added = library.add_playlist_entry(conn, playlist_id, film_id, self.now())
+            added = library.add_playlist_entry(conn, playlist_id, film_id, self.now(), note)
         return {"added": added}
+
+    def set_playlist_note(self, playlist_id: int, film_id: int, note: str | None) -> None:
+        with self._db() as conn:
+            if library.get_playlist(conn, playlist_id) is None:
+                raise NotFound(f"playlist {playlist_id}")
+            if not library.set_playlist_entry_note(conn, playlist_id, film_id, note):
+                raise NotFound(f"film {film_id} in playlist {playlist_id}")
 
     def remove_from_playlist(self, playlist_id: int, film_id: int) -> dict:
         with self._db() as conn:
@@ -599,12 +606,14 @@ class Hub:
                 raise NotFound(f"film {film_id} in playlist {playlist_id}")
         return {"removed": True}
 
-    def create_playlist(self, name: str, description: str | None = None) -> dict:
+    def create_playlist(
+        self, name: str, description: str | None = None, remove_when_watched: bool = False
+    ) -> dict:
         name = name.strip()
         if not name:
             raise ValueError("playlist name cannot be empty")
         with self._db() as conn:
-            playlist_id = library.create_playlist(conn, name, description)
+            playlist_id = library.create_playlist(conn, name, description, remove_when_watched)
             row = library.get_playlist(conn, playlist_id)
         return dict(row)
 
@@ -639,6 +648,13 @@ class Hub:
             total = library.count_diary(conn)
         return _paged_local([dict(r) for r in rows], offset, total)
 
+    def diary_entry(self, entry_id: int) -> dict:
+        with self._db() as conn:
+            row = library.get_diary_entry(conn, entry_id)
+        if row is None:
+            raise NotFound(f"diary entry {entry_id}")
+        return dict(row)
+
     def update_diary(self, entry_id: int, req: LogRequest) -> dict:
         with self._db() as conn:
             if not library.update_diary_entry(conn, entry_id, req):
@@ -646,10 +662,30 @@ class Hub:
             row = conn.execute("SELECT * FROM diary_entry WHERE id = ?", (entry_id,)).fetchone()
         return dict(row)
 
+    def edit_diary(self, entry_id: int, **changes: object) -> dict:
+        """Change only the given LogRequest fields of an entry, in one transaction; returns the entry."""
+        with self._db() as conn:
+            row = library.get_diary_entry(conn, entry_id)
+            if row is None:
+                raise NotFound(f"diary entry {entry_id}")
+            library.update_diary_entry(conn, entry_id, replace(library.diary_log_request(row), **changes))
+            return dict(library.get_diary_entry(conn, entry_id))
+
     def delete_diary(self, entry_id: int) -> None:
         with self._db() as conn:
             if not library.delete_diary_entry(conn, entry_id):
                 raise NotFound(f"diary entry {entry_id}")
+
+    def mark_seen(self, film_id: int) -> None:
+        with self._db() as conn:
+            if library.get_film(conn, film_id) is None:
+                raise NotFound(f"film {film_id}")
+            library.add_seen_film(conn, film_id, "manual", self.now())
+
+    def unmark_seen(self, film_id: int) -> bool:
+        """False when the film was not marked seen."""
+        with self._db() as conn:
+            return library.remove_seen_film(conn, film_id)
 
     # --- recommendations ------------------------------------------------
 
