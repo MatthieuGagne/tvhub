@@ -3,8 +3,9 @@
   import { PULL_REST_PX, PULL_THRESHOLD_PX, pullOffset } from './gestures';
   import { sheets } from './Sheet.svelte';
 
-  // Pulling down while the page is scrolled to the top runs `onrefresh`; a spinner shows until it settles.
-  let { onrefresh, children }: { onrefresh: () => Promise<unknown>; children: Snippet } = $props();
+  // Pulling down while the page is scrolled to the top runs `onrefresh`; a spinner shows until a returned
+  // promise settles.
+  let { onrefresh, children }: { onrefresh: () => unknown; children: Snippet } = $props();
 
   let startY: number | null = null;
   let pull = $state(0);
@@ -36,7 +37,7 @@
   }
 </script>
 
-<!-- Touch-only gesture; every action it offers also has an explicit Refresh control. -->
+<!-- Touch-only gesture, and the only refresh control on TOU.TV and Recommended (the app runs on a phone). -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="ptr" ontouchstart={start} ontouchmove={move} ontouchend={end} ontouchcancel={end}>
   {#if height > 0}

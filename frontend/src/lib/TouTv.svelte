@@ -36,13 +36,8 @@
     ),
   );
 
-  async function load(k: TouTvKind) {
-    void listFor(k).loadInitial();
-  }
-  onMount(() => load('film'));
-
-  /** Re-reads the stored catalogue; the Refresh button re-scrapes TOU.TV instead. */
-  const reload = () => current.refresh();
+  const load = (k: TouTvKind) => listFor(k).loadInitial();
+  onMount(() => void load('film'));
 
   function selectKind(k: TouTvKind) {
     kind = k;
@@ -53,6 +48,7 @@
     event.preventDefault();
   }
 
+  /** Pull-to-refresh: re-scrapes TOU.TV, then reloads the tab on screen. */
   async function refresh() {
     error = null;
     query = '';
@@ -61,7 +57,7 @@
       await api.toutvRefresh();
       toutvFilmList.reset();
       toutvSerieList.reset();
-      void load(kind);
+      await load(kind);
     } catch (e) {
       error = describe(e);
     } finally {
@@ -106,7 +102,7 @@
   }
 </script>
 
-<PullToRefresh onrefresh={reload}>
+<PullToRefresh onrefresh={refresh}>
 {#if error || current.error}<div class="card error">{error ?? current.error}</div>{/if}
 
 <div class="row">
@@ -117,7 +113,6 @@
 <form class="row" onsubmit={search}>
   <input class="grow" placeholder="Search TOU.TV {kind === 'film' ? 'films' : 'series'}" bind:value={query} />
   <button class="primary" type="submit" disabled={busy}>Search</button>
-  <button type="button" onclick={refresh} disabled={busy}>Refresh</button>
 </form>
 
 {#if playing}
