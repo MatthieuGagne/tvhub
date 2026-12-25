@@ -16,7 +16,6 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.support.v4.media.MediaMetadataCompat;
-import android.util.Log;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 import android.util.Log;
@@ -202,7 +201,6 @@ public class MediaControlsService extends Service {
             stopSelf();
             return;
         }
-        if (d.kind() == CardState.Decision.Kind.KEEP) return;
         CardState.Card card = d.card();
         mediaSession.setPlaybackState(playbackState(card));
         CardState.Card meta = card.withoutPosition();
