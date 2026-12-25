@@ -16,7 +16,8 @@ While the TV is playing, the phone's quick-settings panel and lock screen show a
 | Back / Forward | `InstantReplay` (~10 s back) / `Fwd` (scan; Play resumes) |
 | Volume | Phone volume buttons send `VolumeUp`/`VolumeDown` while the card is up, including with the screen locked |
 | Tap | Opens tvhub on Now Playing |
-| Artwork | Film poster when matched; Roku app icon otherwise |
+| Artwork | Matched: the TMDB backdrop, else the poster when TMDB has no backdrop. Not matched: the Roku app icon |
+| Backdrops | Fetched lazily: the backend gets a film's backdrop from TMDB the first time it is the open session, and stores it |
 | Where the work happens | Approach A: the app gives the service the TV IP and the open session; the service polls the Roku itself |
 
 Rejected approaches:
@@ -47,7 +48,7 @@ These are new Java files in `frontend/android/app/src/main/java/ca/matthieugagne
 
 | Unit | Job | Depends on |
 |---|---|---|
-| `MediaControlsPlugin` | Capacitor plugin. Methods `sync({ip, media})`, `update({session})`, `stop()`, `consumeOpenNowPlaying()`. Owns the `dismissed` flag: it is cleared by `sync` with `media: false` and in `handleOnResume` | Capacitor |
+| `MediaControlsPlugin` | Capacitor plugin. Methods `sync({ip, media})`, `update({session})`, plus an `openNowPlaying` event (retained until the app listens, so a cold start from the card still gets it). Owns the `dismissed` flag: it is cleared by `sync` with `media: false` and in `handleOnResume` | Capacitor |
 | `MediaControlsService` | Foreground service (`foregroundServiceType="mediaPlayback"`, `START_NOT_STICKY`, `stopWithTask=false`). Owns the poll loop, the `MediaSessionCompat` and the `MediaStyle` notification | `EcpClient`, `CardState` |
 | `EcpClient` | Roku HTTP client: `powerMode()` (`/query/device-info`), `activeApp()`, `mediaPlayer()`, `keypress(key)`, `icon(appId)` | `HttpURLConnection`, an XML parser |
 | `CardState` | Pure: (TV snapshot, last session, clock, lifecycle state) → the card's contents or "hide/stop". Holds the lifecycle rules below | none |
@@ -68,17 +69,24 @@ Android setup:
   - With `media: true` and not dismissed, the plugin starts the service, or passes it the new IP if it's already running.
   - With `media: false`, the plugin only clears `dismissed`. The service runs its own linger and stop rules.
   - After each session refresh: `update(session)`.
-  - The session payload is `{title, year, poster_url, channel_id, runtime}`, or `null` when nothing is open.
+  - The session payload is `{title, year, poster_url, backdrop_url, channel_id, runtime}`, or `null` when nothing is open.
   - The decision is a pure function, tested with vitest.
-- **`tv.ts`:** exposes the IP the poller already resolved (`resolveIp`), so `start` always gets the current IP.
-- **Opening Now Playing:** on startup and resume, the app asks the plugin whether it was opened from the card, and if so navigates to the Now Playing tab.
+- **`tv.ts`:** exposes the cached IP of the chosen TV (`currentIp()`), so `sync` always passes the IP the last poll used.
+- **Opening Now Playing:** the app listens for the plugin's `openNowPlaying` event and navigates to the Now Playing tab.
+
+### Backend: lazy backdrops
+
+- **Schema:** `film.backdrop_url TEXT`, added by migration v14. `NULL` means not fetched yet; `''` means TMDB has no backdrop, so tvhub never asks again.
+- **TMDB:** `TmdbDetails.backdrop_url` comes from `backdrop_path` at size `w780` (`https://image.tmdb.org/t/p/w780…`).
+- **Lookup:** `Hub.current_sessions`: when the open session's film has a `tmdb_id` and `backdrop_url IS NULL`, it calls `tmdb.details` once outside the DB transaction, then stores the backdrop (or `''`). A TMDB error stores nothing, so the next refresh tries again. A missing API key raises `TmdbUnavailable` without a network call.
+- **API:** every session row (`_SESSION_SELECT`) returns `backdrop_url`, with `''` mapped to `null`. The frontend `Session` type gains `backdrop_url: string | null`.
 
 ## Data flow
 
 | Data | Source | Refresh |
 |---|---|---|
 | TV IP | the app, in `sync()` | every foreground poll (2 s) |
-| Film (`title`, `year`, `poster_url`, `channel_id`, `runtime`) | the app, in `update()` | every session refresh (10 s) while the app is open. With the app closed, the service keeps the last value |
+| Film (`title`, `year`, `poster_url`, `backdrop_url`, `channel_id`, `runtime`) | the app, in `update()` | every session refresh (10 s) while the app is open. With the app closed, the service keeps the last value |
 | Power mode, active app, state, position, duration | the service's own ECP poll | every 2 s, and again right after a button press |
 
 Each service poll:
@@ -86,7 +94,7 @@ Each service poll:
 1. **Power check:** `device-info` → `power-mode`. Anything other than `PowerOn` means standby: stop. This is the same rule as `tv.statusOf`.
 2. **Read state:** `active-app` and `media-player`.
 3. **Build the card** with `CardState`:
-   - **Matched** (the session's `channel_id` = the active app's id): title = the film, subtitle = `year · app name`, artwork = the poster.
+   - **Matched** (the session's `channel_id` = the active app's id): title = the film, subtitle = `year · app name`, artwork = `backdrop_url`, else `poster_url`.
    - **Not matched:** title = the app name, subtitle = "On the TV", artwork = the Roku app icon (`/query/icon/{id}`).
    - **Playback state:** `play` → playing, `pause` → paused, `buffer` → buffering. Position and duration drive a display-only progress bar.
    - **Ad:** matched, and the stream's duration is under half the film's runtime (the same rule as `deriveNow`). The subtitle becomes "Ad" and the progress bar is hidden.
@@ -101,7 +109,7 @@ Buttons:
 | Forward | `Fwd` |
 | Volume up/down | `VolumeUp` / `VolumeDown` |
 
-A tap on the card opens `MainActivity` with an extra that the plugin hands to the app, which then shows Now Playing.
+A tap on the card opens `MainActivity` with an extra. The plugin turns it into the `openNowPlaying` event, and the app shows Now Playing.
 
 ## Lifecycle
 
@@ -141,12 +149,14 @@ stateDiagram-v2
 
 ## Testing
 
+- **pytest:** migration v14, `TmdbDetails.backdrop_url`, and `current_sessions` fetching once, storing `''` when TMDB has none, and retrying after a TMDB error.
 - **JUnit** (`app/src/test`, JUnit is already a dependency):
-  - `CardState`: matched and not matched, ad, buffering, the 2-minute linger then stop, standby, 30 s unreachable, dismissed then clear.
+  - `CardState`: matched and not matched, backdrop then poster then icon, ad, buffering, the 2-minute linger then stop, standby, control disabled, 30 s unreachable.
+  - The `dismissed` flag is checked on the device (check 7). It is a static field read by plugin plumbing, with no logic worth a unit test.
   - `EcpClient` XML parsing, against fixtures captured from the real Roku.
 - **Vitest:** the store's sync/update payload function (view + sessions → `{media}` and the session payload).
 - **On the device:** build a debug APK, install it with `pwsh frontend/scripts/emulator.ps1 -Apk <path>` (or `adb install` on the Pixel over USB), use the real Roku, and verify with `adb` screenshots and `dumpsys media_session`:
-  1. Start a film and lock the phone: the card shows the poster, title and progress.
+  1. Start a film and lock the phone: the card shows the backdrop (or the poster), title and progress.
   2. Play/Pause, Back and Forward work on the TV.
   3. The volume buttons change the TV's volume with the screen locked.
   4. Swipe tvhub away from Recents: the card stays and keeps updating.
