@@ -175,7 +175,7 @@ def get_tmdb_meta(conn: sqlite3.Connection, ids: Iterable[int], fresh_after: str
 
 def latest_diary_entry(conn: sqlite3.Connection, film_id: int) -> sqlite3.Row | None:
     return conn.execute(
-        """SELECT watched_date, rating, liked, review_text FROM diary_entry
+        """SELECT id, watched_date, rating, liked, review_text FROM diary_entry
            WHERE film_id = ? AND lb_sync_state != 'deleted'
            ORDER BY watched_date DESC, id DESC LIMIT 1""",
         (film_id,),
@@ -681,11 +681,11 @@ def delete_unfinished_sessions(conn: sqlite3.Connection, film_ids: Sequence[int]
 
 def add_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str) -> int:
     """Log a watch. A rewatch of a film already in the diary overwrites its latest entry instead of adding
-    a second one, so Letterboxd gets an edit rather than a duplicate log (#138)."""
-    previous = latest_diary_entry_id(conn, film_id) if req.rewatch else None
+    a second one, so Letterboxd gets an edit rather than a duplicate log (#138); `origin` applies to new rows only."""
+    previous = latest_diary_entry(conn, film_id) if req.rewatch else None
     if previous is not None:
-        update_diary_entry(conn, previous, req)
-        entry_id = previous
+        entry_id = previous["id"]
+        update_diary_entry(conn, entry_id, req)
     else:
         cur = conn.execute(
             """INSERT INTO diary_entry (film_id, watched_date, rating, liked, rewatch, review_text, tags, origin)
@@ -701,18 +701,10 @@ def add_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, ori
     return entry_id
 
 
-def latest_diary_entry_id(conn: sqlite3.Connection, film_id: int) -> int | None:
-    """The film's most recent diary entry that isn't deleted."""
-    row = conn.execute(
-        """SELECT id FROM diary_entry WHERE film_id = ? AND lb_sync_state != 'deleted'
-           ORDER BY watched_date DESC, id DESC LIMIT 1""",
-        (film_id,),
-    ).fetchone()
-    return None if row is None else row["id"]
-
-
-def diary_sync_state(conn: sqlite3.Connection, entry_id: int) -> str:
-    return conn.execute("SELECT lb_sync_state FROM diary_entry WHERE id = ?", (entry_id,)).fetchone()[0]
+def log_result(conn: sqlite3.Connection, entry_id: int) -> dict:
+    """What a log endpoint returns: the entry and its sync state ('pending', or 'dirty' for an overwritten one)."""
+    state = conn.execute("SELECT lb_sync_state FROM diary_entry WHERE id = ?", (entry_id,)).fetchone()[0]
+    return {"diary_entry_id": entry_id, "lb_sync_state": state}
 
 
 def mark_synced(conn: sqlite3.Connection, entry_id: int, now: str, lb_entry_id: str | None = None) -> None:

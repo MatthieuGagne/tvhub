@@ -504,8 +504,7 @@ class Hub:
             entry_id = library.add_diary_entry(conn, session["film_id"], req, origin="app")
             library.close_session(conn, session_id, "finished", self.now(), entry_id)
             library.close_unfinished_sessions(conn, session["film_id"], self.now(), except_id=session_id)
-            state = library.diary_sync_state(conn, entry_id)
-        return {"diary_entry_id": entry_id, "lb_sync_state": state}
+            return library.log_result(conn, entry_id)
 
     def log_film(self, film_id: int, req: LogRequest) -> dict:
         with self._db() as conn:
@@ -514,8 +513,7 @@ class Hub:
             entry_id = library.add_diary_entry(conn, film_id, req, origin="app")
             library.add_seen_film(conn, film_id, "diary", self.now())
             library.finish_film_sessions(conn, film_id, self.now())
-            state = library.diary_sync_state(conn, entry_id)
-        return {"diary_entry_id": entry_id, "lb_sync_state": state}
+            return library.log_result(conn, entry_id)
 
     def sync_letterboxd(self) -> dict:
         if self.lb_sync is None:

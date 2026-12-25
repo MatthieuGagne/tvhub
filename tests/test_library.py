@@ -304,7 +304,7 @@ def test_rewatch_adds_an_entry_when_none_is_left(conn) -> None:
         library.delete_diary_entry(conn, first)
         second = library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 2), rewatch=True), origin="app")
     assert second != first
-    assert library.diary_sync_state(conn, second) == "pending"
+    assert library.log_result(conn, second)["lb_sync_state"] == "pending"
 
 
 def test_find_or_create_film_creates_stub_and_keeps_existing(conn) -> None:
