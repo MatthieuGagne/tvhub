@@ -12,7 +12,7 @@ export type CardSession = {
 } | null;
 
 interface MediaControlsPlugin {
-  sync(options: { ip: string | null; media: boolean }): Promise<void>;
+  sync(options: { ip: string | null }): Promise<void>;
   update(options: { session: CardSession }): Promise<void>;
   addListener(event: 'openNowPlaying', fn: () => void): Promise<PluginListenerHandle>;
 }
@@ -31,8 +31,8 @@ export function cardSession(open: Session | null): CardSession {
 }
 
 /** Android app only, after each foreground TV poll: starts the card while the TV plays media. */
-export function syncMediaControls(ip: string | null, media: boolean): void {
-  MediaControls.sync({ ip, media }).catch(() => {});
+export function syncMediaControls(ip: string | null): void {
+  MediaControls.sync({ ip }).catch(() => {});
 }
 
 /** Android app only, after each session refresh: the film the card names when it matches. */

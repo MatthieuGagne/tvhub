@@ -36,6 +36,10 @@ function currentDevice(): Device | undefined {
   return tvMac ? deviceByMac(tvMac) : undefined;
 }
 
+function currentIp(): string | null {
+  return currentDevice()?.ip ?? null;
+}
+
 function roku(ip: string): RokuClient {
   return new RokuClient(ip, nativeHttp);
 }
@@ -109,7 +113,7 @@ async function nativeStatus(): Promise<TvStatus> {
   if (!currentDevice()) return 'not_set';
   try {
     const info = await withTv((r) => r.deviceInfo());
-    const ip = currentDevice()?.ip;
+    const ip = currentIp();
     try {
       if (ip) rememberDevice(ip, info);
     } catch {
@@ -210,7 +214,7 @@ export const tv = {
 
   find(): Promise<FoundTv[]> {
     if (!isNative()) return Promise.resolve([]);
-    return discover({ http: nativeHttp, mdns: zeroconfMdns, cachedIp: currentDevice()?.ip ?? null });
+    return discover({ http: nativeHttp, mdns: zeroconfMdns, cachedIp: currentIp() });
   },
 
   choose(found: FoundTv): void {
@@ -246,9 +250,7 @@ export const tv = {
   },
 
   /** The chosen TV's cached IP, as last resolved by a poll; null before the first one. */
-  currentIp(): string | null {
-    return currentDevice()?.ip ?? null;
-  },
+  currentIp: (): string | null => currentIp(),
 
   /** Android app: turn the screen on; when the TV's network is asleep too, Wake-on-LAN first (#71). */
   async wake(): Promise<void> {
@@ -262,7 +264,7 @@ export const tv = {
     } catch (e) {
       if (!(e instanceof RokuUnreachable)) throw e;
     }
-    const ip = currentDevice()?.ip;
+    const ip = currentIp();
     if (!ip) throw new RokuUnreachable('TV IP unknown: connect to the TV once while it is on');
     await sendWake(device.mac, ip);
     const r = roku(ip);

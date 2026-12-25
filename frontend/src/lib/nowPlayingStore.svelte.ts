@@ -84,7 +84,7 @@ class NowPlayingStore {
     }
     this.now = Date.now();
     this.#writeProgress();
-    if (isNative()) syncMediaControls(tv.currentIp(), this.view.media);
+    if (isNative() && this.view.media) syncMediaControls(tv.currentIp());
   }
 
   async refreshSessions() {
