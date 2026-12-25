@@ -1,16 +1,14 @@
 """`tvhub play|prompt|log|close`: the play-to-log flow through the Hub."""
 
 import argparse
-from datetime import date
 
 from ..config import Config
-from ..models import LogRequest
-from .common import make_hub, resolve_cli_ref
+from .common import add_film_refs, add_log_options, log_request, make_hub, resolve_cli_ref
 
 
 def register(sub: argparse._SubParsersAction) -> None:
     play = sub.add_parser("play", help="start a film on the TV")
-    play.add_argument("ref", help="film id, tmdb:<id> or title")
+    add_film_refs(play)
     play.add_argument("--service", help="use this service's plan (default: first plan)")
     play.add_argument("--open", action="store_true", help="only open the channel, no deep link")
     play.set_defaults(func=_play)
@@ -19,12 +17,7 @@ def register(sub: argparse._SubParsersAction) -> None:
 
     log = sub.add_parser("log", help="log a play session to the diary")
     log.add_argument("session_id", type=int)
-    log.add_argument("--date", type=date.fromisoformat, default=date.today())
-    log.add_argument("--rating", type=float)
-    log.add_argument("--review")
-    log.add_argument("--tags", default="")
-    log.add_argument("--like", action="store_true")
-    log.add_argument("--rewatch", action="store_true")
+    add_log_options(log)
     log.set_defaults(func=_log)
 
     close = sub.add_parser("close", help="answer a play session without logging")
@@ -65,15 +58,7 @@ def _prompt(config: Config, args: argparse.Namespace) -> None:
 def _log(config: Config, args: argparse.Namespace) -> None:
     hub = make_hub(config)
     hub.startup()
-    req = LogRequest(
-        watched_date=args.date,
-        rating=args.rating,
-        review=args.review,
-        liked=args.like,
-        rewatch=args.rewatch,
-        tags=tuple(t.strip() for t in args.tags.split(",") if t.strip()),
-    )
-    result = hub.log(args.session_id, req)
+    result = hub.log(args.session_id, log_request(args))
     print(f"diary entry {result['diary_entry_id']}: {result['lb_sync_state']}")
 
 

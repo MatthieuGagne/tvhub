@@ -564,13 +564,12 @@ class Hub:
             added = library.add_playlist_entry(conn, playlist_id, film_id, self.now(), note)
         return {"added": added}
 
-    def set_playlist_note(self, playlist_id: int, film_id: int, note: str | None) -> dict:
+    def set_playlist_note(self, playlist_id: int, film_id: int, note: str | None) -> None:
         with self._db() as conn:
             if library.get_playlist(conn, playlist_id) is None:
                 raise NotFound(f"playlist {playlist_id}")
             if not library.set_playlist_entry_note(conn, playlist_id, film_id, note):
                 raise NotFound(f"film {film_id} in playlist {playlist_id}")
-        return {"note": note}
 
     def remove_from_playlist(self, playlist_id: int, film_id: int) -> dict:
         with self._db() as conn:
@@ -635,6 +634,15 @@ class Hub:
                 raise NotFound(f"diary entry {entry_id}")
             row = conn.execute("SELECT * FROM diary_entry WHERE id = ?", (entry_id,)).fetchone()
         return dict(row)
+
+    def edit_diary(self, entry_id: int, **changes: object) -> dict:
+        """Change only the given LogRequest fields of an entry, in one transaction; returns the entry."""
+        with self._db() as conn:
+            row = library.get_diary_entry(conn, entry_id)
+            if row is None:
+                raise NotFound(f"diary entry {entry_id}")
+            library.update_diary_entry(conn, entry_id, replace(library.diary_log_request(row), **changes))
+            return dict(library.get_diary_entry(conn, entry_id))
 
     def delete_diary(self, entry_id: int) -> None:
         with self._db() as conn:

@@ -2,6 +2,7 @@
 
 import argparse
 from dataclasses import replace
+from datetime import date
 
 from .. import library
 from ..config import Config
@@ -10,6 +11,7 @@ from ..deepseek import DeepSeekClient, DeepSeekError
 from ..errors import DbUnreachable
 from ..justwatch import JustWatch, JustWatchError
 from ..letterboxd import Letterboxd, LbdError, entry_runner, subprocess_runner
+from ..models import LogRequest
 from ..roku import Roku, RokuError, RokuUnreachable
 from ..tmdb import Tmdb, TmdbError
 from ..toutv import TouTv, TouTvError
@@ -66,24 +68,62 @@ def make_hub(config: Config) -> Hub:
     )
 
 
-def add_db_group(parent: argparse.ArgumentParser) -> argparse._SubParsersAction:
-    """Subcommands under `parent`, each taking --db before or after the subcommand name."""
-    add_db_option(parent)
-    return parent.add_subparsers(dest=f"{parent.prog.split()[-1]}_cmd")
+def add_db_option(parser: argparse.ArgumentParser, *, inherit: bool = False) -> None:
+    """--db; with `inherit`, an omitted flag keeps the enclosing group's value instead of resetting it."""
+    parser.add_argument(
+        "--db", choices=("local", "prod"), default=argparse.SUPPRESS if inherit else "local",
+        help="local: the SQLite file at db_path, no sync (default); prod: the shared Turso database",
+    )
 
 
-def add_db_option(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--db", choices=("local", "prod"), default="local", help=_DB_HELP)
+class DbGroup:
+    """Subcommands of `parent` that take --db before or after the subcommand name."""
+
+    def __init__(self, parent: argparse.ArgumentParser) -> None:
+        add_db_option(parent)
+        self._sub = parent.add_subparsers()
+
+    def add(self, name: str, **kwargs) -> argparse.ArgumentParser:
+        leaf = self._sub.add_parser(name, **kwargs)
+        add_db_option(leaf, inherit=True)
+        return leaf
 
 
-def add_db_leaf(group: argparse._SubParsersAction, name: str, **kwargs) -> argparse.ArgumentParser:
-    leaf = group.add_parser(name, **kwargs)
-    # SUPPRESS: an omitted leaf --db keeps the group's value instead of resetting it to local.
-    leaf.add_argument("--db", choices=("local", "prod"), default=argparse.SUPPRESS, help=_DB_HELP)
-    return leaf
+def add_film_refs(parser: argparse.ArgumentParser, *, many: bool = False) -> None:
+    help_ = "film id, tmdb:<id> or title"
+    if many:
+        parser.add_argument("refs", nargs="+", metavar="ref", help=help_)
+    else:
+        parser.add_argument("ref", help=help_)
 
 
-_DB_HELP = "local: the SQLite file at db_path, no sync (default); prod: the shared Turso database"
+def add_log_options(parser: argparse.ArgumentParser) -> None:
+    """The diary fields of a new entry; read back with log_request()."""
+    parser.add_argument("--date", type=date.fromisoformat, default=date.today(), help="watched date (default: today)")
+    parser.add_argument("--rating", type=float, help="0.5 to 5.0 in steps of 0.5")
+    parser.add_argument("--review")
+    parser.add_argument("--tags", default="", help="comma-separated")
+    parser.add_argument("--like", action="store_true")
+    parser.add_argument("--rewatch", action="store_true")
+
+
+def log_request(args: argparse.Namespace) -> LogRequest:
+    return LogRequest(
+        watched_date=args.date,
+        rating=check_rating(args.rating),
+        review=args.review,
+        liked=args.like,
+        rewatch=args.rewatch,
+        tags=split_tags(args.tags),
+    )
+
+
+def split_tags(value: str) -> tuple[str, ...]:
+    return tuple(t.strip() for t in value.split(",") if t.strip())
+
+
+def year_str(year: int | None) -> str:
+    return str(year) if year is not None else "?"
 
 
 def add_yes(parser: argparse.ArgumentParser) -> None:
@@ -97,14 +137,11 @@ def require_yes(args: argparse.Namespace, action: str) -> None:
 
 def make_target_hub(config: Config, args: argparse.Namespace) -> Hub:
     """A Hub on the database named by --db, never the one [turso]'s presence implies."""
-    if args.db == "prod":
-        if config.turso is None:
-            raise ValueError("--db prod needs a [turso] section in the config")
-    else:
+    if args.db == "local":
         config = replace(config, turso=None)
-    hub = make_hub(config)
-    hub.startup()
-    return hub
+    elif config.turso is None:
+        raise ValueError("--db prod needs a [turso] section in the config")
+    return make_hub(config)
 
 
 def check_rating(rating: float | None) -> float | None:

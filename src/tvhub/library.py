@@ -5,6 +5,7 @@ import logging
 import sqlite3
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import NamedTuple
 
 from .models import Link, LogRequest, ServiceState, TouTvKind, TouTvTitle
@@ -852,6 +853,18 @@ def update_diary_entry(conn: sqlite3.Connection, entry_id: int, req: LogRequest)
          ",".join(req.tags) or None, entry_id),
     )
     return cur.rowcount == 1
+
+
+def diary_log_request(row: sqlite3.Row) -> LogRequest:
+    """The editable fields of a diary_entry row, as update_diary_entry takes them."""
+    return LogRequest(
+        watched_date=date.fromisoformat(row["watched_date"]),
+        rating=row["rating"],
+        review=row["review_text"],
+        liked=bool(row["liked"]),
+        rewatch=bool(row["rewatch"]),
+        tags=tuple(row["tags"].split(",")) if row["tags"] else (),
+    )
 
 
 def delete_diary_entry(conn: sqlite3.Connection, entry_id: int) -> bool:

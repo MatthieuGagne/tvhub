@@ -3,17 +3,17 @@
 import argparse
 
 from ..config import Config
-from .common import add_db_option, add_yes, make_target_hub, require_yes, resolve_cli_ref
+from .common import add_db_option, add_film_refs, add_yes, make_target_hub, require_yes, resolve_cli_ref
 
 
 def register(sub: argparse._SubParsersAction) -> None:
     seen = sub.add_parser("seen", help="mark films as seen")
-    seen.add_argument("refs", nargs="+", metavar="ref", help="film id, tmdb:<id> or title")
+    add_film_refs(seen, many=True)
     add_db_option(seen)
     seen.set_defaults(func=_seen)
 
     unseen = sub.add_parser("unseen", help="remove the seen mark from films")
-    unseen.add_argument("refs", nargs="+", metavar="ref", help="film id, tmdb:<id> or title")
+    add_film_refs(unseen, many=True)
     add_db_option(unseen)
     add_yes(unseen)
     unseen.set_defaults(func=_unseen)
