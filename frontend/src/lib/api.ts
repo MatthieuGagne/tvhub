@@ -47,11 +47,20 @@ export type NowPlaying = {
   duration_s: number | null;
 };
 
-export type WatchOption = { service_name: string; subscribed: boolean };
+export type WatchOption = { service_name: string; subscribed: boolean; vf: boolean };
+export type RentalOffer = {
+  service_id: string;
+  service_name: string;
+  kind: 'rent' | 'buy';
+  price: string;
+  qualities: string[];
+  vf: boolean;
+};
 export type FilmDetail = {
   film: Film;
   plans: Plan[];
   where_to_watch: WatchOption[];
+  rentals: RentalOffer[];
   details: FilmDetails;
   my_entry: MyEntry | null;
 };
@@ -62,6 +71,7 @@ export type SearchHit = {
   tmdb_id: number;
   justwatch_id: string;
   available: string[];
+  available_vf: string[];
   seen: boolean;
   rating: number | null;
   liked: boolean;

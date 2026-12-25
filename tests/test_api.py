@@ -239,7 +239,7 @@ def test_search_returns_results(tmp_path: Path) -> None:
         "title": "Charade", "year": 1963,
         "poster_url": "https://images.justwatch.com/poster/1/s332/charade.jpg",
         "tmdb_id": 4808, "justwatch_id": "tm28600",
-        "available": [],
+        "available": [], "available_vf": [],
         "seen": False, "rating": None, "liked": False,
     }], "has_more": False, "next": None, "total": None}
     assert jw.search_calls == ["charade"]

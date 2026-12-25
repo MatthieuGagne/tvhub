@@ -18,6 +18,7 @@ const baseDetail: FilmDetail = {
   },
   plans: [],
   where_to_watch: [],
+  rentals: [],
   details: {
     overview: null,
     cast: [],
@@ -96,10 +97,33 @@ describe('Lookup film detail rating', () => {
   });
 });
 
+describe('Lookup film detail rentals', () => {
+  it('lists rent/buy offers only when none of your services can play the film', async () => {
+    vi.spyOn(api, 'playlists').mockResolvedValue([]);
+    vi.spyOn(api, 'film').mockResolvedValue({
+      ...baseDetail,
+      where_to_watch: [{ service_name: 'Netflix', subscribed: false, vf: true }],
+      rentals: [{ service_id: 'itunes', service_name: 'Apple TV Store', kind: 'rent', price: 'CA$ 6.99', qualities: ['HD', '4K'], vf: true }],
+    });
+    const hit = { tmdb_id: 329865, justwatch_id: 'tm123', title: 'Inland Empire', year: 2006, poster_url: null } as SearchHit;
+    await lookup.refreshFilm(lookup.openFilm(filmOpenFromHit(hit), { kind: 'results' }));
+    const component = mount(Lookup, {
+      target: document.body,
+      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {} },
+    });
+    destroy = () => unmount(component);
+    flushSync();
+
+    expect(document.body.querySelector('.where')?.textContent).toContain('Netflix VF');
+    expect(document.body.querySelector('.rentals')?.textContent).toBe('Apple TV Store · Rent · CA$ 6.99 · HD/4K · VF');
+  });
+});
+
 describe('Lookup search pagination', () => {
   it('shows a "More results" button and appends the next page', async () => {
-    const hit = { tmdb_id: 329865, justwatch_id: 'tm123', title: 'Inland Empire', year: 2006, poster_url: null } as SearchHit;
-    const hit2 = { tmdb_id: 42, justwatch_id: 'tm42', title: 'Night on Earth', year: 1991, poster_url: null } as SearchHit;
+    const listed = { available: [], available_vf: [], seen: false, rating: null, liked: false };
+    const hit = { tmdb_id: 329865, justwatch_id: 'tm123', title: 'Inland Empire', year: 2006, poster_url: null, ...listed };
+    const hit2 = { tmdb_id: 42, justwatch_id: 'tm42', title: 'Night on Earth', year: 1991, poster_url: null, ...listed };
     const search = vi
       .spyOn(api, 'search')
       .mockResolvedValueOnce({ items: [hit], has_more: true, next: 'CURSOR_1', total: null })

@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from tvhub.justwatch import JustWatch, JustWatchDetails, JustWatchError, JustWatchMatch, JustWatchTitle, build_poster_url
-from tvhub.models import SearchHit, StreamOffer
+from tvhub.models import RentalOffer, SearchHit, StreamOffer
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -164,6 +164,44 @@ def test_offers_keep_playable_and_dedupe() -> None:
         StreamOffer("hoopla", "Hoopla", "https://www.hoopladigital.com/title/11490644"),
     ]
     assert api.requests[0]["variables"]["id"] == "tm28600"
+
+
+def _offer(monetization: str, tech: str, name: str, quality: str = "HD", price: float | None = None,
+           audio: list[str] | None = None, url: str = "") -> dict:
+    return {
+        "monetizationType": monetization, "presentationType": quality, "audioLanguages": audio or [],
+        "retailPrice": None if price is None else f"CA$ {price:.2f}", "retailPriceValue": price,
+        "standardWebURL": url or f"https://example.com/{tech}", "package": {"clearName": name, "technicalName": tech},
+    }
+
+
+def test_offer_is_french_when_any_of_its_qualities_lists_french_audio() -> None:
+    raw = [
+        _offer("FLATRATE", "netflix", "Netflix", "SD", audio=["en"]),
+        _offer("FLATRATE", "netflix", "Netflix", "HD", audio=["en", "fr"]),
+        _offer("FLATRATE", "crave", "Crave", audio=[]),
+    ]
+    offers = make(FakeJustWatchApi([{"data": {"node": {"offers": raw}}}])).title("tm1").offers
+    assert [(o.service_id, o.french_audio) for o in offers] == [("netflix", True), ("crave", False)]
+
+
+def test_rentals_merge_qualities_per_store_and_kind_cheapest_first() -> None:
+    raw = [
+        _offer("RENT", "itunes", "Apple TV Store", "_4K", 6.99, ["en", "fr"]),
+        _offer("RENT", "itunes", "Apple TV Store", "SD", 4.99, ["en"]),
+        _offer("RENT", "itunes", "Apple TV Store", "HD", 6.99, ["en"]),
+        _offer("BUY", "itunes", "Apple TV Store", "HD", 9.99, ["en"]),
+        _offer("RENT", "plex", "Plex", "HD", 5.99),
+        _offer("CINEMA", "landmarkcinemas", "Landmark Cinemas", "CANVAS"),
+        _offer("FLATRATE", "netflix", "Netflix", audio=["fr"]),
+    ]
+    title = make(FakeJustWatchApi([{"data": {"node": {"offers": raw}}}])).title("tm1")
+    assert title.rentals == [
+        RentalOffer("itunes", "Apple TV Store", "rent", "CA$ 4.99", ("SD", "HD", "4K"), True),
+        RentalOffer("plex", "Plex", "rent", "CA$ 5.99", ("HD",), False),
+        RentalOffer("itunes", "Apple TV Store", "buy", "CA$ 9.99", ("HD",), False),
+    ]
+    assert [o.service_id for o in title.offers] == ["netflix"]
 
 
 def test_graphql_errors_raise() -> None:

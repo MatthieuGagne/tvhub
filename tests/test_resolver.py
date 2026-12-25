@@ -2,6 +2,7 @@ from tvhub.models import Link, StreamOffer, WatchOption
 from tvhub.resolver import (
     RULES,
     build_plans,
+    french_services,
     links_from_offers,
     offered_services,
     rank_services,
@@ -65,6 +66,25 @@ def test_where_to_watch_merges_channel_and_tier_variants_and_hides_justwatch() -
         WatchOption("Shudder", False),
         WatchOption("Starz", False),
     ]
+
+
+def test_where_to_watch_is_vf_when_any_variant_of_the_service_has_french_audio() -> None:
+    def offer(tech: str, name: str, french: bool) -> StreamOffer:
+        return StreamOffer(tech, name, f"https://example.com/{tech}", french_audio=french)
+
+    offers = [
+        offer("crave", "Crave", False),
+        offer("amazoncrave", "Crave Amazon Channel", True),
+        offer("netflixbasicwithads", "Netflix Standard with Ads", True),
+        offer("netflix", "Netflix", False),
+        offer("mubi", "MUBI", False),
+    ]
+    assert where_to_watch(offers, offered_services(offers), ["crave"]) == [
+        WatchOption("Crave", True, vf=True),
+        WatchOption("Netflix", False, vf=True),
+        WatchOption("MUBI", False),
+    ]
+    assert french_services(offers) == {"crave"}  # Netflix has no rule: not a service tvhub can play
 
 
 def test_crave_amazon_channel_alone_counts_as_crave() -> None:

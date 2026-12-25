@@ -11,6 +11,7 @@ class SearchHit:
     tmdb_id: int
     justwatch_id: str
     available: tuple[str, ...] = ()  # display names of subscribed services carrying the title
+    available_vf: tuple[str, ...] = ()  # those of `available` whose offer has French audio
     seen: bool = False
     rating: float | None = None  # most recent diary rating
     liked: bool = False
@@ -48,6 +49,22 @@ class StreamOffer:
     service_id: str  # JustWatch package technicalName, e.g. "tubitv", "amazonprimevideo"
     service_name: str  # JustWatch package clearName
     target_url: str  # the service's own URL for the title
+    french_audio: bool = False  # JustWatch lists "fr" audio; False also when JustWatch lists no languages
+
+
+RentalKind = Literal["rent", "buy"]
+
+
+@dataclass(frozen=True)
+class RentalOffer:
+    """One store's rent or buy offer for a film, all qualities merged."""
+
+    service_id: str  # JustWatch package technicalName, e.g. "itunes"
+    service_name: str  # JustWatch package clearName, e.g. "Apple TV Store"
+    kind: RentalKind
+    price: str  # JustWatch's formatted lowest price, e.g. "CA$ 6.99"
+    qualities: tuple[str, ...]  # "SD", "HD", "4K", lowest first
+    vf: bool  # any of the store's offers of this kind has French audio
 
 
 @dataclass(frozen=True)
@@ -79,6 +96,7 @@ class WatchOption:
 
     service_name: str
     subscribed: bool
+    vf: bool = False  # one of the service's offers has French audio
 
 
 @dataclass(frozen=True)

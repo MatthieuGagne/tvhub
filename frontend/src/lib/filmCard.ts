@@ -1,4 +1,4 @@
-import type { RecommendationItem, RecommendationSlot } from './api';
+import type { RecommendationItem, RecommendationSlot, RentalOffer } from './api';
 
 export type MenuItem = { label: string; action: () => void };
 export type PanelKind = 'playlist' | 'log';
@@ -30,6 +30,15 @@ export function initials(title: string): string {
 
 export function metaLine(parts: (string | number | null | undefined | false)[]): string {
   return parts.filter((p) => p !== null && p !== undefined && p !== false && p !== '').join(SEP);
+}
+
+/** Service names with " VF" after those whose offer has French audio. */
+export function withVf(names: string[], vf: string[]): string[] {
+  return names.map((name) => (vf.includes(name) ? `${name} VF` : name));
+}
+
+export function rentalLine(r: RentalOffer): string {
+  return metaLine([r.service_name, r.kind === 'rent' ? 'Rent' : 'Buy', r.price, r.qualities.join('/'), r.vf && 'VF']);
 }
 
 export function availabilityBadge(available: string[] | null): { text: string; ok: boolean } | null {

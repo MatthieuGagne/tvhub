@@ -21,13 +21,15 @@ from .errors import Conflict, NotFound, SyncDisabled
 from .justwatch import JustWatch, JustWatchDetails
 from .lbsync import LetterboxdSync
 from .letterboxd import Letterboxd, LbdError
-from .models import Link, LogRequest, Plan, PlanKind, SearchHit, StreamOffer, TouTvKind, TouTvTitle
+from .models import Link, LogRequest, Plan, PlanKind, RentalOffer, SearchHit, StreamOffer, TouTvKind, TouTvTitle
 from .playback import Playback, launch_params
 from .recommend import RecommendationEngine
 from .remote import Remote
 from .resolver import (
     RULES,
     build_plans,
+    french_services,
+    is_hidden_package,
     links_from_offers,
     offered_services,
     rank_services,
@@ -100,6 +102,14 @@ def _dump_offers(offers: Sequence[StreamOffer]) -> str:
 
 def _load_offers(raw: str) -> list[StreamOffer]:
     return [StreamOffer(**item) for item in json.loads(raw)]
+
+
+def _dump_rentals(rentals: Sequence[RentalOffer]) -> str:
+    return json.dumps([asdict(rental) for rental in rentals])
+
+
+def _load_rentals(raw: str) -> list[RentalOffer]:
+    return [RentalOffer(**{**item, "qualities": tuple(item["qualities"])}) for item in json.loads(raw)]
 
 
 def _dump_details(details: JustWatchDetails) -> str:
@@ -276,8 +286,13 @@ class Hub:
                 Link(s, cid, mt, "auto") for s, (cid, mt) in self.pluto.offer_links(offers, subscribed).items()
             ]
             links = current + stored.get(hit.tmdb_id, [])
-            names = tuple(rule_for(s).name for s, _ in rank_services(subscribed, links, offered))
-            hits.append(replace(hit, available=names))
+            ranked = [s for s, _ in rank_services(subscribed, links, offered)]
+            french = french_services(offers)
+            hits.append(replace(
+                hit,
+                available=tuple(rule_for(s).name for s in ranked),
+                available_vf=tuple(rule_for(s).name for s in ranked if s in french),
+            ))
         return hits, has_more, end_cursor
 
     def _toutv_film_tmdb_ids(self, *, fetch_if_empty: bool = False) -> set[int]:
@@ -370,17 +385,19 @@ class Hub:
             with self._db() as conn:
                 cached = library.get_film_offer(conn, film["justwatch_id"], fresh_after)
                 cached_details = library.get_film_offer_details(conn, film["justwatch_id"], fresh_after)
-            if cached is not None and cached_details is not None:
-                offers, jw = _load_offers(cached), _load_details(cached_details)
+                cached_rentals = library.get_film_offer_rentals(conn, film["justwatch_id"], fresh_after)
+            if cached is not None and cached_details is not None and cached_rentals is not None:
+                offers, jw, rentals = _load_offers(cached), _load_details(cached_details), _load_rentals(cached_rentals)
             else:
                 title = self.justwatch.title(film["justwatch_id"])
-                offers, jw = title.offers, title.details
+                offers, jw, rentals = title.offers, title.details, title.rentals
                 with self._db() as conn:
                     library.put_film_offer(
-                        conn, film["justwatch_id"], _dump_offers(offers), now, details=_dump_details(jw)
+                        conn, film["justwatch_id"], _dump_offers(offers), now,
+                        details=_dump_details(jw), rentals=_dump_rentals(rentals),
                     )
         else:
-            offers, jw = [], JustWatchDetails()
+            offers, jw, rentals = [], JustWatchDetails(), []
         subscribed = self._subscribed()
         offered = offered_services(offers)
         if "toutv" in subscribed and film["tmdb_id"] in self._toutv_film_tmdb_ids(fetch_if_empty=True):
@@ -401,6 +418,8 @@ class Hub:
             "film": film,
             "plans": [asdict(p) for p in plans],
             "where_to_watch": [asdict(w) for w in where_to_watch(offers, offered, subscribed)],
+            # Rent/buy is the last resort: shown only when none of your services can play the film.
+            "rentals": [] if plans else [asdict(r) for r in rentals if not is_hidden_package(r.service_id)],
             "details": {
                 "overview": tmdb.overview if tmdb else None,
                 "cast": [name for _, name in tmdb.cast[:CAST_SHOWN]] if tmdb else [],

@@ -19,6 +19,7 @@ const hit = {
   tmdb_id: 329865,
   justwatch_id: 'tm123',
   available: ['Netflix'],
+  available_vf: [],
   seen: false,
   rating: null,
   liked: false,
