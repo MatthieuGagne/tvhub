@@ -24,7 +24,11 @@ public class MediaControlsPlugin extends Plugin {
 
     @Override protected void handleOnResume() {
         super.handleOnResume();
-        MediaControlsService.clearDismissed();
+        try {
+            MediaControlsService.reshow(getContext());
+        } catch (RuntimeException ignored) {
+            // the card comes back on the next content change
+        }
     }
 
     /** Retained until the app listens, so a cold start from the card still reaches Now Playing. */

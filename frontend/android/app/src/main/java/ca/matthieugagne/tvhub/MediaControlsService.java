@@ -29,13 +29,13 @@ import java.util.concurrent.TimeUnit;
 /**
  * Shows what's playing on the Roku as the system media card (quick settings, lock screen) and sends the card's
  * buttons and the volume keys to the TV (#171). Started while the app sees media (MediaControlsPlugin.sync); keeps
- * polling after the app closes, and stops itself per CardState's rules. Owns its start mode and the dismissed flag.
+ * polling after the app closes, and stops itself per CardState's rules. Owns its start mode.
  */
 public class MediaControlsService extends Service {
 
     private static final String ACTION_SYNC = "ca.matthieugagne.tvhub.media.SYNC";
+    private static final String ACTION_RESHOW = "ca.matthieugagne.tvhub.media.RESHOW";
     private static final String ACTION_KEY = "ca.matthieugagne.tvhub.media.KEY";
-    private static final String ACTION_DISMISS = "ca.matthieugagne.tvhub.media.DISMISS";
     private static final String EXTRA_IP = "ip";
     private static final String EXTRA_KEY = "key";
 
@@ -48,8 +48,6 @@ public class MediaControlsService extends Service {
 
     /** True from onCreate to onDestroy. */
     private static volatile boolean running = false;
-    /** Set when the user dismisses the card; cleared when the TV leaves media or tvhub resumes. */
-    private static volatile boolean dismissed = false;
     /** The TV the running service polls. */
     private static volatile String polledIp = null;
     /** The last open session the app sent; read by every poll, kept while the app is closed. */
@@ -57,11 +55,8 @@ public class MediaControlsService extends Service {
 
     /** After each foreground poll of the app. */
     static void sync(Context context, String ip, boolean media) {
-        if (!media) {
-            dismissed = false; // the TV left the media state
-            return;
-        }
-        if (ip == null || ip.isEmpty() || dismissed || (running && ip.equals(polledIp))) return;
+        if (!media) return;
+        if (ip == null || ip.isEmpty() || (running && ip.equals(polledIp))) return;
         Intent i = new Intent(context, MediaControlsService.class).setAction(ACTION_SYNC).putExtra(EXTRA_IP, ip);
         if (running) context.startService(i);
         else ContextCompat.startForegroundService(context, i);
@@ -71,9 +66,9 @@ public class MediaControlsService extends Service {
         session = s;
     }
 
-    /** Opening tvhub again brings back a dismissed card on its next poll. */
-    static void clearDismissed() {
-        dismissed = false;
+    /** Opening tvhub again reposts the card, which the user may have hidden in SystemUI. */
+    static void reshow(Context context) {
+        if (running) context.startService(new Intent(context, MediaControlsService.class).setAction(ACTION_RESHOW));
     }
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -81,7 +76,6 @@ public class MediaControlsService extends Service {
     private MediaSessionCompat mediaSession;
     private NotificationManager notifications;
     private PendingIntent openApp;
-    private PendingIntent onDismiss;
     private PendingIntent replay;
     private PendingIntent playPause;
     private PendingIntent fwd;
@@ -108,7 +102,6 @@ public class MediaControlsService extends Service {
                 .putExtra(MediaControlsPlugin.EXTRA_OPEN_NOW_PLAYING, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        onDismiss = serviceIntent(ACTION_DISMISS, null, 1);
         replay = serviceIntent(ACTION_KEY, "InstantReplay", 2);
         playPause = serviceIntent(ACTION_KEY, "Play", 3);
         fwd = serviceIntent(ACTION_KEY, "Fwd", 4);
@@ -150,11 +143,11 @@ public class MediaControlsService extends Service {
                 // New TV: fresh clocks, same single scheduled poll; assigned on the worker like every later read.
                 worker.execute(() -> state = new CardState(System.currentTimeMillis()));
             }
+        } else if (ACTION_RESHOW.equals(action)) {
+            shownMeta = null;
+            shownArt = null;
         } else if (ACTION_KEY.equals(action)) {
             press(intent.getStringExtra(EXTRA_KEY));
-        } else if (ACTION_DISMISS.equals(action)) {
-            dismissed = true;
-            stopSelf();
         }
         if (state == null) stopSelf(); // a stale PendingIntent started a fresh instance: nothing to show
         return START_NOT_STICKY;
@@ -258,7 +251,6 @@ public class MediaControlsService extends Service {
             .setContentText(c == null ? null : c.subtitle())
             .setLargeIcon(bitmap)
             .setContentIntent(openApp)
-            .setDeleteIntent(onDismiss)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
             .setSilent(true)
