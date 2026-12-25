@@ -112,7 +112,8 @@ export type LogBody = {
   rewatch: boolean;
   tags: string[];
 };
-export type LogResult = { diary_entry_id: number; lb_sync_state: 'pending' };
+/** `lb_sync_state` is 'pending' for a new entry, 'dirty' when a rewatch edited one already on Letterboxd. */
+export type LogResult = { diary_entry_id: number; lb_sync_state: string };
 export type LetterboxdStatus = { enabled: boolean; counts: Record<string, number> };
 export type LetterboxdSyncResult = { synced: number; failed: { id: number; error: string }[] };
 
@@ -369,7 +370,7 @@ export const api = {
   recommendations: () => call<Recommendations>('GET', '/api/recommendations'),
   recommendationsRefresh: () => call<{ status: string; batch_id: number }>('POST', '/api/recommendations/refresh'),
   recommendationFeedback: async (id: number, body: RecommendationFeedbackBody): Promise<LogResult> => {
-    const res = await call<{ lb_sync_state?: 'pending'; diary_entry_id?: number }>(
+    const res = await call<{ lb_sync_state?: string; diary_entry_id?: number }>(
       'POST',
       `/api/recommendations/${id}/feedback`,
       body,

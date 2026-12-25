@@ -680,17 +680,39 @@ def delete_unfinished_sessions(conn: sqlite3.Connection, film_ids: Sequence[int]
 
 
 def add_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str) -> int:
-    cur = conn.execute(
-        """INSERT INTO diary_entry (film_id, watched_date, rating, liked, rewatch, review_text, tags, origin)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-        (
-            film_id, req.watched_date.isoformat(), req.rating, int(req.liked), int(req.rewatch),
-            req.review, ",".join(req.tags) or None, origin,
-        ),
-    )
+    """Log a watch. A rewatch of a film already in the diary overwrites its latest entry instead of adding
+    a second one, so Letterboxd gets an edit rather than a duplicate log (#138)."""
+    previous = latest_diary_entry_id(conn, film_id) if req.rewatch else None
+    if previous is not None:
+        update_diary_entry(conn, previous, req)
+        entry_id = previous
+    else:
+        cur = conn.execute(
+            """INSERT INTO diary_entry (film_id, watched_date, rating, liked, rewatch, review_text, tags, origin)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                film_id, req.watched_date.isoformat(), req.rating, int(req.liked), int(req.rewatch),
+                req.review, ",".join(req.tags) or None, origin,
+            ),
+        )
+        entry_id = cur.lastrowid
     if "abandoned" not in req.tags:
         remove_watched_from_playlists(conn, film_id)
-    return cur.lastrowid
+    return entry_id
+
+
+def latest_diary_entry_id(conn: sqlite3.Connection, film_id: int) -> int | None:
+    """The film's most recent diary entry that isn't deleted."""
+    row = conn.execute(
+        """SELECT id FROM diary_entry WHERE film_id = ? AND lb_sync_state != 'deleted'
+           ORDER BY watched_date DESC, id DESC LIMIT 1""",
+        (film_id,),
+    ).fetchone()
+    return None if row is None else row["id"]
+
+
+def diary_sync_state(conn: sqlite3.Connection, entry_id: int) -> str:
+    return conn.execute("SELECT lb_sync_state FROM diary_entry WHERE id = ?", (entry_id,)).fetchone()[0]
 
 
 def mark_synced(conn: sqlite3.Connection, entry_id: int, now: str, lb_entry_id: str | None = None) -> None:

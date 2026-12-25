@@ -277,6 +277,36 @@ def test_diary_pending_roundtrip(conn) -> None:
     assert library.list_diary(conn)[0]["lb_sync_state"] == "synced"
 
 
+def test_rewatch_overwrites_latest_entry_and_queues_letterboxd_edit(conn) -> None:
+    with conn:
+        fid = library.find_or_create_film(conn, title="Inland Empire", year=2006, letterboxd_slug="inland-empire")
+        old = library.add_diary_entry(conn, fid, LogRequest(date(2019, 6, 3), rating=4.5, review="Old"), origin="app")
+        latest = library.add_diary_entry(conn, fid, LogRequest(date(2020, 1, 1), rating=4.0), origin="app")
+        library.mark_synced(conn, latest, NOW, lb_entry_id="abc")
+        again = library.add_diary_entry(
+            conn, fid, LogRequest(date(2026, 12, 20), rating=5.0, liked=True, rewatch=True, review="New"), origin="app"
+        )
+    assert again == latest
+    rows = {r["id"]: r for r in conn.execute("SELECT * FROM diary_entry WHERE film_id = ?", (fid,))}
+    assert set(rows) == {old, latest}
+    row = rows[latest]
+    assert (row["watched_date"], row["rating"], row["liked"], row["rewatch"], row["review_text"]) == (
+        "2026-12-20", 5.0, 1, 1, "New",
+    )
+    assert (row["lb_sync_state"], row["lb_entry_id"]) == ("dirty", "abc")
+    assert rows[old]["rating"] == 4.5
+
+
+def test_rewatch_adds_an_entry_when_none_is_left(conn) -> None:
+    with conn:
+        fid = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
+        first = library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 1), rewatch=True), origin="app")
+        library.delete_diary_entry(conn, first)
+        second = library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 2), rewatch=True), origin="app")
+    assert second != first
+    assert library.diary_sync_state(conn, second) == "pending"
+
+
 def test_find_or_create_film_creates_stub_and_keeps_existing(conn) -> None:
     with conn:
         existing = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
