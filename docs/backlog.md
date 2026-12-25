@@ -11,7 +11,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #138 Rewatch updates the existing diary entry | Same problem from the rewatch side; reuses #143's edit mechanism | M | #143 |
 | #32 Letterboxd sync status on the PC | Shows the next sync failure instead of hiding it | M | — |
 | **Quick UX wins** ||||
-| #88 Pull-to-refresh and long-press | Reuses #83's bottom sheets | S | — |
 | #52 Undo after adding to or removing from a playlist or the Diary | All that's left of #52: add-to-playlist on every card and New playlist already shipped | S | — |
 | #102 Seen sessions cleanups | Small, nothing blocking | S | — |
 | **Core library features** ||||
