@@ -186,6 +186,7 @@ CREATE TABLE IF NOT EXISTS film_offer (
     justwatch_id    TEXT PRIMARY KEY,
     offers          TEXT NOT NULL,
     details         TEXT,
+    rentals         TEXT,
     fetched_at      TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tmdb_miss (
@@ -196,7 +197,7 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 
 def _migrate_v7(conn: Any) -> None:
@@ -398,12 +399,18 @@ def _migrate_v14(conn: Any) -> None:
     conn.execute("UPDATE schema_version SET version = 14")
 
 
+def _migrate_v15(conn: Any) -> None:
+    """Cache each film's rent/buy offers next to its streaming offers (#44); NULL until refetched."""
+    _add_columns(conn, "film_offer", (("rentals", "TEXT"),))
+    conn.execute("UPDATE schema_version SET version = 15")
+
+
 # Forward migrations, keyed by the schema version they bring the database TO.
 # To add a migration, bump SCHEMA_VERSION and add an entry here; init_schema runs every entry
 # above the database's current version in order. Each migration must update schema_version itself.
 MIGRATIONS: dict[int, Callable[[Any], None]] = {
     7: _migrate_v7, 8: _migrate_v8, 9: _migrate_v9, 10: _migrate_v10, 11: _migrate_v11, 12: _migrate_v12,
-    13: _migrate_v13, 14: _migrate_v14,
+    13: _migrate_v13, 14: _migrate_v14, 15: _migrate_v15,
 }
 
 

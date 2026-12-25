@@ -6,7 +6,7 @@
   import FilmPanel from './FilmPanel.svelte';
   import LogForm from './LogForm.svelte';
   import type { PanelKind } from './filmCard';
-  import { metaLine } from './filmCard';
+  import { metaLine, rentalLine } from './filmCard';
   import { filmOpenFromHit, originLabel, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import { lookup } from './lookupState.svelte';
   import { nowPlaying } from './nowPlayingStore.svelte';
@@ -183,13 +183,24 @@
           <span class="muted">Where to watch</span>
           <ul class="where">
             {#each detail.where_to_watch as option (option.service_name)}
-              <li class:mine={option.subscribed}>{option.service_name}</li>
+              <li class:mine={option.subscribed}>{option.vf ? `${option.service_name} VF` : option.service_name}</li>
             {/each}
           </ul>
         </div>
       {/if}
       {#if detail.plans.length === 0}
         <p class="muted">Not streaming on your services.</p>
+        <!-- `?.`: screens saved before rentals existed are restored from localStorage without them. -->
+        {#if detail.rentals?.length}
+          <div>
+            <span class="muted">Rent or buy</span>
+            <ul class="rentals">
+              {#each detail.rentals as rental (`${rental.service_id}:${rental.kind}`)}
+                <li>{rentalLine(rental)}</li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
       {:else}
         {#each detail.plans as plan, i}
           <button type="button" class:primary={i === 0} disabled={lookup.busy || nowPlaying.tvDown} onclick={() => play(detail.film.id, plan)}>

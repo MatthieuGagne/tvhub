@@ -21,7 +21,7 @@ from .errors import Conflict, NotFound, SyncDisabled
 from .justwatch import JustWatch, JustWatchDetails
 from .lbsync import LetterboxdSync
 from .letterboxd import Letterboxd, LbdError
-from .models import Link, LogRequest, Plan, PlanKind, SearchHit, StreamOffer, TouTvKind, TouTvTitle
+from .models import Link, LogRequest, Plan, PlanKind, RentalOffer, SearchHit, StreamOffer, TouTvKind, TouTvTitle
 from .playback import Playback, launch_params
 from .recommend import RecommendationEngine
 from .remote import Remote
@@ -94,12 +94,16 @@ FILM_CACHE_TTL = timedelta(days=7)
 FILM_OFFER_TTL = timedelta(days=7)
 
 
-def _dump_offers(offers: Sequence[StreamOffer]) -> str:
-    return json.dumps([asdict(offer) for offer in offers])
+def _dump_rows(rows: Sequence[StreamOffer] | Sequence[RentalOffer]) -> str:
+    return json.dumps([asdict(row) for row in rows])
 
 
 def _load_offers(raw: str) -> list[StreamOffer]:
     return [StreamOffer(**item) for item in json.loads(raw)]
+
+
+def _load_rentals(raw: str) -> list[RentalOffer]:
+    return [RentalOffer(**{**item, "qualities": tuple(item["qualities"])}) for item in json.loads(raw)]
 
 
 def _dump_details(details: JustWatchDetails) -> str:
@@ -276,7 +280,10 @@ class Hub:
                 Link(s, cid, mt, "auto") for s, (cid, mt) in self.pluto.offer_links(offers, subscribed).items()
             ]
             links = current + stored.get(hit.tmdb_id, [])
-            names = tuple(rule_for(s).name for s, _ in rank_services(subscribed, links, offered))
+            french = offered_services([o for o in offers if o.french_audio])
+            names = tuple(
+                rule_for(s).name + (" VF" if s in french else "") for s, _ in rank_services(subscribed, links, offered)
+            )
             hits.append(replace(hit, available=names))
         return hits, has_more, end_cursor
 
@@ -368,19 +375,20 @@ class Hub:
             now = self.now()
             fresh_after = (datetime.fromisoformat(now) - FILM_OFFER_TTL).isoformat(timespec="seconds")
             with self._db() as conn:
-                cached = library.get_film_offer(conn, film["justwatch_id"], fresh_after)
-                cached_details = library.get_film_offer_details(conn, film["justwatch_id"], fresh_after)
-            if cached is not None and cached_details is not None:
-                offers, jw = _load_offers(cached), _load_details(cached_details)
+                cached = library.get_film_offer_row(conn, film["justwatch_id"], fresh_after)
+            if cached is not None and cached["details"] is not None and cached["rentals"] is not None:
+                offers = _load_offers(cached["offers"])
+                jw, rentals = _load_details(cached["details"]), _load_rentals(cached["rentals"])
             else:
                 title = self.justwatch.title(film["justwatch_id"])
-                offers, jw = title.offers, title.details
+                offers, jw, rentals = title.offers, title.details, title.rentals
                 with self._db() as conn:
                     library.put_film_offer(
-                        conn, film["justwatch_id"], _dump_offers(offers), now, details=_dump_details(jw)
+                        conn, film["justwatch_id"], _dump_rows(offers), now,
+                        details=_dump_details(jw), rentals=_dump_rows(rentals),
                     )
         else:
-            offers, jw = [], JustWatchDetails()
+            offers, jw, rentals = [], JustWatchDetails(), []
         subscribed = self._subscribed()
         offered = offered_services(offers)
         if "toutv" in subscribed and film["tmdb_id"] in self._toutv_film_tmdb_ids(fetch_if_empty=True):
@@ -401,6 +409,7 @@ class Hub:
             "film": film,
             "plans": [asdict(p) for p in plans],
             "where_to_watch": [asdict(w) for w in where_to_watch(offers, offered, subscribed)],
+            "rentals": [asdict(r) for r in rentals],
             "details": {
                 "overview": tmdb.overview if tmdb else None,
                 "cast": [name for _, name in tmdb.cast[:CAST_SHOWN]] if tmdb else [],

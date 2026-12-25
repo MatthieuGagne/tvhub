@@ -1267,14 +1267,19 @@ def pool_film_ids(conn: sqlite3.Connection) -> set[int]:
 
 
 def put_film_offer(
-    conn: sqlite3.Connection, justwatch_id: str, offers: str, now: str, details: str | None = None
+    conn: sqlite3.Connection,
+    justwatch_id: str,
+    offers: str,
+    now: str,
+    details: str | None = None,
+    rentals: str | None = None,
 ) -> None:
     conn.execute(
-        "INSERT INTO film_offer (justwatch_id, offers, details, fetched_at) VALUES (?, ?, ?, ?) "
+        "INSERT INTO film_offer (justwatch_id, offers, details, rentals, fetched_at) VALUES (?, ?, ?, ?, ?) "
         "ON CONFLICT(justwatch_id) DO UPDATE SET "
         "offers=excluded.offers, details=COALESCE(excluded.details, film_offer.details), "
-        "fetched_at=excluded.fetched_at",
-        (justwatch_id, offers, details, now),
+        "rentals=COALESCE(excluded.rentals, film_offer.rentals), fetched_at=excluded.fetched_at",
+        (justwatch_id, offers, details, rentals, now),
     )
 
 
@@ -1286,12 +1291,12 @@ def get_film_offer(conn: sqlite3.Connection, justwatch_id: str, fresh_after: str
     return row["offers"] if row else None
 
 
-def get_film_offer_details(conn: sqlite3.Connection, justwatch_id: str, fresh_after: str) -> str | None:
-    row = conn.execute(
-        "SELECT details FROM film_offer WHERE justwatch_id = ? AND fetched_at > ?",
+def get_film_offer_row(conn: sqlite3.Connection, justwatch_id: str, fresh_after: str) -> sqlite3.Row | None:
+    """The fresh cached row: `offers`, `details` and `rentals` (the last two NULL until written)."""
+    return conn.execute(
+        "SELECT offers, details, rentals FROM film_offer WHERE justwatch_id = ? AND fetched_at > ?",
         (justwatch_id, fresh_after),
     ).fetchone()
-    return row["details"] if row else None
 
 
 def put_tmdb_miss(conn: sqlite3.Connection, key: str, now: str) -> None:

@@ -1,12 +1,13 @@
 """Streaming availability from the JustWatch GraphQL API (unofficial, no key)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
 
-from .models import SearchHit, StreamOffer
+from .models import RentalKind, RentalOffer, SearchHit, StreamOffer
 from .ratelimit import RateLimiter
+from .resolver import is_hidden_package
 
 JW_URL = "https://apis.justwatch.com/graphql"
 JW_TIMEOUT_S = 10.0
@@ -14,6 +15,10 @@ POSTER_BASE_URL = "https://images.justwatch.com"
 POSTER_PROFILE = "s332"
 POSTER_FORMAT = "jpg"
 PLAYABLE_MONETIZATION = frozenset({"FLATRATE", "FREE", "ADS"})
+RENTAL_MONETIZATION: dict[str, RentalKind] = {"RENT": "rent", "BUY": "buy"}
+FRENCH = "fr"
+# JustWatch's presentationType for each quality, lowest first; others (e.g. "CANVAS") are dropped.
+QUALITIES = ("SD", "HD", "_4K")
 
 
 @dataclass(frozen=True)
@@ -35,6 +40,7 @@ class JustWatchDetails:
 class JustWatchTitle:
     offers: list[StreamOffer]
     details: JustWatchDetails
+    rentals: list[RentalOffer] = field(default_factory=list)
 
 
 def build_poster_url(path: str | None) -> str | None:
@@ -48,7 +54,7 @@ query($c: Country!, $l: Language!, $q: String!, $first: Int!, $after: String) {
     edges { node { id ... on Movie {
       content(country: $c, language: $l) { title originalReleaseYear posterUrl externalIds { tmdbId } }
       offers(country: $c, platform: WEB) {
-        monetizationType standardWebURL package { clearName technicalName }
+        monetizationType standardWebURL audioLanguages package { clearName technicalName }
       }
     } } }
     pageInfo { hasNextPage endCursor }
@@ -59,7 +65,8 @@ _TITLE = """
 query($id: ID!, $c: Country!, $l: Language!) {
   node(id: $id) { ... on Movie {
     offers(country: $c, platform: WEB) {
-      monetizationType standardWebURL package { clearName technicalName }
+      monetizationType standardWebURL audioLanguages presentationType retailPrice(language: $l) retailPriceValue
+      package { clearName technicalName }
     }
     content(country: $c, language: $l) {
       genres { translation(language: $l) }
@@ -74,19 +81,56 @@ def _match(node: dict[str, Any]) -> JustWatchMatch:
     return JustWatchMatch(id=node["id"])
 
 
+def _french(offer: dict[str, Any]) -> bool:
+    return FRENCH in (offer.get("audioLanguages") or ())
+
+
 def _playable_offers(raw_offers: list[dict[str, Any]] | None) -> list[StreamOffer]:
-    result: list[StreamOffer] = []
-    seen: set[tuple[str, str]] = set()
+    """One offer per (package, URL); French audio if any of its qualities has it."""
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for offer in raw_offers or []:
         if offer.get("monetizationType") not in PLAYABLE_MONETIZATION:
             continue
-        package = offer.get("package") or {}
-        key = (package.get("technicalName", ""), offer.get("standardWebURL", ""))
-        if not all(key) or key in seen:
+        key = ((offer.get("package") or {}).get("technicalName", ""), offer.get("standardWebURL", ""))
+        if all(key):
+            groups.setdefault(key, []).append(offer)
+    return [
+        StreamOffer(
+            service_id=package_id, service_name=offers[0]["package"].get("clearName", package_id), target_url=url,
+            french_audio=any(map(_french, offers)),
+        )
+        for (package_id, url), offers in groups.items()
+    ]
+
+
+def _rental_offers(raw_offers: list[dict[str, Any]] | None) -> list[RentalOffer]:
+    """One row per (store, rent/buy): its lowest price, its qualities and VF; cheapest first.
+
+    JustWatch's own stores are left out, like its channels in where-to-watch.
+    """
+    groups: dict[tuple[str, RentalKind], list[dict[str, Any]]] = {}
+    for offer in raw_offers or []:
+        kind = RENTAL_MONETIZATION.get(offer.get("monetizationType") or "")
+        package_id = (offer.get("package") or {}).get("technicalName")
+        if kind is None or not package_id or is_hidden_package(package_id):
             continue
-        seen.add(key)
-        result.append(StreamOffer(service_id=key[0], service_name=package.get("clearName", key[0]), target_url=key[1]))
-    return result
+        if offer.get("retailPriceValue") is None or not offer.get("retailPrice"):
+            continue
+        groups.setdefault((package_id, kind), []).append(offer)
+    rows: list[tuple[float, RentalOffer]] = []
+    for (package_id, kind), offers in groups.items():
+        cheapest = min(offers, key=lambda o: o["retailPriceValue"])
+        present = {o.get("presentationType") for o in offers}
+        rows.append((cheapest["retailPriceValue"], RentalOffer(
+            service_id=package_id,
+            service_name=(cheapest.get("package") or {}).get("clearName") or package_id,
+            kind=kind,
+            price=cheapest["retailPrice"],
+            qualities=tuple(q.removeprefix("_") for q in QUALITIES if q in present),
+            vf=any(map(_french, offers)),
+        )))
+    rows.sort(key=lambda row: (row[0], row[1].kind != "rent", row[1].service_name))
+    return [rental for _, rental in rows]
 
 
 class JustWatchError(Exception):
@@ -176,7 +220,7 @@ class JustWatch:
         return hits, bool(page_info.get("hasNextPage")), page_info.get("endCursor")
 
     def title(self, jw_id: str) -> JustWatchTitle:
-        """Playable offers plus genres, production countries (ISO codes) and scores (jw_score is 0..1)."""
+        """Playable offers, rent/buy offers, genres, production countries (ISO codes) and scores (jw_score is 0..1)."""
         data = self._query(_TITLE, {"id": jw_id, "c": self.country, "l": self.language})
         node = data.get("node") or {}
         content = node.get("content") or {}
@@ -192,4 +236,5 @@ class JustWatch:
                 tmdb_score=scoring.get("tmdbScore"),
                 jw_score=scoring.get("jwRating"),
             ),
+            rentals=_rental_offers(node.get("offers")),
         )

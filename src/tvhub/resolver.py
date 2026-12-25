@@ -212,23 +212,31 @@ def _service_key(name: str) -> str:
     return " ".join(name.casefold().replace("+", " plus").split())
 
 
+def is_hidden_package(package_id: str) -> bool:
+    """JustWatch's own channels and stores, never a service you would pick."""
+    return _HIDDEN_PACKAGE.search(package_id) is not None
+
+
 def where_to_watch(offers: list[StreamOffer], offered: set[str], subscribed: Sequence[str]) -> list[WatchOption]:
     """Every service offering the film, once: yours in `subscribed` order, then the rest in offer order.
 
-    Resold channels and price tiers merge into their service; JustWatch's own channels are hidden.
+    Resold channels and price tiers merge into their service, which is VF when any of them has French
+    audio; JustWatch's own channels are hidden.
     """
-    options = [WatchOption(rule_for(s).name, True) for s in subscribed if s in offered]
+    shown = [(offer, _rule_for_offer(offer)) for offer in offers if not is_hidden_package(offer.service_id)]
+    named = [(rule, rule.name if rule else _VARIANT_SUFFIX.sub("", offer.service_name), offer) for offer, rule in shown]
+    french = {_service_key(name) for _, name, offer in named if offer.french_audio}
+    options = [
+        WatchOption(name, True, _service_key(name) in french)
+        for s in subscribed if s in offered for name in (rule_for(s).name,)
+    ]
     seen = {_service_key(o.service_name) for o in options}
-    for offer in offers:
-        if _HIDDEN_PACKAGE.search(offer.service_id):
-            continue
-        rule = _rule_for_offer(offer)
+    for rule, name, _ in named:
         if rule is not None and rule.id in subscribed:
             continue
-        name = rule.name if rule else _VARIANT_SUFFIX.sub("", offer.service_name)
         if (key := _service_key(name)) not in seen:
             seen.add(key)
-            options.append(WatchOption(name, False))
+            options.append(WatchOption(name, False, key in french))
     return options
 
 

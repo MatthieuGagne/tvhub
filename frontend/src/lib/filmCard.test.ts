@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SLOT_LABEL, availabilityBadge, initials, metaLine, scoreLine } from './filmCard';
+import { SLOT_LABEL, availabilityBadge, initials, metaLine, rentalLine, scoreLine } from './filmCard';
 
 describe('initials', () => {
   it('takes the first letter of the first two words', () => {
@@ -24,6 +24,19 @@ describe('metaLine', () => {
   it('drops null, empty and false parts', () => {
     expect(metaLine([null, '', false, '★ 4', undefined])).toBe('★ 4');
     expect(metaLine([])).toBe('');
+  });
+});
+
+describe('rentalLine', () => {
+  const rental = {
+    service_id: 'itunes', service_name: 'Apple TV Store', kind: 'rent' as const, price: 'CA$ 6.99',
+    qualities: ['HD', '4K'], vf: true,
+  };
+  it('shows store, kind, price, qualities and VF', () => {
+    expect(rentalLine(rental)).toBe('Apple TV Store · Rent · CA$ 6.99 · HD/4K · VF');
+  });
+  it('leaves out VF and an empty quality list', () => {
+    expect(rentalLine({ ...rental, kind: 'buy', qualities: [], vf: false })).toBe('Apple TV Store · Buy · CA$ 6.99');
   });
 });
 

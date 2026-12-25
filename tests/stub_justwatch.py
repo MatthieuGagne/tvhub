@@ -1,7 +1,7 @@
 """Stand-in for tvhub.justwatch.JustWatch in Hub/API tests."""
 
 from tvhub.justwatch import JustWatchDetails, JustWatchMatch, JustWatchTitle
-from tvhub.models import SearchHit, StreamOffer
+from tvhub.models import RentalOffer, SearchHit, StreamOffer
 
 OFFERS = [
     StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/675222"),
@@ -32,6 +32,7 @@ class StubJustWatch:
         self.title_calls: list[str] = []
         self.search_calls: list[str] = []
         self.film_details = JustWatchDetails()
+        self.rentals: list[RentalOffer] = []
 
     def find_id(self, title: str, year: int | None, tmdb_id: int | None) -> JustWatchMatch | None:
         self.find_calls.append((title, year, tmdb_id))
@@ -41,7 +42,7 @@ class StubJustWatch:
 
     def title(self, jw_id: str) -> JustWatchTitle:
         self.title_calls.append(jw_id)
-        return JustWatchTitle(list(self.offer_list), self.film_details)
+        return JustWatchTitle(list(self.offer_list), self.film_details, list(self.rentals))
 
     def search(self, query: str) -> list[tuple[SearchHit, tuple[StreamOffer, ...]]]:
         hits, _, _ = self.search_paged(query)
