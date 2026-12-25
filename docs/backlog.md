@@ -14,7 +14,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #102 Seen sessions cleanups | Small, nothing blocking | S | — |
 | **Core library features** ||||
 | #154 Open a film on the phone when no Roku is reachable | New capability: watch away from home; spike + PRD done | M | — |
-| #84 Playlist search/sort, pinned header, Diary by month | The merged Watchlist (114+ films) still can't be searched | M | — |
 | #89 One search for TMDB and TOU.TV | TOU.TV now shares the Apps tab (with YouTube); its dependencies are closed | L | — |
 | #169 Drag to reorder films in a playlist | Follow-up to #3: replace Move up/down with a touch drag UI; the position-based move endpoint already ships | S | — |
 | #64 Availability on playlist cards | Needs per-film storage and a background refresh | L | — |
