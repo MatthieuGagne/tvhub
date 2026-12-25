@@ -61,6 +61,8 @@ export type FilmDetail = {
   plans: Plan[];
   where_to_watch: WatchOption[];
   rentals: RentalOffer[];
+  /** Video id of the film on YouTube's store (rent/buy), which JustWatch never lists. */
+  youtube_rental: string | null;
   details: FilmDetails;
   my_entry: MyEntry | null;
 };

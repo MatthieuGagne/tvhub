@@ -19,7 +19,9 @@ CREATE TABLE IF NOT EXISTS film (
     tmdb_id INTEGER UNIQUE,
     justwatch_id TEXT UNIQUE,
     letterboxd_slug TEXT UNIQUE,
-    fetched_at TEXT NOT NULL
+    fetched_at TEXT NOT NULL,
+    youtube_video_id TEXT,
+    youtube_checked_at TEXT
 );
 CREATE TABLE IF NOT EXISTS service (
     id TEXT PRIMARY KEY,
@@ -197,7 +199,7 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 
 def _migrate_v7(conn: Any) -> None:
@@ -405,12 +407,18 @@ def _migrate_v15(conn: Any) -> None:
     conn.execute("UPDATE schema_version SET version = 15")
 
 
+def _migrate_v16(conn: Any) -> None:
+    """Cache each film's YouTube store video: '' when YouTube has none; NULL until checked."""
+    _add_columns(conn, "film", (("youtube_video_id", "TEXT"), ("youtube_checked_at", "TEXT")))
+    conn.execute("UPDATE schema_version SET version = 16")
+
+
 # Forward migrations, keyed by the schema version they bring the database TO.
 # To add a migration, bump SCHEMA_VERSION and add an entry here; init_schema runs every entry
 # above the database's current version in order. Each migration must update schema_version itself.
 MIGRATIONS: dict[int, Callable[[Any], None]] = {
     7: _migrate_v7, 8: _migrate_v8, 9: _migrate_v9, 10: _migrate_v10, 11: _migrate_v11, 12: _migrate_v12,
-    13: _migrate_v13, 14: _migrate_v14, 15: _migrate_v15,
+    13: _migrate_v13, 14: _migrate_v14, 15: _migrate_v15, 16: _migrate_v16,
 }
 
 

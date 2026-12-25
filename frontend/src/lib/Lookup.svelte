@@ -88,11 +88,11 @@
     }
   }
 
-  async function play(filmId: number, plan: Plan) {
+  async function onTv(action: () => Promise<unknown>) {
     lookup.error = null;
     lookup.busy = true;
     try {
-      await tv.play(filmId, plan, (s) => (lookup.current = s));
+      await action();
     } catch (e) {
       if (e instanceof RokuUnreachable) {
         ontvproblem('unreachable');
@@ -104,6 +104,9 @@
       lookup.busy = false;
     }
   }
+
+  const play = (filmId: number, plan: Plan) => onTv(() => tv.play(filmId, plan, (s) => (lookup.current = s)));
+  const rentOnYouTube = (videoId: string) => onTv(() => tv.youtubeLaunch(videoId));
 
   async function close(session: Session, status: 'unfinished' | 'not_watched') {
     try {
@@ -200,6 +203,11 @@
               {/each}
             </ul>
           </div>
+        {/if}
+        {#if detail.youtube_rental}
+          <button type="button" disabled={lookup.busy || nowPlaying.tvDown} onclick={() => rentOnYouTube(detail.youtube_rental!)}>
+            Rent on YouTube
+          </button>
         {/if}
       {:else}
         {#each detail.plans as plan, i}

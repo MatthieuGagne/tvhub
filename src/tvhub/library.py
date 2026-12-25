@@ -488,6 +488,14 @@ def set_film_backdrop(conn: sqlite3.Connection, film_id: int, backdrop_url: str 
     conn.execute("UPDATE film SET backdrop_url = ? WHERE id = ?", (backdrop_url, film_id))
 
 
+def set_film_youtube_rental(conn: sqlite3.Connection, film_id: int, video_id: str | None, checked_at: str) -> None:
+    """A miss is stored as '' so the next check waits for the TTL."""
+    conn.execute(
+        "UPDATE film SET youtube_video_id = ?, youtube_checked_at = ? WHERE id = ?",
+        (video_id or "", checked_at, film_id),
+    )
+
+
 def sync_services(conn: sqlite3.Connection, rules: Sequence[ServiceRule], seed: Sequence[str]) -> None:
     known = {r.id for r in rules}
     unknown = [s for s in seed if s not in known]

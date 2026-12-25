@@ -38,7 +38,7 @@ from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError
 from .tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbUnavailable, TmdbMovie, poster_url
 from .toutv import TouTv, TouTvError
-from .youtube import YouTube
+from .youtube import YouTube, YouTubeError, store_video_id
 
 log = logging.getLogger(__name__)
 
@@ -405,11 +405,14 @@ class Hub:
                 offered,
             )
             entry = library.latest_diary_entry(conn, film_id)
+        # Rent/buy only shows when none of your services plays the film, so only then spend YouTube quota.
+        youtube_rental = None if plans else self._youtube_rental(film)
         return {
             "film": film,
             "plans": [asdict(p) for p in plans],
             "where_to_watch": [asdict(w) for w in where_to_watch(offers, offered, subscribed)],
             "rentals": [asdict(r) for r in rentals],
+            "youtube_rental": youtube_rental,
             "details": {
                 "overview": tmdb.overview if tmdb else None,
                 "cast": [name for _, name in tmdb.cast[:CAST_SHOWN]] if tmdb else [],
@@ -493,6 +496,26 @@ class Hub:
         with self._db() as conn:
             library.update_film_details(conn, film_id, details, self.now())
         return details.backdrop_url
+
+    def _youtube_rental(self, film: Mapping) -> str | None:
+        """Video id of the film on YouTube's store, which JustWatch CA never lists; cached per film.
+
+        YouTube gives no release year, so the year only steers the search ranking: two films sharing a
+        title take the top-ranked one.
+        """
+        checked = film["youtube_checked_at"]
+        if checked is not None and not self._is_stale(checked):
+            return film["youtube_video_id"] or None
+        query = f"{film['title']} {film['year']}" if film["year"] else film["title"]
+        try:
+            videos, _ = self.youtube.search_paged(query, max_results=5, video_type="movie")
+        except YouTubeError as e:
+            log.info("YouTube rental for film %s: %s", film["id"], e)
+            return None
+        video_id = store_video_id(videos, film["title"])
+        with self._db() as conn:
+            library.set_film_youtube_rental(conn, film["id"], video_id, self.now())
+        return video_id
 
     def attach(self, film_id: int, channel_id: str) -> dict:
         """Record that `film_id` is what the TV shows on `channel_id`, which tvhub did not launch.

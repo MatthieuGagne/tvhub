@@ -6,6 +6,7 @@ import pytest
 
 from fake_roku import FakeRoku
 from stub_justwatch import StubJustWatch
+from stub_youtube import StubYouTube
 from stub_tmdb import StubTmdb
 from tvhub import db, library
 from tvhub.core import Conflict, Hub, NotFound
@@ -18,11 +19,12 @@ from tvhub.playback import (
 )
 from tvhub.justwatch import JustWatchDetails
 from tvhub.letterboxd import Letterboxd, LbdError
-from tvhub.models import LogRequest, RentalOffer, SearchHit, StreamOffer
+from tvhub.models import LogRequest, RentalOffer, SearchHit, StreamOffer, YouTubeVideo
 from tvhub.pluto import Pluto
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
 from tvhub.tmdb import TmdbDetails
+from tvhub.youtube import YOUTUBE_MOVIES_CHANNEL
 
 PRIME_GTI = "amzn1.dv.gti.20bc4553-b941-cf85-1b93-d39251f0cca2"
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -243,6 +245,42 @@ def test_film_offer_cache_round_trips_rentals(env) -> None:
     second = hub.film_detail(TMDB_REF)
     assert hub.justwatch.title_calls == ["tm1"]
     assert second["rentals"] == first["rentals"] == [asdict(ITUNES_RENT)]
+
+
+def test_youtube_rental_matches_exact_title_from_youtube_movies_and_caches(env) -> None:
+    hub, *_ = env
+    hub.justwatch.offer_list = []
+    hub.youtube = StubYouTube([
+        YouTubeVideo("fanUpload", SEED_TITLE, "Some Channel", ""),
+        YouTubeVideo("sequel", f"{SEED_TITLE} II", YOUTUBE_MOVIES_CHANNEL, ""),
+        YouTubeVideo("store", SEED_TITLE.upper(), YOUTUBE_MOVIES_CHANNEL, ""),
+    ])
+    assert hub.film_detail(TMDB_REF)["youtube_rental"] == "store"
+    assert hub.film_detail(TMDB_REF)["youtube_rental"] == "store"
+    assert hub.youtube.queries == [(f"{SEED_TITLE} {SEED_YEAR}", "movie")]
+
+
+def test_youtube_rental_caches_a_miss(env) -> None:
+    hub, *_ = env
+    hub.justwatch.offer_list = []
+    hub.youtube = StubYouTube([])
+    assert hub.film_detail(TMDB_REF)["youtube_rental"] is None
+    assert hub.film_detail(TMDB_REF)["youtube_rental"] is None
+    assert hub.youtube.calls == 1
+
+
+def test_youtube_rental_skipped_when_a_service_plays_it_and_on_error(env) -> None:
+    hub, *_ = env
+    hub.youtube = StubYouTube([YouTubeVideo("store", SEED_TITLE, YOUTUBE_MOVIES_CHANNEL, "")])
+    assert hub.film_detail(TMDB_REF)["plans"]  # the stub offers Tubi
+    assert hub.film_detail(TMDB_REF)["youtube_rental"] is None
+    assert hub.youtube.calls == 0
+    hub.justwatch.offer_list = []
+    expire_film_offers(hub)
+    hub.youtube = StubYouTube(fail=True)
+    assert hub.film_detail(TMDB_REF)["youtube_rental"] is None
+    with hub._db() as conn:  # a failed search is not cached as a miss
+        assert conn.execute("SELECT youtube_checked_at FROM film").fetchone()[0] is None
 
 
 def test_film_offer_cache_without_rentals_refetches(env) -> None:
