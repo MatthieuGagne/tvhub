@@ -20,8 +20,8 @@ WATCHLIST = "Watchlist"
 _TOUTV_COLUMNS = "kind, slug, key, title, info, tier, image_url, tmdb_id, year, poster_url"
 
 _SESSION_SELECT = (
-    "SELECT s.*, f.title, f.year, f.runtime, f.poster_url, f.letterboxd_slug"
-    " FROM play_session s JOIN film f ON f.id = s.film_id"
+    "SELECT s.*, f.title, f.year, f.runtime, f.poster_url, NULLIF(f.backdrop_url, '') AS backdrop_url,"
+    " f.letterboxd_slug FROM play_session s JOIN film f ON f.id = s.film_id"
 )
 
 
@@ -89,8 +89,10 @@ def find_or_create_film(
 
 def update_film_details(conn: sqlite3.Connection, film_id: int, details: "TmdbDetails", now: str) -> None:
     conn.execute(
-        "UPDATE film SET title = ?, year = ?, runtime = ?, director = ?, poster_url = ?, fetched_at = ? WHERE id = ?",
-        (details.title, details.year, details.runtime, details.director, details.poster_url, now, film_id),
+        "UPDATE film SET title = ?, year = ?, runtime = ?, director = ?, poster_url = ?, backdrop_url = ?,"
+        " fetched_at = ? WHERE id = ?",
+        (details.title, details.year, details.runtime, details.director, details.poster_url,
+         details.backdrop_url or "", now, film_id),
     )
 
 

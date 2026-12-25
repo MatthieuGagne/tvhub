@@ -14,7 +14,7 @@ TIMEOUT_S = 15.0
 CAST_LIMIT = 5
 # Trailer choice: official English, official French, then anything else.
 TRAILER_LANGUAGES = ("en", "fr")
-POSTER_BASE_URL = "https://image.tmdb.org/t/p/w342"
+IMAGE_BASE_URL = "https://image.tmdb.org/t/p/"
 
 # TMDB's fixed movie genre list, lower-case names.
 GENRES = {
@@ -103,10 +103,19 @@ class TmdbDetails:
     release_date: str | None = None
     vote_average: float = 0.0
     vote_count: int = 0
+    backdrop_url: str | None = None
+
+
+def _image_url(path: str | None, size: str) -> str | None:
+    return f"{IMAGE_BASE_URL}{size}{path}" if path else None
 
 
 def poster_url(poster_path: str | None) -> str | None:
-    return POSTER_BASE_URL + poster_path if poster_path else None
+    return _image_url(poster_path, "w342")
+
+
+def backdrop_url(backdrop_path: str | None) -> str | None:
+    return _image_url(backdrop_path, "w780")
 
 
 def _year(release_date: str | None) -> int | None:
@@ -212,6 +221,7 @@ class Tmdb:
             release_date=raw.get("release_date") or None,
             vote_average=float(raw.get("vote_average") or 0.0),
             vote_count=int(raw.get("vote_count") or 0),
+            backdrop_url=backdrop_url(raw.get("backdrop_path")),
         )
 
     def french_title(self, tmdb_id: int) -> str | None:

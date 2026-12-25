@@ -207,3 +207,13 @@ def test_discover_with_person_sorts_by_popularity() -> None:
     seen: list[httpx.Request] = []
     client({"/3/discover/movie": {"results": []}}, seen).discover_with_person(42, 500)
     assert seen[0].url.params["sort_by"] == "popularity.desc"
+
+
+def test_details_builds_backdrop_url_from_backdrop_path() -> None:
+    tmdb = client({"/3/movie/78": {"id": 78, "title": "Blade Runner", "backdrop_path": "/bg78.jpg"}})
+    assert tmdb.details(78).backdrop_url == "https://image.tmdb.org/t/p/w780/bg78.jpg"
+
+
+def test_details_without_backdrop_path() -> None:
+    tmdb = client({"/3/movie/78": {"id": 78, "title": "Blade Runner"}})
+    assert tmdb.details(78).backdrop_url is None

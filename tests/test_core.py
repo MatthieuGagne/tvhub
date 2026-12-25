@@ -938,3 +938,56 @@ def test_search_looks_up_each_pluto_slug_once(tmp_path: Path) -> None:
     hub.search("film")
     hub.search("film")
     assert sorted(pluto.lookups) == ["film-0", "film-1", "film-2"]
+
+
+TMDB_BACKDROP = "https://image.tmdb.org/t/p/w780/notld-backdrop.jpg"
+
+
+def with_backdrop(hub: Hub) -> None:
+    hub.tmdb.movies[SEED_TMDB] = replace(hub.tmdb.movies[SEED_TMDB], backdrop_url=TMDB_BACKDROP)
+
+
+def forget_backdrop(hub: Hub) -> None:
+    with hub._db() as conn:
+        conn.execute("UPDATE film SET backdrop_url = NULL")
+
+
+def test_film_details_store_backdrop(tmp_path: Path) -> None:
+    hub = tmdb_hub(tmp_path)
+    with_backdrop(hub)
+    hub.play(film_id(hub), "tubi", "open")
+    hub.tmdb.calls.clear()
+    assert hub.current_sessions()["open"]["backdrop_url"] == TMDB_BACKDROP
+    assert hub.tmdb.calls == []
+
+
+def test_current_sessions_fetches_missing_backdrop_once(tmp_path: Path) -> None:
+    hub = tmdb_hub(tmp_path)
+    with_backdrop(hub)
+    hub.play(film_id(hub), "tubi", "open")
+    forget_backdrop(hub)
+    hub.tmdb.calls.clear()
+    assert hub.current_sessions()["open"]["backdrop_url"] == TMDB_BACKDROP
+    assert hub.current_sessions()["open"]["backdrop_url"] == TMDB_BACKDROP
+    assert hub.tmdb.calls == ["details"]
+
+
+def test_current_sessions_remembers_film_without_backdrop(tmp_path: Path) -> None:
+    hub = tmdb_hub(tmp_path)  # the stub film has a poster and no backdrop
+    hub.play(film_id(hub), "tubi", "open")
+    forget_backdrop(hub)
+    hub.tmdb.calls.clear()
+    assert hub.current_sessions()["open"]["backdrop_url"] is None
+    assert hub.current_sessions()["open"]["backdrop_url"] is None
+    assert hub.tmdb.calls == ["details"]
+
+
+def test_current_sessions_retries_backdrop_after_tmdb_error(tmp_path: Path) -> None:
+    hub = tmdb_hub(tmp_path)
+    with_backdrop(hub)
+    hub.play(film_id(hub), "tubi", "open")
+    forget_backdrop(hub)
+    hub.tmdb.fail = True
+    assert hub.current_sessions()["open"]["backdrop_url"] is None
+    hub.tmdb.fail = False
+    assert hub.current_sessions()["open"]["backdrop_url"] == TMDB_BACKDROP
