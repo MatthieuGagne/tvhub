@@ -464,6 +464,10 @@ def set_film_poster(conn: sqlite3.Connection, film_id: int, poster_url: str | No
     conn.execute("UPDATE film SET poster_url = ? WHERE id = ?", (poster_url, film_id))
 
 
+def set_film_backdrop(conn: sqlite3.Connection, film_id: int, backdrop_url: str | None) -> None:
+    conn.execute("UPDATE film SET backdrop_url = ? WHERE id = ?", (backdrop_url, film_id))
+
+
 def sync_services(conn: sqlite3.Connection, rules: Sequence[ServiceRule], seed: Sequence[str]) -> None:
     known = {r.id for r in rules}
     unknown = [s for s in seed if s not in known]

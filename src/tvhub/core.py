@@ -457,7 +457,8 @@ class Hub:
                     "my_entry": _my_entry(library.latest_diary_entry(conn, open_row["film_id"])),
                     "playlists": library.film_playlist_names(conn, open_row["film_id"]),
                 }
-                film = library.get_film(conn, open_row["film_id"])
+                if open_row["backdrop_url"] is None:
+                    film = library.get_film(conn, open_row["film_id"])
         if film is not None and film["backdrop_url"] is None and film["tmdb_id"] is not None:
             open_session["backdrop_url"] = self._fetch_backdrop(film["id"], film["tmdb_id"])
         return {"open": open_session, "continue_watching": [dict(r) for r in keep]}
@@ -471,6 +472,11 @@ class Hub:
         try:
             details = self.tmdb.details(tmdb_id)
         except TmdbUnavailable:
+            return None
+        except TmdbNotFound:
+            # TMDB has no such film: remember that nothing will change so we never ask again.
+            with self._db() as conn:
+                library.set_film_backdrop(conn, film_id, "")
             return None
         except TmdbError as e:
             log.info("backdrop for film %s: %s", film_id, e)

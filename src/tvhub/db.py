@@ -315,11 +315,17 @@ def _migrate_v8(conn: Any) -> None:
     )
 
 
+def _add_columns(conn: Any, table: str, columns: Sequence[tuple[str, str]]) -> None:
+    """Add missing columns; SCHEMA's CREATE TABLE already has them on databases created by current code."""
+    existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    for column, sql_type in columns:
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
+
+
 def _migrate_v9(conn: Any) -> None:
     """Flag hand-matched sessions; older ones can't be told apart, so they stay unflagged."""
-    # SCHEMA's CREATE TABLE already has the column when play_session was created by this version's code.
-    if not any(r[1] == "manual" for r in conn.execute("PRAGMA table_info(play_session)").fetchall()):
-        conn.execute("ALTER TABLE play_session ADD COLUMN manual INTEGER NOT NULL DEFAULT 0")
+    _add_columns(conn, "play_session", (("manual", "INTEGER NOT NULL DEFAULT 0"),))
     conn.execute("UPDATE schema_version SET version = 9")
 
 
@@ -341,14 +347,6 @@ def _migrate_v11(conn: Any) -> None:
         "WHERE d.film_id = play_session.film_id AND d.watched_date >= date(play_session.started_at, '-1 day'))"
     )
     conn.execute("UPDATE schema_version SET version = 11")
-
-
-def _add_columns(conn: Any, table: str, columns: Sequence[tuple[str, str]]) -> None:
-    """Add missing columns; SCHEMA's CREATE TABLE already has them on databases created by current code."""
-    existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
-    for column, sql_type in columns:
-        if column not in existing:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
 
 
 def _migrate_v12(conn: Any) -> None:

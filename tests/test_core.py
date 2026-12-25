@@ -991,3 +991,15 @@ def test_current_sessions_retries_backdrop_after_tmdb_error(tmp_path: Path) -> N
     assert hub.current_sessions()["open"]["backdrop_url"] is None
     hub.tmdb.fail = False
     assert hub.current_sessions()["open"]["backdrop_url"] == TMDB_BACKDROP
+
+
+def test_current_sessions_remembers_film_unknown_to_tmdb(tmp_path: Path) -> None:
+    hub = tmdb_hub(tmp_path)
+    with_backdrop(hub)
+    hub.play(film_id(hub), "tubi", "open")
+    forget_backdrop(hub)
+    del hub.tmdb.movies[SEED_TMDB]  # TMDB 404: not found
+    hub.tmdb.calls.clear()
+    assert hub.current_sessions()["open"]["backdrop_url"] is None
+    assert hub.current_sessions()["open"]["backdrop_url"] is None
+    assert hub.tmdb.calls == ["details"]
