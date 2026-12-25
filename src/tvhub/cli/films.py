@@ -10,7 +10,7 @@ from datetime import datetime
 from .. import db, seen_session
 from ..backfill import backfill_posters, backfill_tmdb
 from ..config import Config
-from .common import make_tmdb
+from .common import check_rating, make_tmdb, year_str
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -48,25 +48,21 @@ def _connect(config: Config):
     return connect
 
 
-def _year(year: int | None) -> str:
-    return str(year) if year is not None else "?"
-
-
 def _backfill_tmdb(config: Config, args: argparse.Namespace) -> None:
     result = backfill_tmdb(_connect(config), make_tmdb(config), apply=args.apply)
     for m in result.matched:
         print(
-            f"{m.film_id}  {m.title} ({_year(m.year)}) -> "
-            f"{m.tmdb_title} ({_year(m.tmdb_year)}) [{m.tmdb_id}]"
+            f"{m.film_id}  {m.title} ({year_str(m.year)}) -> "
+            f"{m.tmdb_title} ({year_str(m.tmdb_year)}) [{m.tmdb_id}]"
         )
     if result.unmatched:
         print("UNMATCHED")
         for film_id, title, year in result.unmatched:
-            print(f"{film_id}  {title} ({_year(year)})")
+            print(f"{film_id}  {title} ({year_str(year)})")
     if result.conflicts:
         print("CONFLICT")
         for m, other in result.conflicts:
-            print(f"{m.film_id}  {m.title} ({_year(m.year)}) -> {m.tmdb_title} [{m.tmdb_id}], already film {other}")
+            print(f"{m.film_id}  {m.title} ({year_str(m.year)}) -> {m.tmdb_title} [{m.tmdb_id}], already film {other}")
     print(
         f"{len(result.matched)} matched, {len(result.unmatched)} unmatched, "
         f"{len(result.conflicts)} conflicts"
@@ -88,14 +84,6 @@ def _print_json(value: object) -> None:
     print(json.dumps(value, ensure_ascii=False))
 
 
-def _check_rating(rating: float | None) -> float | None:
-    if rating is None:
-        return None
-    if not 0.5 <= rating <= 5.0 or abs(rating * 2 - round(rating * 2)) > 1e-9:
-        raise ValueError(f"rating must be between 0.5 and 5.0 in steps of 0.5, got {rating}")
-    return rating
-
-
 def _seen_candidates(config: Config, args: argparse.Namespace) -> None:
     with _connect(config)() as conn:
         result = seen_session.candidates(
@@ -110,7 +98,7 @@ def _seen_candidates(config: Config, args: argparse.Namespace) -> None:
 
 
 def _answer(config: Config, args: argparse.Namespace) -> None:
-    rating = _check_rating(args.rating)
+    rating = check_rating(args.rating)
     now = datetime.now().astimezone()
     with _connect(config)() as conn:
         result = seen_session.answer(

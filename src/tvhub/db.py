@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS film (
     title TEXT NOT NULL,
     year INTEGER,
     poster_url TEXT,
+    backdrop_url TEXT,
     runtime INTEGER,
     director TEXT,
     tmdb_id INTEGER UNIQUE,
@@ -196,7 +197,7 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 
 def _migrate_v7(conn: Any) -> None:
@@ -315,11 +316,17 @@ def _migrate_v8(conn: Any) -> None:
     )
 
 
+def _add_columns(conn: Any, table: str, columns: Sequence[tuple[str, str]]) -> None:
+    """Add missing columns; SCHEMA's CREATE TABLE already has them on databases created by current code."""
+    existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    for column, sql_type in columns:
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
+
+
 def _migrate_v9(conn: Any) -> None:
     """Flag hand-matched sessions; older ones can't be told apart, so they stay unflagged."""
-    # SCHEMA's CREATE TABLE already has the column when play_session was created by this version's code.
-    if not any(r[1] == "manual" for r in conn.execute("PRAGMA table_info(play_session)").fetchall()):
-        conn.execute("ALTER TABLE play_session ADD COLUMN manual INTEGER NOT NULL DEFAULT 0")
+    _add_columns(conn, "play_session", (("manual", "INTEGER NOT NULL DEFAULT 0"),))
     conn.execute("UPDATE schema_version SET version = 9")
 
 
@@ -345,11 +352,7 @@ def _migrate_v11(conn: Any) -> None:
 
 def _migrate_v12(conn: Any) -> None:
     """Link matched TOU.TV films to their TMDB id, year and poster."""
-    # SCHEMA's CREATE TABLE already has these columns when toutv_title was created by this version's code.
-    existing = {r[1] for r in conn.execute("PRAGMA table_info(toutv_title)").fetchall()}
-    for column, sql_type in (("tmdb_id", "INTEGER"), ("year", "INTEGER"), ("poster_url", "TEXT")):
-        if column not in existing:
-            conn.execute(f"ALTER TABLE toutv_title ADD COLUMN {column} {sql_type}")
+    _add_columns(conn, "toutv_title", (("tmdb_id", "INTEGER"), ("year", "INTEGER"), ("poster_url", "TEXT")))
     conn.execute("UPDATE schema_version SET version = 12")
 
 
@@ -391,11 +394,15 @@ def _migrate_v13(conn: Any) -> None:
 
 
 def _migrate_v14(conn: Any) -> None:
-    """Cache each film's rent/buy offers next to its streaming offers (#44); NULL until refetched."""
-    # SCHEMA's CREATE TABLE already has the column when film_offer was created by this version's code.
-    if not any(r[1] == "rentals" for r in conn.execute("PRAGMA table_info(film_offer)").fetchall()):
-        conn.execute("ALTER TABLE film_offer ADD COLUMN rentals TEXT")
+    """Add the film's TMDB backdrop: NULL until fetched, '' when TMDB has none (#171)."""
+    _add_columns(conn, "film", (("backdrop_url", "TEXT"),))
     conn.execute("UPDATE schema_version SET version = 14")
+
+
+def _migrate_v15(conn: Any) -> None:
+    """Cache each film's rent/buy offers next to its streaming offers (#44); NULL until refetched."""
+    _add_columns(conn, "film_offer", (("rentals", "TEXT"),))
+    conn.execute("UPDATE schema_version SET version = 15")
 
 
 # Forward migrations, keyed by the schema version they bring the database TO.
@@ -403,7 +410,7 @@ def _migrate_v14(conn: Any) -> None:
 # above the database's current version in order. Each migration must update schema_version itself.
 MIGRATIONS: dict[int, Callable[[Any], None]] = {
     7: _migrate_v7, 8: _migrate_v8, 9: _migrate_v9, 10: _migrate_v10, 11: _migrate_v11, 12: _migrate_v12,
-    13: _migrate_v13, 14: _migrate_v14,
+    13: _migrate_v13, 14: _migrate_v14, 15: _migrate_v15,
 }
 
 

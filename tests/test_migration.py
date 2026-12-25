@@ -264,3 +264,26 @@ def test_migrate_v9_to_v12_adds_toutv_tmdb_id(tmp_path: Path) -> None:
     # existing row survives with the new columns NULL
     row = conn.execute("SELECT tmdb_id, year, poster_url FROM toutv_title WHERE slug = 'tootsie'").fetchone()
     assert row["tmdb_id"] is None and row["year"] is None and row["poster_url"] is None
+
+
+def test_migrate_v14_adds_film_backdrop(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "t.db")
+    conn.execute("ALTER TABLE film DROP COLUMN backdrop_url")
+    conn.execute("UPDATE schema_version SET version = 13")
+    conn.commit()
+    conn.close()
+    conn = db.connect(tmp_path / "t.db")
+    assert "backdrop_url" in {r[1] for r in conn.execute("PRAGMA table_info(film)")}
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
+
+
+def test_migrate_v15_adds_film_offer_rentals(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "t.db")
+    conn.execute("ALTER TABLE film_offer DROP COLUMN rentals")
+    conn.execute("INSERT INTO film_offer (justwatch_id, offers, fetched_at) VALUES ('tm1', '[]', ?)", (STUB,))
+    conn.execute("UPDATE schema_version SET version = 14")
+    conn.commit()
+    conn.close()
+    conn = db.connect(tmp_path / "t.db")
+    assert conn.execute("SELECT rentals FROM film_offer WHERE justwatch_id = 'tm1'").fetchone()["rentals"] is None
+    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION

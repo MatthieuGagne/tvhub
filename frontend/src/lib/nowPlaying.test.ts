@@ -17,6 +17,7 @@ const session = (over: Partial<OpenSession> = {}): OpenSession => ({
   manual: 0,
   title: 'Heat',
   poster_url: null,
+  backdrop_url: null,
   year: 1995,
   runtime: null,
   channel_id: '41468',

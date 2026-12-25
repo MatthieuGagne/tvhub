@@ -99,6 +99,8 @@ export type Session = {
   manual: 0 | 1;
   title: string;
   poster_url: string | null;
+  /** TMDB backdrop (w780); null when not fetched yet or TMDB has none. */
+  backdrop_url: string | null;
   year: number | null;
   runtime: number | null;
   channel_id: string | null;

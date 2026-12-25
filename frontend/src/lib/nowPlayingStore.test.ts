@@ -8,8 +8,10 @@ vi.mock('./nowPlaying', () => ({
   progressDue: () => false,
 }));
 
-const tvMock = vi.hoisted(() => ({ status: vi.fn(), nowPlaying: vi.fn() }));
+const tvMock = vi.hoisted(() => ({ status: vi.fn(), nowPlaying: vi.fn(), currentIp: vi.fn(() => null) }));
 vi.mock('./tv', () => ({ tv: tvMock }));
+
+vi.mock('./mediaControls', () => ({ syncMediaControls: vi.fn(), updateMediaControls: vi.fn() }));
 
 vi.mock('./api', () => ({
   api: { health: vi.fn(), currentSessions: vi.fn(), remoteContext: vi.fn() },
