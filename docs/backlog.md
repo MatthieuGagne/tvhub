@@ -25,6 +25,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #133 Now Playing shows music casting from my phone | Notification listener; the phone is the only source of "what's playing" | M | — |
 | **Later** ||||
 | #161 Discover installed Roku apps and offer them as services | `/query/apps` already lists every installed app; today tvhub ignores anything not in `RULES`. Also makes subscription per-device, replacing the one global `subscribed` set | L | — |
+| #184 Tap a rent/buy offer to rent or buy the film | Follow-up to #44's rent/buy list; JustWatch already sends each store's page for the film. Where it opens (TV store app or phone) is open | S/M | — |
 | #91 Share to tvhub | Low priority; the add-to-playlist sheet it needs exists | M | — |
 | #75 TV series alongside films | A whole new content type | XL | #89 |
 | #22 Share a review to the Facebook group | Low priority; Meta removed the API, so it can only build text to paste | S/M | — |
