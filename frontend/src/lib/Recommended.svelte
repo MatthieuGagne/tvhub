@@ -111,12 +111,8 @@
     }
   });
 
-  /** Pull-to-refresh starts a rebuild and lets go at once: the card below shows its progress, which takes minutes. */
-  async function startRebuild() {
-    if (!building) void refresh();
-  }
-
   async function refresh() {
+    if (building) return;
     error = null;
     busy = true;
     refreshStartedAt = Date.now();
@@ -183,7 +179,8 @@
   </FilmCard>
 {/snippet}
 
-<PullToRefresh onrefresh={startRebuild}>
+<!-- A build takes minutes: the pull lets go at once and the card below shows progress. -->
+<PullToRefresh onrefresh={() => void refresh()}>
 {#if error}<div class="card error">{error}</div>{/if}
 
 <ContinueWatching />

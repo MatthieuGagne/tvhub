@@ -36,10 +36,8 @@
     ),
   );
 
-  async function load(k: TouTvKind) {
-    void listFor(k).loadInitial();
-  }
-  onMount(() => load('film'));
+  const load = (k: TouTvKind) => listFor(k).loadInitial();
+  onMount(() => void load('film'));
 
   function selectKind(k: TouTvKind) {
     kind = k;
@@ -59,7 +57,7 @@
       await api.toutvRefresh();
       toutvFilmList.reset();
       toutvSerieList.reset();
-      await current.loadInitial();
+      await load(kind);
     } catch (e) {
       error = describe(e);
     } finally {
