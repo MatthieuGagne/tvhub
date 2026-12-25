@@ -24,9 +24,20 @@ export function createPagedList<T>(
   let loadingMore = $state(false);
   let error = $state<string | null>(null);
   let generation = 0;
+  let firstPage: Promise<void> | null = null;
 
-  async function loadInitial() {
-    if (items !== null) return;
+  /** Fetches the first page unless loaded; concurrent callers share one request. */
+  function loadInitial() {
+    if (items !== null) return Promise.resolve();
+    if (firstPage) return firstPage;
+    const pending = fetchInitial().finally(() => {
+      if (firstPage === pending) firstPage = null;
+    });
+    firstPage = pending;
+    return pending;
+  }
+
+  async function fetchInitial() {
     const gen = generation;
     loading = true;
     error = null;
@@ -67,6 +78,7 @@ export function createPagedList<T>(
 
   function reset() {
     generation += 1;
+    firstPage = null;
     items = null;
     total = null;
     next = null;

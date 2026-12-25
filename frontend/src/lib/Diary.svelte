@@ -4,6 +4,7 @@
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
   import InfiniteSentinel from './InfiniteSentinel.svelte';
+  import PullToRefresh from './PullToRefresh.svelte';
   import type { PanelKind } from './filmCard';
   import { filmOpenFromDiaryEntry, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import { diaryList, diaryCache } from './listCache.svelte';
@@ -36,6 +37,11 @@
     else void entries.loadInitial();
   });
 
+  async function reload() {
+    entries.reset();
+    await Promise.all([load(), entries.loadInitial()]);
+  }
+
   async function panelDone() {
     panel = null;
     entries.reset();
@@ -56,6 +62,7 @@
   }
 </script>
 
+<PullToRefresh onrefresh={reload}>
 {#if status && (waiting > 0 || changes > 0 || status.enabled)}
   <div class="card">
     {#if waiting > 0}
@@ -98,6 +105,7 @@
     <InfiniteSentinel onNearEnd={() => entries.loadMore()} loading={entries.loadingMore} />
   {/if}
 {/if}
+</PullToRefresh>
 
 <style>
   p { margin: 0; white-space: pre-wrap; }

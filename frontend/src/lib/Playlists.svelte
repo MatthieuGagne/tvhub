@@ -7,6 +7,7 @@
   import type { PanelKind } from './filmCard';
   import { filmOpenFromFilm, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import InfiniteSentinel from './InfiniteSentinel.svelte';
+  import PullToRefresh from './PullToRefresh.svelte';
   import { playlistEntriesList, playlistsCache } from './listCache.svelte';
   import { nowPlaying } from './nowPlayingStore.svelte';
   import { tv } from './tv';
@@ -55,6 +56,14 @@
   onMount(() => {
     if (playlistsCache.items === null) void load();
   });
+
+  async function reload() {
+    error = null;
+    if (playlist === null) return load();
+    const list = playlistEntriesList(playlist);
+    list.reset();
+    await Promise.all([load(), list.loadInitial()]);
+  }
 
   $effect(() => {
     const id = playlist;
@@ -212,6 +221,7 @@
   </Sheet>
 {/if}
 
+<PullToRefresh onrefresh={reload}>
 {#if playlist !== null}
   <button onclick={onclose}>← Playlists</button>
   {#if summary && entries}
@@ -282,6 +292,7 @@
     </button>
   {/each}
 {/if}
+</PullToRefresh>
 
 <style>
   h2 { font-size: 1.1rem; margin: 0; }

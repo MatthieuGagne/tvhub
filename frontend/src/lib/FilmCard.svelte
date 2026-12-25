@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import { availabilityBadge, initials, metaLine, type MenuItem } from './filmCard';
   import Sheet from './Sheet.svelte';
+  import { longPress } from './gestures';
 
   let {
     title,
@@ -46,7 +47,12 @@
 
 <div class="card film-card {variant}" class:wide>
   <div class="film-card-head">
-    <button type="button" class="film-card-main" {disabled} {onclick}>
+    <button
+      type="button"
+      class="film-card-main"
+      {disabled}
+      {onclick}
+      {@attach menu.length ? longPress(() => (menuOpen = true)) : undefined}>
       {#if posterUrl}
         <img class="film-card-poster" src={posterUrl} alt="" />
       {:else}

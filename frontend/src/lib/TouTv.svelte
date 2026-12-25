@@ -7,6 +7,7 @@
   import { filmOpenFromToutv, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import type { PanelKind } from './filmCard';
   import InfiniteSentinel from './InfiniteSentinel.svelte';
+  import PullToRefresh from './PullToRefresh.svelte';
   import { toutvFilmList, toutvSerieList } from './listCache.svelte';
 
   let {
@@ -39,6 +40,12 @@
     void listFor(k).loadInitial();
   }
   onMount(() => load('film'));
+
+  /** Re-reads the stored catalogue; the Refresh button re-scrapes TOU.TV instead. */
+  async function reload() {
+    current.reset();
+    await current.loadInitial();
+  }
 
   function selectKind(k: TouTvKind) {
     kind = k;
@@ -102,6 +109,7 @@
   }
 </script>
 
+<PullToRefresh onrefresh={reload}>
 {#if error || current.error}<div class="card error">{error ?? current.error}</div>{/if}
 
 <div class="row">
@@ -171,6 +179,7 @@
 {#if current.hasMore}
   <InfiniteSentinel onNearEnd={() => current.loadMore()} loading={current.loadingMore} />
 {/if}
+</PullToRefresh>
 
 {#if panel}
   <FilmPanel kind={panel.kind} filmId={panel.filmId} title={panel.title}
