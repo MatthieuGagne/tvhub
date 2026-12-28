@@ -12,10 +12,10 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal
 
-from . import library, watch
+from . import library, seen_session, watch
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
 from .db import Database
 from .errors import Conflict, NotFound, SyncDisabled
@@ -619,6 +619,50 @@ class Hub:
                 raise NotFound(f"film {film_id}")
             entry_id = watch.record_watch(conn, film_id, req, watch.Manual(), self.now())
             return library.log_result(conn, entry_id)
+
+    def answer_seen(
+        self, tmdb_id: int, status: str, *, rating: float | None = None,
+        review: str | None = None, liked: bool = False,
+    ) -> dict:
+        if status not in seen_session.STATUSES:
+            raise ValueError(f"unknown answer: {status!r}")
+        if status == "seen" and rating is None:
+            raise ValueError("a seen answer requires a rating")
+        now = self.now()
+        with self._db() as conn:
+            row = library.get_film_by_tmdb(conn, tmdb_id)
+            if row is not None:
+                film_id, title = row["id"], row["title"]
+            else:
+                details = self.tmdb.details(tmdb_id)
+                film_id = library.find_or_create_film(
+                    conn, title=details.title, year=details.year, tmdb_id=tmdb_id
+                )
+                library.update_film_details(conn, film_id, details, now)
+                title = details.title
+            diary_entry_id = None
+            if status in ("seen", "abandoned"):
+                tags = ("abandoned",) if status == "abandoned" else ()
+                req = LogRequest(
+                    watched_date=date.fromisoformat(now[:10]),
+                    rating=rating,
+                    review=review,
+                    liked=liked,
+                    tags=tags,
+                )
+                diary_entry_id = watch.record_watch(conn, film_id, req, watch.SeenAnswer(), now)
+            elif status == "vague":
+                library.add_seen_film(conn, film_id, "session", now)
+            elif status == "want":
+                playlist_id = library.local_playlist_id(conn, library.WATCHLIST)
+                library.add_playlist_entry(conn, playlist_id, film_id, now)
+            library.record_session_answer(conn, film_id, status, now)
+            return {
+                "film_id": film_id,
+                "title": title,
+                "status": status,
+                "diary_entry_id": diary_entry_id,
+            }
 
     def sync_letterboxd(self) -> dict:
         if self.lb_sync is None:
