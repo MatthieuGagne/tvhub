@@ -207,6 +207,15 @@ def test_discover_with_person_sorts_by_popularity() -> None:
     seen: list[httpx.Request] = []
     client({"/3/discover/movie": {"results": []}}, seen).discover_with_person(42, 500)
     assert seen[0].url.params["sort_by"] == "popularity.desc"
+    assert seen[0].url.params["page"] == "1"
+
+
+def test_discover_with_person_and_keyword_pass_page() -> None:
+    seen: list[httpx.Request] = []
+    client({"/3/discover/movie": {"results": []}}, seen).discover_with_person(42, 500, page=3)
+    client({"/3/discover/movie": {"results": []}}, seen).discover_with_keyword(1234, min_votes=500, page=2)
+    assert seen[0].url.params["page"] == "3"
+    assert seen[1].url.params["page"] == "2"
 
 
 def test_details_builds_backdrop_url_from_backdrop_path() -> None:

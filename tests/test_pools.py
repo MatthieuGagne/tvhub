@@ -94,8 +94,8 @@ def test_gather_queries_top_15_positive_keywords_for_gem_and_new_window():
     assert queried == set(range(3, 18))
     for kid in queried:
         calls = [c for c in tmdb.keyword_calls if c["keyword_id"] == kid]
-        assert {"keyword_id": kid, "min_votes": 150, "released_after": None} in calls
-        assert {"keyword_id": kid, "min_votes": 50, "released_after": "2024-12-20"} in calls
+        assert {"keyword_id": kid, "min_votes": 150, "released_after": None, "page": 1} in calls
+        assert {"keyword_id": kid, "min_votes": 50, "released_after": "2024-12-20", "page": 1} in calls
 
 
 def test_gather_new_window_cutoff_is_feb_29_safe():
@@ -125,6 +125,18 @@ def test_gather_requests_second_recommendation_page():
     movies, _, _ = gather(tmdb, [{"tmdb_id": 1}], weights, RecommendConfig(favourite_directors=()), date(2026, 12, 20), set(), {})
     assert (1, 2) in tmdb.rec_calls
     assert {2, 3} <= set(movies)
+
+
+def test_gather_passes_page_to_discover_calls():
+    tmdb = StubTmdb()
+    tmdb.movies[1] = TmdbDetails(1, "Seed", 1990, None, None, None, directors=((7, "Dir"),))
+    tmdb.by_person_pages[(7, 2)] = [TmdbMovie(4, "Deep", 1995, 7.5, 9000)]
+    tmdb.by_keyword_pages[(50, 2)] = [TmdbMovie(5, "DeepKw", 1980, 7.0, 900)]
+    w = Weights(keywords={50: 1.0})
+    movies, _, _ = gather(tmdb, [{"tmdb_id": 1}], w, RecommendConfig(favourite_directors=()),
+                          date(2026, 12, 20), set(), [], page=2)
+    assert {4, 5} <= set(movies)
+    assert all(c["page"] == 2 for c in tmdb.keyword_calls)
 
 
 def test_gather_skips_failing_seed_and_keeps_others(caplog):

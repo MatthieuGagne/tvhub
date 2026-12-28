@@ -13,7 +13,9 @@ class StubTmdb:
         self.rec_calls: list[tuple[int, int]] = []
         self.top: list[TmdbMovie] = []
         self.by_person: dict[int, list[TmdbMovie]] = {}
+        self.by_person_pages: dict[tuple[int, int], list[TmdbMovie]] = {}
         self.by_keyword: dict[int, list[TmdbMovie]] = {}
+        self.by_keyword_pages: dict[tuple[int, int], list[TmdbMovie]] = {}
         self.keyword_calls: list[dict[str, object]] = []
         self.people: dict[str, int] = {}
         self.discover_results: list[TmdbMovie] = []
@@ -58,20 +60,33 @@ class StubTmdb:
         self._check("top_rated")
         return self.top if page == 1 else []
 
-    def discover_with_person(self, person_id: int, min_votes: int) -> list[TmdbMovie]:
+    def discover_with_person(self, person_id: int, min_votes: int, page: int = 1) -> list[TmdbMovie]:
         self._check("discover_with_person")
-        return [m for m in self.by_person.get(person_id, []) if m.vote_count >= min_votes]
+        if (person_id, page) in self.by_person_pages:
+            movies = self.by_person_pages[(person_id, page)]
+        elif page == 1:
+            movies = self.by_person.get(person_id, [])
+        else:
+            movies = []
+        return [m for m in movies if m.vote_count >= min_votes]
 
     def discover_with_keyword(
-        self, keyword_id: int, *, min_votes: int, released_after: str | None = None
+        self, keyword_id: int, *, min_votes: int, released_after: str | None = None, page: int = 1
     ) -> list[TmdbMovie]:
         self._check("discover_with_keyword")
         self.keyword_calls.append({
             "keyword_id": keyword_id, "min_votes": min_votes, "released_after": released_after,
+            "page": page,
         })
+        if (keyword_id, page) in self.by_keyword_pages:
+            movies = self.by_keyword_pages[(keyword_id, page)]
+        elif page == 1:
+            movies = self.by_keyword.get(keyword_id, [])
+        else:
+            movies = []
         return [
             m
-            for m in self.by_keyword.get(keyword_id, [])
+            for m in movies
             if m.vote_count >= min_votes
             and (released_after is None or (m.release_date is not None and m.release_date >= released_after))
         ]

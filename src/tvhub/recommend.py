@@ -21,13 +21,16 @@ from .deepseek import DeepSeekError
 from .errors import Conflict, NotFound
 from .justwatch import JustWatch
 from .models import Link, LogRequest, StreamOffer, dump_offers, load_offers
-from .pools import SEED_LIMIT, gather
+from .pools import DISCOVER_PAGES, SEED_LIMIT, gather
 from .pluto import Pluto
+from .reco.labels import is_positive
+from .reco.neighbors import Neighbors
+from .reco.retrieve import NEIGHBOUR_SEEDS, PER_SEED, neighbour_candidates, rotate
 from .resolver import offered_services, ranked_service_names
 from .slots import SLOTS, Slot, classify, fill, slot_sizes
 from .taste import DiaryFilm, build_weights, love_seeds, normalized_fits
 from .text import plain
-from .tmdb import Tmdb, TmdbError, TmdbMovie, fetch_details
+from .tmdb import Tmdb, TmdbError, TmdbMovie, _year, fetch_details
 
 log = logging.getLogger(__name__)
 
@@ -251,9 +254,11 @@ class RecommendationEngine:
         now: Callable[[], str] | None = None,
         turso: TursoConfig | None = None,
         pluto: Pluto | None = None,
+        neighbors: Neighbors | None = None,
     ) -> None:
         self.db_path = db_path
         self.pluto = pluto if pluto is not None else Pluto()
+        self.neighbors = neighbors
         self.turso = turso
         self.justwatch = justwatch
         self.tmdb = tmdb
@@ -777,7 +782,10 @@ class RecommendationEngine:
         subscribed = self._subscribed_ids()
         excluded_tmdb, excluded_titles = self._collect_exclusions()
         with self._db() as conn:
-            seeds = library.seed_films(conn, SEED_LIMIT)
+            index = library.refill_count(conn)
+            seeds = rotate(
+                library.seed_films(conn), index, SEED_LIMIT, key=lambda r: r["tmdb_id"]
+            )
             want_rows = library.want_films(conn)
             existing_pool = library.pool_film_ids(conn)
         wants = {row["tmdb_id"]: row for row in want_rows}
@@ -788,15 +796,38 @@ class RecommendationEngine:
         )
         today = datetime.fromisoformat(self.now()).date()
         gathered = gather(
-            self.tmdb, seeds, weights, self.config, today, excluded_tmdb, list(seeds_by_love)
+            self.tmdb,
+            seeds,
+            weights,
+            self.config,
+            today,
+            excluded_tmdb,
+            list(seeds_by_love),
+            page=1 + index % DISCOVER_PAGES,
         )
         if gathered is None:
             raise ValueError("TMDB unavailable: cannot refill the pool")
         movies, gather_excluded, love_origin = gathered
+        all_neighbours: set[int] = set()
+        neighbour_ids: dict[int, float] = {}
+        if self.neighbors is not None:
+            positives = [
+                f.meta.tmdb_id
+                for f in diary_films
+                if not f.want and is_positive(f.rating, f.liked, f.abandoned)
+            ]
+            if positives:
+                neighbour_seeds = rotate(positives, index, NEIGHBOUR_SEEDS, salt=1)
+                found = neighbour_candidates(
+                    (self.neighbors.for_film(t) for t in neighbour_seeds), PER_SEED
+                )
+                all_neighbours = set(found)
+                neighbour_ids = {t: s for t, s in found.items() if t not in excluded_tmdb}
+        neighbour_excluded = all_neighbours - set(neighbour_ids)
         with self._db() as conn:
-            library.log_refill(conn, self.now(), set(movies) | gather_excluded)
+            library.log_refill(conn, self.now(), set(movies) | gather_excluded | all_neighbours)
         drops: Counter[str] = Counter({reason: 0 for reason in DROP_REASONS})
-        drops["excluded"] += len(gather_excluded)
+        drops["excluded"] += len(gather_excluded) + len(neighbour_excluded - gather_excluded)
         loved_keywords = {
             f.meta.tmdb_id: {kid for kid, _ in f.meta.keywords}
             for f in diary_films
@@ -812,6 +843,8 @@ class RecommendationEngine:
         for tmdb_id, row in wants.items():
             if tmdb_id not in excluded_tmdb:
                 gathered_movies.setdefault(tmdb_id, TmdbMovie(tmdb_id, row["title"], row["year"]))
+        for tmdb_id in neighbour_ids:
+            gathered_movies.setdefault(tmdb_id, TmdbMovie(tmdb_id, "", None))
 
         profile = self._build_profile()
         degraded = False
@@ -877,7 +910,16 @@ class RecommendationEngine:
                 drops["below_floor"] += 1
                 continue
             candidates[tmdb_id] = Candidate(
-                tmdb_id, movie.title, movie.year, meta, slot, "tmdb", 0.0, 0.0, None, ""
+                tmdb_id,
+                movie.title,
+                movie.year if movie.year is not None else _year(meta.release_date),
+                meta,
+                slot,
+                "tmdb",
+                0.0,
+                0.0,
+                None,
+                "",
             )
         for tmdb_id, movie in resolved_proposals:
             if tmdb_id in candidates:
@@ -955,13 +997,22 @@ class RecommendationEngine:
                         break
                     if c.tmdb_id in used or c.tmdb_id in existing_pool_tmdb:
                         continue
-                    # The budget caps JustWatch lookups only: cached offers are free, so known-unavailable
-                    # top scorers cannot starve the rest of the slot refill after refill.
+                    # The budget caps JustWatch lookups and neighbour title fills: cached offers are free,
+                    # so known-unavailable top scorers cannot starve the rest of the slot refill.
                     cached = self._cached_offers(conn, c, fresh_after)
                     if cached is None:
                         if checked >= budget[slot]:
                             continue
                         checked += 1
+                        if not c.title:
+                            titled = self._titled(conn, c)
+                            if titled is None:
+                                drops["unresolved"] += 1
+                                continue
+                            c = titled
+                            if plain(c.title) in excluded_titles:
+                                drops["excluded"] += 1
+                                continue
                     found = cached or self._lookup_offers(conn, c)
                     if found is None:
                         drops["unresolved"] += 1
@@ -1018,6 +1069,23 @@ class RecommendationEngine:
         except TmdbError as e:
             log.warning("no TMDB poster for %s: %s", tmdb_id, e)
             return None
+
+    def _titled(self, conn: sqlite3.Connection, candidate: Candidate) -> Candidate | None:
+        """Fill a candidate's title/year (neighbour entries carry none) from its film row or TMDB."""
+        if candidate.title:
+            return candidate
+        film = library.get_film_by_tmdb(conn, candidate.tmdb_id)
+        if film is not None:
+            return replace(
+                candidate, title=film["title"], year=candidate.year or film["year"]
+            )
+        try:
+            details = self.tmdb.details(candidate.tmdb_id)
+        except TmdbError as e:
+            log.warning("TMDB details %s skipped: %s", candidate.tmdb_id, e)
+            return None
+        self._posters[details.tmdb_id] = details.poster_url
+        return replace(candidate, title=details.title, year=candidate.year or details.year)
 
     def _cached_offers(
         self, conn: sqlite3.Connection, candidate: Candidate, fresh_after: str

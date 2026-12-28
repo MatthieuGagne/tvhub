@@ -192,14 +192,14 @@ class Hub:
         self.pluto = providers.pluto
         self.tmdb = providers.tmdb
         self.youtube = providers.youtube
-        # RecommendationEngine opens its own connections (out of scope until #187); hand it the same target.
-        self.recommender = RecommendationEngine(
-            database.path, self.justwatch, self.tmdb, providers.deepseek, settings.recommend,
-            now=now, turso=database.turso, pluto=self.pluto,
-        )
         self._recommend_config = settings.recommend
         self._neighbors: Neighbors | None = None
         self._similar_service: Similar | None = None
+        # RecommendationEngine opens its own connections (out of scope until #187); hand it the same target.
+        self.recommender = RecommendationEngine(
+            database.path, self.justwatch, self.tmdb, providers.deepseek, settings.recommend,
+            now=now, turso=database.turso, pluto=self.pluto, neighbors=self.neighbors,
+        )
         self._playback = Playback(self._db, self.roku, self.now, self.sleep, self.remote)
         self._remote = Remote(self._db, self.roku, self.remote)
 

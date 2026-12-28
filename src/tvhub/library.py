@@ -456,15 +456,15 @@ def watched_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
-def seed_films(conn: sqlite3.Connection, limit: int) -> list[sqlite3.Row]:
+def seed_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """All 5★ diary films, liked first then most recently watched."""
     return conn.execute(
         """SELECT f.id AS film_id, f.tmdb_id, f.title, f.year, MAX(d.rating) AS rating, MAX(d.liked) AS liked,
                   MAX(d.watched_date) AS last_watched
            FROM diary_entry d JOIN film f ON f.id = d.film_id
            WHERE d.lb_sync_state != 'deleted' AND f.tmdb_id IS NOT NULL
            GROUP BY f.id HAVING MAX(d.rating) >= 5
-           ORDER BY MAX(d.liked) DESC, last_watched DESC LIMIT ?""",
-        (limit,),
+           ORDER BY MAX(d.liked) DESC, last_watched DESC"""
     ).fetchall()
 
 
@@ -1321,6 +1321,10 @@ def drop_stale_pool(conn: sqlite3.Connection, before: str) -> int:
     return conn.execute(
         "DELETE FROM recommendation_pool WHERE gathered_at < ?", (before,)
     ).rowcount
+
+
+def refill_count(conn: sqlite3.Connection) -> int:
+    return conn.execute("SELECT COUNT(*) FROM recommendation_refill").fetchone()[0]
 
 
 def log_refill(conn: sqlite3.Connection, now: str, tmdb_ids: Iterable[int]) -> None:
