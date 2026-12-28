@@ -12,7 +12,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #194 Mood prompt | Steerable feed | L | #192 |
 | #195 Feedback labels and v2 cleanup | Keeps learning; removes dead code | S | #192 |
 | **Architecture: deepen shallow modules** (review 2026-12-28) ||||
-| #207 One way to start playback on the TV | Callers chain five Hub methods; the CLI already got the remote branch wrong (#201) | M | — |
 | #208 Give Letterboxd sync one owner | Sync state machine is 18 SQL fragments; HTTP and CLI apply different gates | L | — |
 | #209 Film identity in one module | Find-or-create copied; each external id attached from a different file | M | — |
 | #210 Typed API response shapes shared with the frontend | Responses are raw rows retyped by hand in `api.ts`; drift already filed in #116 | M | — |
