@@ -1,82 +1,24 @@
-"""Factories and error policy shared by CLI commands."""
+"""Helpers and error policy shared by CLI commands."""
 
 import argparse
-from dataclasses import replace
 from datetime import date
 
-from .. import library, wiring
-from ..config import Config
+from .. import library
 from ..core import Conflict, Hub, NotFound
 from ..deepseek import DeepSeekError
-from ..errors import DbUnreachable
-from ..justwatch import JustWatch, JustWatchError
-from ..letterboxd import Letterboxd, LbdError, entry_runner, subprocess_runner
+from ..errors import DbUnreachable, SandboxNotSynced
+from ..justwatch import JustWatchError
+from ..letterboxd import LbdError
 from ..models import LogRequest
-from ..roku import Roku, RokuError, RokuUnreachable
-from ..tmdb import Tmdb, TmdbError
-from ..toutv import TouTv, TouTvError
-from ..youtube import YouTube
+from ..roku import RokuError
+from ..tmdb import TmdbError
+from ..toutv import TouTvError
 
 # Failures the CLI reports as one line instead of a traceback.
 EXPECTED_ERRORS: tuple[type[Exception], ...] = (
     RokuError, LbdError, DeepSeekError, JustWatchError, TouTvError, TmdbError, ValueError, NotFound, Conflict,
-    DbUnreachable,
+    DbUnreachable, SandboxNotSynced,
 )
-
-
-def make_roku(config: Config) -> Roku:
-    if not config.tv_ip:
-        raise RokuUnreachable("tv_ip is not set in config.toml (run: tvhub probe discover)")
-    return Roku(config.tv_ip)
-
-
-def make_letterboxd(config: Config) -> Letterboxd:
-    return Letterboxd(subprocess_runner(config.lbd), entry=entry_runner(config.lbd_python))
-
-
-def make_justwatch(config: Config) -> JustWatch:
-    return JustWatch(country=config.country, rate=config.justwatch_rate_rps)
-
-
-def make_toutv(config: Config) -> TouTv:
-    return TouTv(rate=config.toutv_rate_rps)
-
-
-def make_tmdb(config: Config) -> Tmdb:
-    return Tmdb(config.tmdb_api_key, rate=config.tmdb_rate_rps)
-
-
-def make_youtube(config: Config) -> YouTube:
-    return YouTube(
-        config.youtube_api_key,
-        region_code=config.country,
-        relevance_language=config.youtube_relevance_language,
-    )
-
-
-def make_hub(config: Config) -> Hub:
-    return wiring.hub(config, sandbox=False)
-
-
-def add_db_option(parser: argparse.ArgumentParser, *, inherit: bool = False) -> None:
-    """--db; with `inherit`, an omitted flag keeps the enclosing group's value instead of resetting it."""
-    parser.add_argument(
-        "--db", choices=("local", "prod"), default=argparse.SUPPRESS if inherit else "local",
-        help="local: the SQLite file at db_path, no sync (default); prod: the shared Turso database",
-    )
-
-
-class DbGroup:
-    """Subcommands of `parent` that take --db before or after the subcommand name."""
-
-    def __init__(self, parent: argparse.ArgumentParser) -> None:
-        add_db_option(parent)
-        self._sub = parent.add_subparsers()
-
-    def add(self, name: str, **kwargs) -> argparse.ArgumentParser:
-        leaf = self._sub.add_parser(name, **kwargs)
-        add_db_option(leaf, inherit=True)
-        return leaf
 
 
 def add_film_refs(parser: argparse.ArgumentParser, *, many: bool = False) -> None:
@@ -122,16 +64,8 @@ def add_yes(parser: argparse.ArgumentParser) -> None:
 
 def require_yes(args: argparse.Namespace, action: str) -> None:
     if not args.yes:
-        raise ValueError(f"{action} is destructive on the {args.db} database; re-run with --yes")
-
-
-def make_target_hub(config: Config, args: argparse.Namespace) -> Hub:
-    """A Hub on the database named by --db, never the one [turso]'s presence implies."""
-    if args.db == "local":
-        config = replace(config, turso=None)
-    elif config.turso is None:
-        raise ValueError("--db prod needs a [turso] section in the config")
-    return make_hub(config)
+        where = "the Sandbox" if args.sandbox else "the Live database"
+        raise ValueError(f"{action} is destructive on {where}; re-run with --yes")
 
 
 def check_rating(rating: float | None) -> float | None:

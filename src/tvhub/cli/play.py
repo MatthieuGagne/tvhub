@@ -2,8 +2,9 @@
 
 import argparse
 
+from .. import wiring
 from ..config import Config
-from .common import add_film_refs, add_log_options, log_request, make_hub, resolve_cli_ref
+from .common import add_film_refs, add_log_options, log_request, resolve_cli_ref
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -27,7 +28,7 @@ def register(sub: argparse._SubParsersAction) -> None:
 
 
 def _play(config: Config, args: argparse.Namespace) -> None:
-    hub = make_hub(config)
+    hub = wiring.hub(config, sandbox=args.sandbox)
     hub.startup()
     detail = hub.film(resolve_cli_ref(hub, args.ref))
     film = detail["film"]
@@ -47,7 +48,7 @@ def _play(config: Config, args: argparse.Namespace) -> None:
 
 
 def _prompt(config: Config, args: argparse.Namespace) -> None:
-    session = make_hub(config).current_sessions()["open"]
+    session = wiring.hub(config, sandbox=args.sandbox).current_sessions()["open"]
     if session is None:
         print("no open session")
         return
@@ -56,12 +57,12 @@ def _prompt(config: Config, args: argparse.Namespace) -> None:
 
 
 def _log(config: Config, args: argparse.Namespace) -> None:
-    hub = make_hub(config)
+    hub = wiring.hub(config, sandbox=args.sandbox)
     hub.startup()
     result = hub.log(args.session_id, log_request(args))
     print(f"diary entry {result['diary_entry_id']}: {result['lb_sync_state']}")
 
 
 def _close(config: Config, args: argparse.Namespace) -> None:
-    session = make_hub(config).close(args.session_id, args.status)
+    session = wiring.hub(config, sandbox=args.sandbox).close(args.session_id, args.status)
     print(f"session {session['id']}: {session['status']}")

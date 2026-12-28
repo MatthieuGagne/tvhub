@@ -259,7 +259,7 @@ def test_justwatch_failure_is_null_and_no_services_is_empty(tmp_path: Path) -> N
 def test_brand_new_tmdb_id_is_supported(tmp_path: Path) -> None:
     fake = FakeEmbedder()
     client, hub, tmdb = make_client(tmp_path)
-    hub.neighbors = Neighbors(hub._db, tmdb, lambda: fake)
+    hub.neighbors = Neighbors(hub.database.connect, tmdb, lambda: fake)
     with hub.database.connect() as conn:
         source = add_film(conn, 500)
         for tmdb_id in range(201, 205):

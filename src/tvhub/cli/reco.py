@@ -5,9 +5,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import db
+from .. import db, wiring
 from ..config import Config
-from .common import make_tmdb
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -32,7 +31,8 @@ def _eval(config: Config, args: argparse.Namespace) -> None:
         v2_scorer,
     )
 
-    conn = db.connect(config.db_path, config.turso)
+    target = wiring.database(config, sandbox=args.sandbox)
+    conn = db.connect(target.path, target.turso)
     try:
         history = load_history(conn)
         catalog = load_catalog(conn)
@@ -58,11 +58,12 @@ def _build(config: Config, args: argparse.Namespace) -> None:
     from ..reco.embed import FastEmbedder
 
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    conn = db.connect(config.db_path, config.turso)
+    target = wiring.database(config, sandbox=args.sandbox)
+    conn = db.connect(target.path, target.turso)
     try:
         with tempfile.TemporaryDirectory() as tmp:
             path = args.movielens or download_movielens(Path(tmp) / "ml-32m.zip")
-            report = build(conn, make_tmdb(config), FastEmbedder(), path, now)
+            report = build(conn, wiring.tmdb(config), FastEmbedder(), path, now)
     finally:
         conn.close()
     print(f"version {report.version}: {report.crowd_films} crowd, {report.content_films} content, "

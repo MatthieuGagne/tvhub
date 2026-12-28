@@ -9,6 +9,10 @@ class Conflict(Exception):
 class DbUnreachable(Exception):
     """The shared (Turso) database cannot be reached or rejected our credentials."""
 
+
+class SandboxNotSynced(Exception):
+    """A Letterboxd sync command ran on the Sandbox, which is never synced."""
+
 class SyncDisabled(Exception):
     pass
 

@@ -3,30 +3,31 @@
 import argparse
 from datetime import date
 
+from .. import wiring
 from ..config import Config
 from .common import (
-    DbGroup, add_film_refs, add_log_options, add_yes, check_rating, log_request, make_target_hub, require_yes,
+    add_film_refs, add_log_options, add_yes, check_rating, log_request, require_yes,
     resolve_cli_ref, split_tags, year_str,
 )
 
 
 def register(sub: argparse._SubParsersAction) -> None:
     diary = sub.add_parser("diary", help="diary entries and reviews (default: list)")
-    dsub = DbGroup(diary)
+    dsub = diary.add_subparsers()
     diary.set_defaults(func=_list)
 
-    dsub.add("list", help="list diary entries, newest first").set_defaults(func=_list)
+    dsub.add_parser("list", help="list diary entries, newest first").set_defaults(func=_list)
 
-    show = dsub.add("show", help="every field of one diary entry")
+    show = dsub.add_parser("show", help="every field of one diary entry")
     show.add_argument("id", type=int)
     show.set_defaults(func=_show)
 
-    add = dsub.add("add", help="log a film to the diary")
+    add = dsub.add_parser("add", help="log a film to the diary")
     add_film_refs(add)
     add_log_options(add)
     add.set_defaults(func=_add)
 
-    edit = dsub.add(
+    edit = dsub.add_parser(
         "edit",
         help="change fields of a diary entry; a review is the entry's --review",
         description="Change only the fields given. Reviews live on the diary entry: set one with --review, "
@@ -48,7 +49,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     add_yes(edit)
     edit.set_defaults(func=_edit)
 
-    delete = dsub.add("delete", help="delete a diary entry (a synced one is kept as lb_sync_state=deleted)")
+    delete = dsub.add_parser("delete", help="delete a diary entry (a synced one is kept as lb_sync_state=deleted)")
     delete.add_argument("id", type=int)
     add_yes(delete)
     delete.set_defaults(func=_delete)
@@ -64,19 +65,19 @@ def _line(e: dict) -> str:
 
 
 def _list(config: Config, args: argparse.Namespace) -> None:
-    page = make_target_hub(config, args).diary()
+    page = wiring.hub(config, sandbox=args.sandbox).diary()
     for e in page["items"]:
         print(_line(e))
     print(f"{page['total']} entries")
 
 
 def _show(config: Config, args: argparse.Namespace) -> None:
-    for key, value in make_target_hub(config, args).diary_entry(args.id).items():
+    for key, value in wiring.hub(config, sandbox=args.sandbox).diary_entry(args.id).items():
         print(f"{key}: {value}")
 
 
 def _add(config: Config, args: argparse.Namespace) -> None:
-    hub = make_target_hub(config, args)
+    hub = wiring.hub(config, sandbox=args.sandbox)
     result = hub.log_film(resolve_cli_ref(hub, args.ref), log_request(args))
     print(f"diary entry {result['diary_entry_id']}: {result['lb_sync_state']}")
 
@@ -96,10 +97,10 @@ def _edit(config: Config, args: argparse.Namespace) -> None:
         changes["liked"] = args.liked
     if args.rewatch is not None:
         changes["rewatch"] = args.rewatch
-    print(_line(make_target_hub(config, args).edit_diary(args.id, **changes)))
+    print(_line(wiring.hub(config, sandbox=args.sandbox).edit_diary(args.id, **changes)))
 
 
 def _delete(config: Config, args: argparse.Namespace) -> None:
     require_yes(args, "diary delete")
-    make_target_hub(config, args).delete_diary(args.id)
+    wiring.hub(config, sandbox=args.sandbox).delete_diary(args.id)
     print(f"diary entry {args.id} deleted")

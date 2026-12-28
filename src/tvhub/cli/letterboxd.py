@@ -1,16 +1,13 @@
 """`tvhub letterboxd`: copy waiting diary entries to Letterboxd."""
 
 import argparse
-import sqlite3
 import sys
-from collections.abc import Iterator
-from contextlib import contextmanager
 
-from .. import db
+from .. import wiring
 from ..config import Config
 from ..core import utcnow
+from ..errors import SandboxNotSynced
 from ..lbsync import LetterboxdSync
-from .common import make_letterboxd
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -25,18 +22,15 @@ def register(sub: argparse._SubParsersAction) -> None:
     backfill.set_defaults(func=_backfill_ids)
 
 
-@contextmanager
-def _connect(config: Config) -> Iterator[sqlite3.Connection]:
-    conn = db.connect(config.db_path, config.turso)
-    try:
-        with conn:
-            yield conn
-    finally:
-        conn.close()
+def _sync_for(config: Config, args: argparse.Namespace, *, writes: bool) -> LetterboxdSync:
+    target = wiring.database(config, sandbox=args.sandbox)
+    if writes and target.sandbox:
+        raise SandboxNotSynced("the Sandbox is never synced to Letterboxd; run without --sandbox")
+    return LetterboxdSync(target.connect, wiring.letterboxd(config), utcnow)
 
 
 def _sync(config: Config, args: argparse.Namespace) -> None:
-    sync = LetterboxdSync(lambda: _connect(config), make_letterboxd(config), utcnow)
+    sync = _sync_for(config, args, writes=True)
     report = sync.run(dry_run=args.dry_run)
     print(f"copied {report.synced}, updated {report.updated}, deleted {report.deleted}, failed {len(report.failed)}")
     for entry_id, error in report.failed:
@@ -49,13 +43,13 @@ def _sync(config: Config, args: argparse.Namespace) -> None:
 
 
 def _status(config: Config, args: argparse.Namespace) -> None:
-    sync = LetterboxdSync(lambda: _connect(config), make_letterboxd(config), utcnow)
+    sync = _sync_for(config, args, writes=False)
     for state, count in sync.status().items():
         print(f"{state}: {count}")
 
 
 def _backfill_ids(config: Config, args: argparse.Namespace) -> None:
-    sync = LetterboxdSync(lambda: _connect(config), make_letterboxd(config), utcnow)
+    sync = _sync_for(config, args, writes=True)
     report = sync.backfill_entry_ids(dry_run=args.dry_run)
     verb = "would update" if args.dry_run else "updated"
     print(f"{verb} {report.updated}, unmatched {len(report.unmatched)}, ambiguous {len(report.ambiguous)}")

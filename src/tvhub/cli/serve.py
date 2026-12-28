@@ -1,10 +1,11 @@
 """`tvhub serve`: run the web app."""
 
 import argparse
+import logging
 from pathlib import Path
 
+from .. import wiring
 from ..config import Config
-from .common import make_hub
 
 UI_DIR = Path(__file__).resolve().parents[3] / "frontend" / "dist"
 
@@ -18,6 +19,7 @@ def _serve(config: Config, args: argparse.Namespace) -> None:
 
     from ..api import create_app
 
-    hub = make_hub(config)
+    hub = wiring.hub(config, sandbox=args.sandbox)
+    logging.getLogger(__name__).info("database: %s", hub.database.describe())
     hub.startup()
     uvicorn.run(create_app(hub, UI_DIR, api_token=config.api_token), host=config.host, port=config.port)

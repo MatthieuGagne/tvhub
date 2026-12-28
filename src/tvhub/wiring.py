@@ -40,16 +40,17 @@ def tmdb(config: Config) -> Tmdb:
     return Tmdb(config.tmdb_api_key, rate=config.tmdb_rate_rps)
 
 
-def providers(config: Config) -> Providers:
-    def roku() -> Roku:
-        if not config.tv_ip:
-            raise RokuUnreachable("tv_ip is not set in config.toml (run: tvhub probe discover)")
-        return Roku(config.tv_ip)
+def roku(config: Config) -> Roku:
+    if not config.tv_ip:
+        raise RokuUnreachable("tv_ip is not set in config.toml (run: tvhub probe discover)")
+    return Roku(config.tv_ip)
 
+
+def providers(config: Config) -> Providers:
     return Providers(
         letterboxd=letterboxd(config),
         justwatch=justwatch(config),
-        roku=roku,
+        roku=lambda: roku(config),
         toutv=TouTv(rate=config.toutv_rate_rps),
         pluto=Pluto(),
         tmdb=tmdb(config),

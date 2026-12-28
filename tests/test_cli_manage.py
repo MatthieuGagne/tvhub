@@ -11,25 +11,26 @@ from tvhub.cli import main
 
 @pytest.fixture
 def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Run the CLI on a config whose [turso] points nowhere: only --db local may touch the file."""
+    """Run the CLI on the Sandbox, with [turso] pointing nowhere: only the Sandbox file may be touched."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TURSO_AUTH_TOKEN", "unused")
-    db_path = tmp_path / "t.db"
+    sandbox = tmp_path / "t.sandbox.db"
     config = tmp_path / "config.toml"
     config.write_text(
-        f'db_path = "{db_path.as_posix()}"\n[turso]\nurl = "libsql://nowhere.invalid"\n', encoding="utf-8"
+        f'db_path = "{(tmp_path / "t.db").as_posix()}"\n[turso]\nurl = "libsql://nowhere.invalid"\n',
+        encoding="utf-8",
     )
-    conn = db.connect(db_path)
+    conn = db.connect(sandbox)
     with conn:
         heat = library.find_or_create_film(conn, title="Heat", year=1995)
         alien = library.find_or_create_film(conn, title="Alien", year=1979)
     conn.close()
 
     def run(*argv: str) -> None:
-        main(["--config", str(config), *argv])
+        main(["--config", str(config), "--sandbox", *argv])
 
     def query(sql: str, *params: object) -> list[sqlite3.Row]:
-        c = db.connect(db_path)
+        c = db.connect(sandbox)
         try:
             with c:
                 return c.execute(sql, params).fetchall()
@@ -59,7 +60,7 @@ def test_diary_edit_of_synced_entry_becomes_dirty(cli) -> None:
     run("diary", "add", str(heat))
     entry_id = query("SELECT id FROM diary_entry")[0]["id"]
     query("UPDATE diary_entry SET lb_sync_state = 'synced' WHERE id = ?", entry_id)
-    run("diary", "--db", "local", "edit", str(entry_id), "--review", "new", "--yes")
+    run("diary", "edit", str(entry_id), "--review", "new", "--yes")
     assert query("SELECT lb_sync_state FROM diary_entry")[0]["lb_sync_state"] == "dirty"
 
 
@@ -87,13 +88,80 @@ def test_diary_delete_marks_entry_deleted(cli) -> None:
     assert query("SELECT lb_sync_state FROM diary_entry")[0]["lb_sync_state"] == "deleted"
 
 
-def test_prod_without_turso_section_is_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
-    monkeypatch.chdir(tmp_path)
+def test_sandbox_writes_leave_the_live_replica_file_untouched(cli, tmp_path: Path) -> None:
+    run, query, heat, _ = cli
+    live = tmp_path / "t.db"
+    live.write_bytes(b"libsql replica")  # stands in for the file libsql syncs with Turso
+    run("diary", "add", str(heat))
+    run("playlist", "create", "Later")
+    assert live.read_bytes() == b"libsql replica"
+    assert len(query("SELECT * FROM diary_entry")) == 1
+
+
+def _plain_config(tmp_path: Path) -> Path:
     config = tmp_path / "config.toml"
     config.write_text(f'db_path = "{(tmp_path / "t.db").as_posix()}"\n', encoding="utf-8")
-    with pytest.raises(SystemExit):
-        main(["--config", str(config), "diary", "list", "--db", "prod"])
-    assert "[turso]" in capsys.readouterr().err
+    return config
+
+
+def _count(path: Path, sql: str) -> int:
+    conn = db.connect(path)
+    try:
+        return conn.execute(sql).fetchone()[0]
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize(("argv", "check"), [
+    (("--sandbox", "diary", "add", "{heat}"), "SELECT COUNT(*) FROM diary_entry"),
+    (("diary", "--sandbox", "add", "{heat}"), "SELECT COUNT(*) FROM diary_entry"),
+    (("diary", "add", "{heat}", "--sandbox"), "SELECT COUNT(*) FROM diary_entry"),
+    (("playlist", "create", "Later", "--sandbox"), "SELECT COUNT(*) FROM playlist WHERE name = 'Later'"),
+    (("seen", "{heat}", "--sandbox"), "SELECT COUNT(*) FROM seen_film"),
+])
+def test_sandbox_flag_works_in_any_position(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, argv, check) -> None:
+    monkeypatch.chdir(tmp_path)
+    sandbox = tmp_path / "t.sandbox.db"
+    conn = db.connect(sandbox)
+    with conn:
+        heat = library.find_or_create_film(conn, title="Heat", year=1995)
+    conn.close()
+    main(["--config", str(_plain_config(tmp_path)), *(a.format(heat=heat) for a in argv)])
+    assert _count(sandbox, check) == 1
+    assert not (tmp_path / "t.db").exists()
+
+
+def test_without_sandbox_commands_use_the_live_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    live = tmp_path / "t.db"
+    conn = db.connect(live)
+    with conn:
+        heat = library.find_or_create_film(conn, title="Heat", year=1995)
+    conn.close()
+    main(["--config", str(_plain_config(tmp_path)), "diary", "add", str(heat)])
+    assert _count(live, "SELECT COUNT(*) FROM diary_entry") == 1
+    assert not (tmp_path / "t.sandbox.db").exists()
+
+
+@pytest.mark.parametrize("command", ["sync", "backfill-ids"])
+def test_letterboxd_commands_refuse_the_sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, command) -> None:
+    monkeypatch.chdir(tmp_path)
+    config = tmp_path / "config.toml"
+    config.write_text(
+        f'db_path = "{(tmp_path / "t.db").as_posix()}"\nlbd = "lbd-must-not-run"\n', encoding="utf-8"
+    )
+    with pytest.raises(SystemExit) as exc:
+        main(["--config", str(config), "letterboxd", command, "--sandbox"])
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error: ") and "Sandbox" in err
+    assert "lbd-must-not-run" not in err
+
+
+def test_letterboxd_status_reads_the_sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    monkeypatch.chdir(tmp_path)
+    main(["--config", str(_plain_config(tmp_path)), "letterboxd", "status", "--sandbox"])
+    assert (tmp_path / "t.sandbox.db").exists()
     assert not (tmp_path / "t.db").exists()
 
 
