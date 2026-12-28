@@ -1,0 +1,86 @@
+from pathlib import Path
+
+import pytest
+
+from tvhub import db, identity, library
+from tvhub.resolver import RULES
+from tvhub.tmdb import TmdbDetails, TmdbError
+from stub_tmdb import StubTmdb
+
+NOW = "2026-12-28T12:00:00+00:00"
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    c = db.connect(tmp_path / "t.db")
+    with c:
+        library.sync_services(c, RULES, ["tubi"])
+    yield c
+    c.close()
+
+
+def test_attach_returns_conflict_when_other_row_owns_id(conn) -> None:
+    with conn:
+        a = identity.find_or_create(conn, title="A", year=2000, justwatch_id="tm1")
+        b = identity.find_or_create(conn, title="B", year=2001, tmdb_id=5)
+        conflicts = identity.attach(conn, b, justwatch_id="tm1")
+    assert conflicts == [identity.Conflict("justwatch_id", "tm1", a)]
+    assert library.get_film(conn, b)["justwatch_id"] is None
+
+
+def test_attach_never_overwrites_different_value_on_same_row(conn) -> None:
+    with conn:
+        a = identity.find_or_create(conn, title="A", year=2000, justwatch_id="tm1")
+        conflicts = identity.attach(conn, a, justwatch_id="tm2")
+    assert conflicts == [identity.Conflict("justwatch_id", "tm2", None)]
+    assert library.get_film(conn, a)["justwatch_id"] == "tm1"
+
+
+def test_attach_same_value_is_not_a_conflict(conn) -> None:
+    with conn:
+        a = identity.find_or_create(conn, title="A", year=2000, letterboxd_slug="a")
+        assert identity.attach(conn, a, letterboxd_slug="a") == []
+
+
+def test_find_or_create_reuses_and_fills_missing_id(conn) -> None:
+    with conn:
+        a = identity.find_or_create(conn, title="X", year=2000, justwatch_id="tm1")
+        b = identity.find_or_create(conn, title="X", year=2000, tmdb_id=5, justwatch_id="tm1")
+        c = identity.find_or_create(conn, title="X", year=2000, tmdb_id=5)
+    assert a == b == c
+    assert library.get_film(conn, a)["tmdb_id"] == 5
+
+
+def test_find_or_create_keeps_ref_owned_by_other_row(conn, caplog) -> None:
+    with conn:
+        a = identity.find_or_create(conn, title="A", year=2000, justwatch_id="tm1")
+        b = identity.find_or_create(conn, title="B", year=2001, tmdb_id=5)
+    with caplog.at_level("WARNING", logger="tvhub.identity"):
+        with conn:
+            c = identity.find_or_create(conn, title="B", year=2001, tmdb_id=5, justwatch_id="tm1")
+    assert c == b
+    assert library.get_film(conn, b)["justwatch_id"] is None
+    assert f"keeping existing justwatch_id; 'tm1' is already on film {a}" in caplog.text
+
+
+def test_resolve_tmdb_creates_and_reuses(conn) -> None:
+    tmdb = StubTmdb()
+    tmdb.movies[348] = TmdbDetails(348, "Alien", 1979, 117, "Ridley Scott", None)
+    with conn:
+        first = identity.resolve_tmdb(conn, tmdb, 348, now=NOW)
+        second = identity.resolve_tmdb(conn, tmdb, 348, now=NOW)
+    assert first == second
+    film = library.get_film(conn, first)
+    assert (film["title"], film["year"], film["fetched_at"]) == ("Alien", 1979, NOW)
+    assert tmdb.calls == ["details"]
+
+
+def test_resolve_tmdb_outage_uses_hints_and_requires_them(conn) -> None:
+    tmdb = StubTmdb()
+    tmdb.fail = True
+    with conn:
+        fid = identity.resolve_tmdb(conn, tmdb, 999, now=NOW, title="Hinted", year=2001)
+        film = library.get_film(conn, fid)
+        assert (film["title"], film["year"], film["tmdb_id"]) == ("Hinted", 2001, 999)
+        with pytest.raises(TmdbError):
+            identity.resolve_tmdb(conn, tmdb, 1000, now=NOW)
