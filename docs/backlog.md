@@ -47,6 +47,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | **Refactor & cleanup** ||||
 | #116 Dedup & consistency cleanup (title norm, db.session, Roku ordering, type drift, filmByTmdb, hygiene) | Low-risk one-source-of-truth fixes that stop frontend/backend drift | S | — |
 | #118 Operational risks (Cloud Run cpu-throttling, Roku key parity) | Decisions/parity tests, not urgent code | M | — |
+| #220 Keep Turso sync usage under the Developer plan limit | Syncs hit 2.76 GB of free plan's 3 GB; full reco rebuilds rewrite ~35k rows per replica, and every connection open syncs | M | — |
 | #212 One frontend module for film search and lookup | Search state and `api.film` hints copied across four screens | S | — |
 | #213 One catalogue of errors for HTTP, CLI and app | Three hand-kept tables, already drifted (#202, #203) | S | — |
 | #214 Cached streaming offers own their expiry and encoding | `film_offer` leaks JSON and TTL into `core.py`; mirror `tmdb_meta` | S | — |

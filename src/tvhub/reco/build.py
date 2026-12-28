@@ -82,8 +82,10 @@ def build(
     content = {int(ids[i]): art.pack_neighbors(ids[content_idx[i]], content_score[i]) for i in range(len(ids))}
     log.info("content neighbours for %d films (%d fetched from TMDB)", len(content), fetched)
 
-    version = art.create_version(conn, now)
-    art.write_neighbors(conn, version, ((i, crowd.get(i), content.get(i)) for i in sorted(set(crowd) | set(content))))
-    art.write_embeddings(conn, version, ((int(i), art.pack_vector(v)) for i, v in zip(ids, vectors)))
-    art.activate(conn, version)
+    version = art.apply(
+        conn,
+        ((i, crowd.get(i), content.get(i)) for i in sorted(set(crowd) | set(content))),
+        ((int(i), art.pack_vector(v)) for i, v in zip(ids, vectors)),
+        now,
+    )
     return BuildReport(version, len(crowd), len(content), fetched)

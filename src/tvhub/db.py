@@ -214,23 +214,19 @@ CREATE TABLE IF NOT EXISTS reco_active (
     version INTEGER NOT NULL REFERENCES reco_version(version)
 );
 CREATE TABLE IF NOT EXISTS film_neighbor (
-    tmdb_id INTEGER NOT NULL,
-    version INTEGER NOT NULL,
+    tmdb_id INTEGER PRIMARY KEY,
     crowd   BLOB,
-    content BLOB,
-    PRIMARY KEY (tmdb_id, version)
+    content BLOB
 );
 CREATE TABLE IF NOT EXISTS film_embedding (
-    tmdb_id INTEGER NOT NULL,
-    version INTEGER NOT NULL,
-    vector  BLOB NOT NULL,
-    PRIMARY KEY (tmdb_id, version)
+    tmdb_id INTEGER PRIMARY KEY,
+    vector  BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 
 def _migrate_v7(conn: Any) -> None:
@@ -455,13 +451,49 @@ def _migrate_v18(conn: Any) -> None:
     conn.execute("UPDATE schema_version SET version = 18")
 
 
+def _migrate_v19(conn: Any) -> None:
+    """Store one active set of recommendations rows instead of a versioned snapshot per build."""
+    if "version" in {r[1] for r in conn.execute("PRAGMA table_info(film_neighbor)").fetchall()}:
+        conn.executescript(
+            """
+            DROP TABLE IF EXISTS film_neighbor_new;
+            CREATE TABLE film_neighbor_new (
+                tmdb_id INTEGER PRIMARY KEY,
+                crowd   BLOB,
+                content BLOB
+            );
+            INSERT INTO film_neighbor_new (tmdb_id, crowd, content)
+            SELECT n.tmdb_id, n.crowd, n.content
+            FROM film_neighbor n JOIN reco_active a ON a.version = n.version;
+            DROP TABLE film_neighbor;
+            ALTER TABLE film_neighbor_new RENAME TO film_neighbor;
+            """
+        )
+    if "version" in {r[1] for r in conn.execute("PRAGMA table_info(film_embedding)").fetchall()}:
+        conn.executescript(
+            """
+            DROP TABLE IF EXISTS film_embedding_new;
+            CREATE TABLE film_embedding_new (
+                tmdb_id INTEGER PRIMARY KEY,
+                vector  BLOB NOT NULL
+            );
+            INSERT INTO film_embedding_new (tmdb_id, vector)
+            SELECT e.tmdb_id, e.vector
+            FROM film_embedding e JOIN reco_active a ON a.version = e.version;
+            DROP TABLE film_embedding;
+            ALTER TABLE film_embedding_new RENAME TO film_embedding;
+            """
+        )
+    conn.execute("UPDATE schema_version SET version = 19")
+
+
 # Forward migrations, keyed by the schema version they bring the database TO.
 # To add a migration, bump SCHEMA_VERSION and add an entry here; init_schema runs every entry
 # above the database's current version in order. Each migration must update schema_version itself.
 MIGRATIONS: dict[int, Callable[[Any], None]] = {
     7: _migrate_v7, 8: _migrate_v8, 9: _migrate_v9, 10: _migrate_v10, 11: _migrate_v11, 12: _migrate_v12,
     13: _migrate_v13, 14: _migrate_v14, 15: _migrate_v15, 16: _migrate_v16, 17: _migrate_v17,
-    18: _migrate_v18,
+    18: _migrate_v18, 19: _migrate_v19,
 }
 
 

@@ -96,9 +96,7 @@ def seed_neighbors(conn, source_tmdb: int, crowd=(), content=()) -> None:
         scores = np.array([s for _, s in pairs], dtype=np.float32)
         return art.pack_neighbors(ids, scores)
 
-    version = art.create_version(conn, NOW)
-    art.write_neighbors(conn, version, [(source_tmdb, blob(crowd), blob(content))])
-    art.activate(conn, version)
+    art.apply(conn, [(source_tmdb, blob(crowd), blob(content))], [], NOW)
 
 
 def test_unseen_film_returns_scored_neighbours_and_loved_diary_films(tmp_path: Path) -> None:
@@ -269,14 +267,15 @@ def test_brand_new_tmdb_id_is_supported(tmp_path: Path) -> None:
         tmdb.movies[tmdb_id] = make_details(tmdb_id, f"Film {tmdb_id}", 2020, keywords=((1, keyword),))
     tmdb.recs[500] = [TmdbMovie(i, f"Film {i}", 2020, 7.0, 500, "2020-01-01") for i in range(201, 205)]
     with hub.database.connect() as conn:
-        version = art.create_version(conn, NOW)
         vectors = FakeEmbedder().embed([
             film_text(library.FilmMeta.from_details(tmdb.movies[i])) for i in range(201, 205)
         ])
-        art.write_embeddings(
-            conn, version, [(i, art.pack_vector(v)) for i, v in zip(range(201, 205), vectors)]
+        art.apply(
+            conn,
+            [],
+            [(i, art.pack_vector(v)) for i, v in zip(range(201, 205), vectors)],
+            NOW,
         )
-        art.activate(conn, version)
 
     response = client.get(f"/api/films/{source}/similar")
     assert response.status_code == 200

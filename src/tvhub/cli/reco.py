@@ -15,6 +15,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     rsub.add_parser("eval", help="score the engine on your rated diary").set_defaults(func=_eval)
     b = rsub.add_parser("build", help="weekly job: build crowd and content neighbours")
     b.add_argument("--movielens", type=Path, help="local ml-32m.zip (default: download)")
+    b.add_argument("--live", action="store_true", help="write the Live database instead of the Sandbox")
     b.set_defaults(func=_build)
 
 
@@ -53,8 +54,10 @@ def _build(config: Config, args: argparse.Namespace) -> None:
     from ..reco.ease import download_movielens
     from ..reco.embed import FastEmbedder
 
+    if args.live and args.sandbox:
+        raise ValueError("--live and --sandbox cannot be combined")
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    with wiring.database(config, sandbox=args.sandbox).connect() as conn:
+    with wiring.database(config, sandbox=not args.live).connect() as conn:
         with tempfile.TemporaryDirectory() as tmp:
             path = args.movielens or download_movielens(Path(tmp) / "ml-32m.zip")
             report = build(conn, wiring.tmdb(config), FastEmbedder(), path, now)
