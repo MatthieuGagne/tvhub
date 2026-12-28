@@ -27,7 +27,7 @@ TMDB is passed in as an argument; tests use `tests/stub_tmdb.py`.
 | Caller | Change |
 |---|---|
 | `core.resolve_ref` | The `tmdb:` branch calls `identity.resolve_tmdb`. Numeric refs and the rejection of other refs stay the same. |
-| `Hub.answer_seen` | Calls `resolve_tmdb` and passes the candidate title and year when it has them, so it gets the outage fallback. |
+| `Hub.answer_seen` | Calls `resolve_tmdb` with no hints (it has no candidate title or year) and reads the title back, so its behaviour is unchanged: a TMDB outage still raises. |
 | `core.film` | Saves the JustWatch match through `attach`. If there is a conflict, the returned `justwatch_id` stays what the database holds. |
 | `lbsync._slug` | `attach(letterboxd_slug=...)`; a conflict raises `NotOnLetterboxd("... already linked to another tvhub film")`. |
 | `backfill.backfill_tmdb` | Keeps the dry-run `claimed` check. When applying, it calls `attach(tmdb_id=...)` and records a conflict in `result.conflicts` with the `owner_id`. |
@@ -39,7 +39,7 @@ Removed from `library`: `find_or_create_film`, `_fill_refs`, `set_film_slug`, `s
 ## Tests
 New `tests/test_identity.py` runs the real paths with `StubTmdb`:
 - `resolve_ref` with a hint whose JustWatch id belongs to another row: the TMDB row is returned, the id stays with its owner, and a warning is logged.
-- `resolve_ref` falls back to the hints during an outage; `answer_seen` does the same.
+- `resolve_ref` falls back to the hints during an outage; `answer_seen` still raises when TMDB is down.
 - `lbsync` with a slug already on another film: the entry fails and nothing is posted (the existing test is kept).
 - `backfill` apply where the TMDB id was taken after the dry run: the conflict is reported and no `IntegrityError` is raised.
 - `film()` when the JustWatch match is owned by another film: the database and the returned dict agree, and nothing is overwritten.
