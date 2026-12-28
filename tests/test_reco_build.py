@@ -1,3 +1,5 @@
+import dataclasses
+
 import pytest
 
 from fake_embedder import FakeEmbedder
@@ -37,6 +39,23 @@ def test_build_writes_crowd_and_content_and_activates(tmp_path):
         assert content[0][0] in (102, 900)
         crowd900, content900 = art.neighbors(conn, 900)
         assert crowd900 == [] and content900[0][0] in (101, 102)
+    finally:
+        conn.close()
+
+
+def test_rebuild_skips_films_tmdb_recently_had_nothing_for(tmp_path):
+    conn, tmdb, zip_path = fixture(tmp_path)
+    tmdb.movies.pop(104)  # deleted on TMDB: 404
+    tmdb.movies[103] = dataclasses.replace(tmdb.movies[103], overview=None)
+    asked = []
+    details = tmdb.details
+    tmdb.details = lambda i: asked.append(i) or details(i)
+    try:
+        for now in ("2026-12-20T00:00:00+00:00", "2026-12-27T00:00:00+00:00"):
+            build(conn, tmdb, FakeEmbedder(), zip_path, now, min_ratings=10, k=1, lam=1.0)
+        assert asked.count(103) == 1 and asked.count(104) == 1
+        build(conn, tmdb, FakeEmbedder(), zip_path, "2027-02-01T00:00:00+00:00", min_ratings=10, k=1, lam=1.0)
+        assert asked.count(103) == 2 and asked.count(104) == 2  # rechecked after 30 days
     finally:
         conn.close()
 

@@ -1366,6 +1366,16 @@ def put_tmdb_miss(conn: sqlite3.Connection, key: str, now: str) -> None:
     )
 
 
+def tmdb_details_checked_since(conn: sqlite3.Connection, since: str) -> set[int]:
+    """Films whose details TMDB recently returned without an overview, or did not have at all."""
+    rows = conn.execute(
+        "SELECT tmdb_id FROM tmdb_meta WHERE overview IS NULL AND fetched_at > ? "
+        "UNION SELECT CAST(substr(key, 9) AS INTEGER) FROM tmdb_miss WHERE key LIKE 'details:%' AND fetched_at > ?",
+        (since, since),
+    ).fetchall()
+    return {r[0] for r in rows}
+
+
 def get_tmdb_miss(conn: sqlite3.Connection, key: str, fresh_after: str) -> bool:
     row = conn.execute(
         "SELECT 1 FROM tmdb_miss WHERE key = ? AND fetched_at > ?", (key, fresh_after)

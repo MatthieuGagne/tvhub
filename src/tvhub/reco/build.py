@@ -3,12 +3,13 @@
 import logging
 import sqlite3
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 
 from .. import library
-from ..tmdb import Tmdb, TmdbError
+from ..tmdb import Tmdb, TmdbError, TmdbNotFound
 from . import artifacts as art
 from .ease import ease_neighbors, load_movielens
 from .embed import Embedder, film_text, top_k_cosine
@@ -16,6 +17,8 @@ from .embed import Embedder, film_text, top_k_cosine
 log = logging.getLogger(__name__)
 EMBED_BATCH = 256
 TMDB_BATCH = 100
+# Films TMDB has deleted or describes without an overview are asked again only after this long.
+RECHECK_EMPTY = timedelta(days=30)
 
 
 @dataclass(frozen=True)
@@ -28,12 +31,16 @@ class BuildReport:
 
 def _catalog_metas(conn: sqlite3.Connection, tmdb: Tmdb, ids: list[int], now: str) -> tuple[dict[int, library.FilmMeta], int]:
     metas = library.get_tmdb_meta(conn, ids, library.STUB_FETCHED_AT)
-    missing = [i for i in ids if i not in metas or metas[i].overview is None]
+    recheck_after = (datetime.fromisoformat(now) - RECHECK_EMPTY).isoformat(timespec="seconds")
+    checked = library.tmdb_details_checked_since(conn, recheck_after)
+    missing = [i for i in ids if (i not in metas or metas[i].overview is None) and i not in checked]
     for start in range(0, len(missing), TMDB_BATCH):  # commit per batch: a long first run keeps its progress
         fetched: list[library.FilmMeta] = []
         for tmdb_id in missing[start:start + TMDB_BATCH]:
             try:
                 fetched.append(library.FilmMeta.from_details(tmdb.details(tmdb_id)))
+            except TmdbNotFound:
+                library.put_tmdb_miss(conn, f"details:{tmdb_id}", now)
             except TmdbError as e:
                 log.warning("TMDB details %s skipped: %s", tmdb_id, e)
         library.put_tmdb_meta(conn, fetched, now)
