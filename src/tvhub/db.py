@@ -121,7 +121,8 @@ CREATE TABLE IF NOT EXISTS recommendation_batch (
     model TEXT,
     error TEXT,
     note TEXT,
-    stats TEXT
+    stats TEXT,
+    mood TEXT
 );
 CREATE TABLE IF NOT EXISTS recommendation_item (
     id INTEGER PRIMARY KEY,
@@ -174,7 +175,9 @@ CREATE TABLE IF NOT EXISTS tmdb_meta (
     vote_average REAL NOT NULL,
     vote_count INTEGER NOT NULL,
     fetched_at TEXT NOT NULL,
-    overview TEXT
+    overview TEXT,
+    runtime INTEGER,
+    countries TEXT
 );
 CREATE TABLE IF NOT EXISTS recommendation_pool (
     film_id         INTEGER PRIMARY KEY REFERENCES film(id),
@@ -189,7 +192,8 @@ CREATE TABLE IF NOT EXISTS recommendation_pool (
     llm_rank_score  REAL,
     reason          TEXT,
     available       TEXT,
-    gathered_at     TEXT NOT NULL
+    gathered_at     TEXT NOT NULL,
+    pool            TEXT NOT NULL DEFAULT 'normal' CHECK (pool IN ('normal','mood'))
 );
 CREATE TABLE IF NOT EXISTS film_offer (
     justwatch_id    TEXT PRIMARY KEY,
@@ -232,11 +236,21 @@ CREATE TABLE IF NOT EXISTS film_embedding (
     tmdb_id INTEGER PRIMARY KEY,
     vector  BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS recommendation_mood (
+    id           INTEGER PRIMARY KEY CHECK (id = 1),
+    prompt       TEXT NOT NULL,
+    once         INTEGER NOT NULL DEFAULT 0,
+    parsed_json  TEXT,
+    loosened_json TEXT NOT NULL DEFAULT '[]',
+    status       TEXT NOT NULL CHECK (status IN ('parsing', 'filling', 'ok', 'error')),
+    error        TEXT,
+    created_at   TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 
 def _migrate_v7(conn: Any) -> None:
@@ -511,13 +525,35 @@ def _migrate_v20(conn: Any) -> None:
     conn.execute("UPDATE schema_version SET version = 20")
 
 
+def _migrate_v21(conn: Any) -> None:
+    """Mood prompt state, mood pool rows, batch mood tag, and runtime/country metadata (#194)."""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS recommendation_mood (
+            id           INTEGER PRIMARY KEY CHECK (id = 1),
+            prompt       TEXT NOT NULL,
+            once         INTEGER NOT NULL DEFAULT 0,
+            parsed_json  TEXT,
+            loosened_json TEXT NOT NULL DEFAULT '[]',
+            status       TEXT NOT NULL CHECK (status IN ('parsing', 'filling', 'ok', 'error')),
+            error        TEXT,
+            created_at   TEXT NOT NULL
+        );
+        """
+    )
+    _add_columns(conn, "recommendation_pool", (("pool", "TEXT NOT NULL DEFAULT 'normal'"),))
+    _add_columns(conn, "recommendation_batch", (("mood", "TEXT"),))
+    _add_columns(conn, "tmdb_meta", (("runtime", "INTEGER"), ("countries", "TEXT")))
+    conn.execute("UPDATE schema_version SET version = 21")
+
+
 # Forward migrations, keyed by the schema version they bring the database TO.
 # To add a migration, bump SCHEMA_VERSION and add an entry here; init_schema runs every entry
 # above the database's current version in order. Each migration must update schema_version itself.
 MIGRATIONS: dict[int, Callable[[Any], None]] = {
     7: _migrate_v7, 8: _migrate_v8, 9: _migrate_v9, 10: _migrate_v10, 11: _migrate_v11, 12: _migrate_v12,
     13: _migrate_v13, 14: _migrate_v14, 15: _migrate_v15, 16: _migrate_v16, 17: _migrate_v17,
-    18: _migrate_v18, 19: _migrate_v19, 20: _migrate_v20,
+    18: _migrate_v18, 19: _migrate_v19, 20: _migrate_v20, 21: _migrate_v21,
 }
 
 

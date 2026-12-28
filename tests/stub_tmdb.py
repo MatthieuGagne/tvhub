@@ -95,6 +95,10 @@ class StubTmdb:
         self._check("search_person")
         return self.people.get(name)
 
+    def search_keyword(self, name: str) -> int | None:
+        self._check("search_keyword")
+        return self.people.get(f"kw:{name}")
+
     def discover(
         self,
         *,
@@ -113,3 +117,24 @@ class StubTmdb:
         if page != 1:
             return []
         return [m for m in self.discover_results if m.vote_count >= min_votes]
+
+    def discover_mood(
+        self,
+        *,
+        genre_ids: tuple[int, ...] = (),
+        keyword_ids: tuple[int, ...] = (),
+        year_from: int | None = None,
+        year_to: int | None = None,
+        countries: tuple[str, ...] = (),
+        runtime_max: int | None = None,
+        min_votes: int = 1000,
+        sort_by: str = "popularity.desc",
+        page: int = 1,
+    ) -> list[TmdbMovie]:
+        self._check("discover_mood")
+        self.discover_calls.append({
+            "genre_ids": list(genre_ids), "keyword_ids": list(keyword_ids),
+            "year_from": year_from, "year_to": year_to, "countries": list(countries),
+            "runtime_max": runtime_max, "sort_by": sort_by, "page": page,
+        })
+        return self.discover_results

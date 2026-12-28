@@ -118,6 +118,11 @@ class ReasonBody(BaseModel):
     reason: Literal["known", "mood", "weak"]
 
 
+class MoodBody(BaseModel):
+    prompt: str
+    once: bool = False
+
+
 class ServiceItem(BaseModel):
     id: str
     channel_id: str | None = None
@@ -301,6 +306,16 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         batch_id = hub.start_recommendation_refresh()
         background.add_task(hub.run_recommendation_refresh, batch_id)
         return {"status": "running", "batch_id": batch_id}
+
+    @app.post("/api/recommendations/mood", status_code=202)
+    def set_recommendation_mood(body: MoodBody, background: BackgroundTasks) -> dict:
+        result = hub.set_recommendation_mood(body.prompt, body.once)
+        background.add_task(hub.run_recommendation_mood)
+        return result
+
+    @app.delete("/api/recommendations/mood")
+    def clear_recommendation_mood() -> dict:
+        return hub.clear_recommendation_mood()
 
     @app.post("/api/recommendations/{item_id}/feedback")
     def recommendation_feedback(item_id: int, body: FeedbackBody) -> dict:

@@ -61,23 +61,25 @@ class FilmMeta:
     vote_average: float
     vote_count: int
     overview: str | None = None
+    runtime: int | None = None
+    countries: tuple[str, ...] = ()
 
     @classmethod
     def from_details(cls, d: "TmdbDetails") -> "FilmMeta":
         return cls(
             d.tmdb_id, d.directors, d.cast, d.keywords, d.genres, d.release_date, d.vote_average, d.vote_count,
-            d.overview,
+            d.overview, d.runtime, getattr(d, "countries", ()),
         )
 
 
 _TMDB_META_CHUNK_ROWS = 100
 
 _UPSERT_TMDB_META = """INSERT INTO tmdb_meta (tmdb_id, directors, cast_members, keywords, genres, release_date,
-                         vote_average, vote_count, fetched_at, overview) VALUES {rows}
+                         vote_average, vote_count, fetched_at, overview, runtime, countries) VALUES {rows}
     ON CONFLICT(tmdb_id) DO UPDATE SET directors=excluded.directors, cast_members=excluded.cast_members,
       keywords=excluded.keywords, genres=excluded.genres, release_date=excluded.release_date,
       vote_average=excluded.vote_average, vote_count=excluded.vote_count, fetched_at=excluded.fetched_at,
-      overview=excluded.overview"""
+      overview=excluded.overview, runtime=excluded.runtime, countries=excluded.countries"""
 
 
 def put_tmdb_meta(conn: sqlite3.Connection, metas: Sequence[FilmMeta], now: str) -> None:
@@ -94,12 +96,14 @@ def put_tmdb_meta(conn: sqlite3.Connection, metas: Sequence[FilmMeta], now: str)
             m.vote_count,
             now,
             m.overview,
+            m.runtime,
+            json.dumps(m.countries),
         )
         for m in metas
     ]
     for start in range(0, len(rows), _TMDB_META_CHUNK_ROWS):
         chunk = rows[start : start + _TMDB_META_CHUNK_ROWS]
-        placeholders = ", ".join(["(" + ", ".join(["?"] * 10) + ")"] * len(chunk))
+        placeholders = ", ".join(["(" + ", ".join(["?"] * 12) + ")"] * len(chunk))
         conn.execute(
             _UPSERT_TMDB_META.format(rows=placeholders),
             [value for row in chunk for value in row],
@@ -135,6 +139,8 @@ def get_tmdb_meta(
                 r["vote_average"],
                 r["vote_count"],
                 r["overview"],
+                r["runtime"],
+                tuple(json.loads(r["countries"])) if r["countries"] is not None else (),
             )
     return out
 
@@ -819,12 +825,35 @@ def replace_toutv_titles(conn: sqlite3.Connection, titles: Sequence[TouTvTitle],
         )
 
 
-def create_recommendation_batch(conn: sqlite3.Connection, now: str, model: str | None) -> int:
+def create_recommendation_batch(
+    conn: sqlite3.Connection, now: str, model: str | None, mood: str | None = None
+) -> int:
     cur = conn.execute(
-        "INSERT INTO recommendation_batch (created_at, status, model) VALUES (?, 'running', ?)",
-        (now, model),
+        "INSERT INTO recommendation_batch (created_at, status, model, mood) VALUES (?, 'running', ?, ?)",
+        (now, model, mood),
     )
     return cur.lastrowid
+
+
+def set_batch_mood(conn: sqlite3.Connection, batch_id: int, mood: str) -> None:
+    conn.execute("UPDATE recommendation_batch SET mood = ? WHERE id = ?", (mood, batch_id))
+
+
+def mood_batch_item_remaining(conn: sqlite3.Connection, item_id: int) -> tuple[bool, bool, str | None]:
+    """(batch has a mood, an unanswered item remains in that batch, the batch's mood prompt)."""
+    row = conn.execute(
+        "SELECT b.mood FROM recommendation_item i JOIN recommendation_batch b ON b.id = i.batch_id "
+        "WHERE i.id = ?",
+        (item_id,),
+    ).fetchone()
+    if row is None or row["mood"] is None:
+        return False, False, None
+    left = conn.execute(
+        "SELECT COUNT(*) FROM recommendation_item WHERE batch_id = "
+        "(SELECT batch_id FROM recommendation_item WHERE id = ?) AND feedback IS NULL",
+        (item_id,),
+    ).fetchone()[0]
+    return True, left > 0, row["mood"]
 
 
 def finish_recommendation_batch(
@@ -1066,41 +1095,85 @@ class PoolRow(NamedTuple):
     reason: str | None
     available: str | None
     gathered_at: str
+    pool: str = "normal"
 
 
 _POOL_CHUNK_ROWS = 100
 
 _UPSERT_POOL = """INSERT INTO recommendation_pool
     (film_id, tmdb_id, title, year, slot, source, taste_score, director_boost,
-     code_score, llm_rank_score, reason, available, gathered_at)
+     code_score, llm_rank_score, reason, available, gathered_at, pool)
     VALUES {rows}
     ON CONFLICT(film_id) DO UPDATE SET
       tmdb_id=excluded.tmdb_id, title=excluded.title, year=excluded.year,
       slot=excluded.slot, source=excluded.source, taste_score=excluded.taste_score,
       director_boost=excluded.director_boost,
       code_score=excluded.code_score, llm_rank_score=excluded.llm_rank_score,
-      reason=excluded.reason, available=excluded.available, gathered_at=excluded.gathered_at"""
+      reason=excluded.reason, available=excluded.available, gathered_at=excluded.gathered_at,
+      pool=excluded.pool"""
 
 
 def bank_pool_films(conn: sqlite3.Connection, rows: Sequence[PoolRow]) -> None:
     for start in range(0, len(rows), _POOL_CHUNK_ROWS):
         chunk = rows[start : start + _POOL_CHUNK_ROWS]
-        placeholders = ", ".join(["(" + ", ".join(["?"] * 13) + ")"] * len(chunk))
+        placeholders = ", ".join(["(" + ", ".join(["?"] * 14) + ")"] * len(chunk))
         conn.execute(
             _UPSERT_POOL.format(rows=placeholders),
             [value for row in chunk for value in row],
         )
 
 
-def pool_films(conn: sqlite3.Connection, before: str) -> list[sqlite3.Row]:
+def pool_films(conn: sqlite3.Connection, before: str, pool: str = "normal") -> list[sqlite3.Row]:
     return conn.execute(
-        "SELECT * FROM recommendation_pool WHERE gathered_at > ? ORDER BY code_score DESC, tmdb_id",
-        (before,),
+        "SELECT * FROM recommendation_pool WHERE gathered_at > ? AND pool = ? "
+        "ORDER BY code_score DESC, tmdb_id",
+        (before, pool),
     ).fetchall()
 
 
-def pool_count(conn: sqlite3.Connection) -> int:
-    return conn.execute("SELECT COUNT(*) AS n FROM recommendation_pool").fetchone()["n"]
+def pool_count(conn: sqlite3.Connection, pool: str = "normal") -> int:
+    return conn.execute(
+        "SELECT COUNT(*) AS n FROM recommendation_pool WHERE pool = ?", (pool,)
+    ).fetchone()["n"]
+
+
+def get_mood(conn: sqlite3.Connection) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM recommendation_mood WHERE id = 1").fetchone()
+
+
+def put_mood(conn: sqlite3.Connection, prompt: str, once: bool, now: str) -> None:
+    conn.execute("DELETE FROM recommendation_mood")
+    conn.execute(
+        "INSERT INTO recommendation_mood (id, prompt, once, status, created_at) "
+        "VALUES (1, ?, ?, 'parsing', ?)",
+        (prompt, 1 if once else 0, now),
+    )
+
+
+def update_mood(
+    conn: sqlite3.Connection,
+    *,
+    status: str | None = None,
+    parsed: str | None = None,
+    loosened: str | None = None,
+    error: str | None = None,
+) -> None:
+    sets: list[str] = []
+    params: list[Any] = []
+    for column, value in (("status", status), ("parsed_json", parsed), ("loosened_json", loosened), ("error", error)):
+        if value is not None:
+            sets.append(f"{column} = ?")
+            params.append(value)
+    if sets:
+        conn.execute(f"UPDATE recommendation_mood SET {', '.join(sets)} WHERE id = 1", params)
+
+
+def delete_mood(conn: sqlite3.Connection) -> None:
+    conn.execute("DELETE FROM recommendation_mood")
+
+
+def clear_mood_pool(conn: sqlite3.Connection) -> None:
+    conn.execute("DELETE FROM recommendation_pool WHERE pool = 'mood'")
 
 
 def delete_pool_films(conn: sqlite3.Connection, film_ids: Iterable[int]) -> None:

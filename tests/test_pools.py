@@ -2,7 +2,8 @@ from datetime import date
 
 from stub_tmdb import StubTmdb
 from tvhub.config import RecommendConfig
-from tvhub.pools import build_pool, gather
+from tvhub.pools import build_pool, gather, gather_mood
+from tvhub.reco.mood import MoodQuery
 from tvhub.taste import Weights
 from tvhub.text import plain
 from tvhub.tmdb import TmdbDetails, TmdbMovie
@@ -149,3 +150,36 @@ def test_gather_skips_failing_seed_and_keeps_others(caplog):
         )
     assert set(movies) == {2}
     assert "999" in caplog.text
+
+
+def test_discover_mood_sends_all_constraints():
+    tmdb = StubTmdb()
+    tmdb.discover_mood(
+        genre_ids=(27,), keyword_ids=(10,), year_from=1950, year_to=1959,
+        countries=("US",), runtime_max=120, sort_by="vote_count.desc", page=2,
+    )
+    assert tmdb.discover_calls[-1] == {
+        "genre_ids": [27], "keyword_ids": [10], "year_from": 1950, "year_to": 1959,
+        "countries": ["US"], "runtime_max": 120, "sort_by": "vote_count.desc", "page": 2,
+    }
+
+
+def test_gather_mood_uses_anchors_and_constraints():
+    tmdb = StubTmdb()
+    tmdb.recs[10] = [TmdbMovie(101, "Neighbour", 2006)]
+    tmdb.discover_results = [TmdbMovie(102, "Classic Horror", 1955)]
+    q = MoodQuery(anchors=("Anchor Film",), anchor_ids=(10,), genres=("horror",),
+                  keywords=((99, "zombie"),), era=(1950, 1959))
+    out = gather_mood(tmdb, q, excluded_tmdb=set())
+    assert set(out or {}) == {101, 102}
+    call = tmdb.discover_calls[-1]
+    assert call["genre_ids"] == [27]
+    assert call["year_from"] == 1950 and call["year_to"] == 1959
+    assert call["keyword_ids"] == [99]
+
+
+def test_gather_mood_filters_exclusions_and_returns_none_on_failure():
+    tmdb = StubTmdb()
+    tmdb.fail = True
+    q = MoodQuery(genres=("horror",))
+    assert gather_mood(tmdb, q, excluded_tmdb=set()) is None

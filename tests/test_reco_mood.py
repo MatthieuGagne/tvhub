@@ -1,0 +1,109 @@
+import pytest
+
+from fake_embedder import FakeEmbedder
+from stub_tmdb import StubTmdb
+from tvhub.library import FilmMeta
+from tvhub.reco.mood import (
+    MoodParseError,
+    MoodQuery,
+    blend,
+    filters_ok,
+    loosen_label,
+    loosened_era,
+    mood_fit_scores,
+    parse_query,
+)
+from tvhub.tmdb import TmdbMovie
+
+
+def meta(tmdb_id, genres, year, keywords=((99, "zombie"),), runtime=None, countries=()):
+    return FilmMeta(
+        tmdb_id, (), (), tuple(keywords), tuple(genres), f"{year}-01-01", 7.0, 500,
+        None, runtime, tuple(countries),
+    )
+
+
+class FakeLLM:
+    def __init__(self, response):
+        self.response = response
+        self.calls = []
+
+    def complete_json(self, system, user):
+        self.calls.append((system, user))
+        if isinstance(self.response, Exception):
+            raise self.response
+        return self.response
+
+
+def tmdb_with():
+    tmdb = StubTmdb()
+    tmdb.search_results["Land of the Dead"] = [TmdbMovie(123, "Land of the Dead", 2005)]
+    tmdb.people["kw:zombie"] = 99
+    return tmdb
+
+
+def test_parse_query_horror_example():
+    llm = FakeLLM({
+        "anchors": ["Land of the Dead"],
+        "genres": ["Horror"],
+        "keywords": ["zombie"],
+        "era": None,
+        "vibe": "gory zombie survival",
+    })
+    q = parse_query(llm, "horror like Land of the Dead", tmdb_with())
+    assert q.anchors == ("Land of the Dead",)
+    assert q.anchor_ids == (123,)
+    assert q.genres == ("horror",)
+    assert q.keywords == ((99, "zombie"),)
+    assert q.vibe == "gory zombie survival"
+    assert q.era is None
+
+
+def test_parse_query_classic_example():
+    llm = FakeLLM({"anchors": [], "genres": [], "keywords": [], "era": {"from": 1950, "to": 1959}, "popularity": "classic"})
+    q = parse_query(llm, "classic 50s movies", StubTmdb())
+    assert q.era == (1950, 1959)
+    assert q.popularity == "classic"
+    assert q.anchor_ids == ()
+
+
+def test_parse_query_rejects_empty_parse():
+    llm = FakeLLM({"anchors": [], "genres": [], "keywords": [], "era": None, "vibe": ""})
+    with pytest.raises(MoodParseError):
+        parse_query(llm, "something", StubTmdb())
+
+
+def test_mood_query_round_trips_json():
+    q = MoodQuery(anchors=("X",), anchor_ids=(1,), genres=("horror",), keywords=((2, "zombie"),),
+                  era=(1950, 1959), runtime_max=120, countries=("US",), popularity="classic", vibe="tense")
+    assert MoodQuery.from_json(q.to_json()) == q
+
+
+def test_filters_genre_era_keyword_runtime_country():
+    q = MoodQuery(genres=("horror",), era=(1950, 1959), keywords=((99, "zombie"),),
+                  runtime_max=120, countries=("US",))
+    assert filters_ok(meta(1, ["Horror"], 1955, runtime=100, countries=("US",)), q, frozenset())
+    assert not filters_ok(meta(2, ["Comedy"], 1955), q, frozenset())
+    assert not filters_ok(meta(3, ["Horror"], 1960), q, frozenset())
+    assert not filters_ok(meta(4, ["Horror"], 1955, keywords=((1, "other"),)), q, frozenset())
+    assert not filters_ok(meta(5, ["Horror"], 1955, runtime=150), q, frozenset())
+    assert not filters_ok(meta(6, ["Horror"], 1955, countries=("FR",)), q, frozenset())
+
+
+def test_loosening_order_and_labels():
+    q = MoodQuery(era=(1950, 1959), keywords=((99, "zombie"),), vibe="tense")
+    assert loosen_label(q, "vibe") == "vibe dropped"
+    assert loosen_label(q, "keywords") == "keywords relaxed"
+    assert loosen_label(q, "era") == "era widened to 1945–64"
+    assert loosened_era(q) == (1945, 1964)
+    loose = frozenset({"vibe", "keywords"})
+    assert filters_ok(meta(1, [], 1955, keywords=()), q, loose)
+    assert not filters_ok(meta(1, [], 1944, keywords=()), q, frozenset({"vibe", "keywords", "era"}))
+
+
+def test_blend_and_mood_fit():
+    assert blend(80.0, 40.0) == 68.0
+    q = MoodQuery(anchors=("Anchor",), anchor_ids=(1,), vibe="tense")
+    metas = {10: meta(10, ["Horror"], 2000)}
+    scores = mood_fit_scores(metas, q, ["Anchor"], FakeEmbedder())
+    assert 0.0 <= scores[10] <= 100.0

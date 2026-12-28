@@ -9,6 +9,7 @@ from pathlib import Path
 import lightgbm as lgb
 import pytest
 
+from fake_embedder import FakeEmbedder
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from tvhub import db, identity, library
@@ -220,6 +221,7 @@ def make_engine(
     justwatch: FakeJustWatch | None = None,
     config: RecommendConfig | None = None,
     neighbors=None,
+    embedder=None,
 ):
     tm = tmdb if tmdb is not None else setup_tmdb()
     jw = justwatch or FakeJustWatch(default_hits())
@@ -234,6 +236,7 @@ def make_engine(
         llm,
         cfg,
         neighbors=neighbors,
+        embedder=embedder or (lambda: FakeEmbedder()),
     )
     engine.now = lambda: "2026-12-20T12:00:00+00:00"
     conn = db.connect(tmp_path / "r.db")
@@ -270,6 +273,127 @@ def seed_film(
                 )
     finally:
         conn.close()
+
+
+MOOD_PARSE = {
+    "anchors": [], "genres": ["horror"], "keywords": [], "era": None,
+    "vibe": "scary",
+}
+MOOD_PROPOSE = {"proposals": []}
+MOOD_RANK = {"ranking": {"gem": [{"id": 101, "reason": "fits your mood"}]}}
+
+
+NORMAL_RESPONSES = [
+    {"proposals": [{"title": "Alpha", "year": 2000, "reason": "x"}]},
+    {"ranking": {"gem": [{"id": 101, "reason": "normal reason"}]}},
+]
+
+
+def mood_engine(tmp_path, responses=None):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    alpha = add_movie(tmdb, 101, "Alpha", 2000, votes=600, avg=8.5)
+    tmdb.movies[101] = replace(tmdb.movies[101], genres=("Horror",))
+    tmdb.recs[1] = [alpha]
+    tmdb.discover_results = [alpha]
+    llm = FakeLLM(responses or [MOOD_PARSE, MOOD_PROPOSE, MOOD_RANK])
+    engine, tmdb, jw = make_engine(tmp_path, llm, tmdb=tmdb)
+    seed_film(tmp_path, 1, "Seed", 1990)
+    return engine, tmdb, jw, llm
+
+
+def test_set_mood_builds_mood_batch_and_pool(tmp_path):
+    engine, tmdb, jw, llm = mood_engine(tmp_path)
+    engine.set_mood("scary horror", once=False)
+    engine.run_mood()
+    result = engine.latest()
+    assert result["mood"]["status"] == "ok"
+    assert result["mood"]["prompt"] == "scary horror"
+    assert result["batch"]["mood"] == "scary horror"
+    assert [i["title"] for i in result["items"]] == ["Alpha"]
+    assert result["items"][0]["source"] == "tmdb"
+
+
+def test_clear_mood_returns_to_normal_pool(tmp_path):
+    engine, tmdb, jw, llm = mood_engine(
+        tmp_path, NORMAL_RESPONSES + [MOOD_PARSE, MOOD_PROPOSE, MOOD_RANK]
+    )
+    engine.refresh()  # normal batch and pool
+    normal_title = engine.latest()["items"][0]["title"]
+    beta = add_movie(tmdb, 102, "Beta", 2001, votes=600, avg=8.5)
+    tmdb.movies[102] = replace(tmdb.movies[102], genres=("Horror",))
+    tmdb.discover_results = [tmdb.recs[1][0], beta]
+    engine.set_mood("scary horror", once=False)
+    engine.run_mood()
+    assert engine.latest()["batch"]["mood"] == "scary horror"
+    after = engine.clear_mood()
+    assert after["mood"] is None
+    assert after["batch"]["mood"] is None
+    assert after["items"][0]["title"] == normal_title
+
+
+def test_mood_parse_error_leaves_feed_untouched(tmp_path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    alpha = add_movie(tmdb, 101, "Alpha", 2000, votes=600, avg=8.5)
+    tmdb.recs[1] = [alpha]
+    llm = FakeLLM([NORMAL_RESPONSES[0], NORMAL_RESPONSES[1], DeepSeekError("down")])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb)
+    seed_film(tmp_path, 1, "Seed", 1990)
+    engine.refresh()
+    before = engine.latest()
+    engine.set_mood("horror like X", once=False)
+    engine.run_mood()
+    now = engine.latest()
+    assert now["mood"]["status"] == "error"
+    assert "DeepSeek" in now["mood"]["error"] or "unavailable" in now["mood"]["error"]
+    assert now["batch"]["id"] == before["batch"]["id"]
+
+
+def test_once_mood_clears_after_all_items_answered(tmp_path):
+    engine, tmdb, jw, llm = mood_engine(tmp_path)
+    engine.set_mood("scary horror", once=True)
+    engine.run_mood()
+    item_id = engine.latest()["items"][0]["id"]
+    engine.feedback(item_id, "dismissed")
+    result = engine.latest()
+    assert result["mood"] is None
+
+
+def test_feedback_for_stale_mood_batch_does_not_clear_current_mood(tmp_path):
+    engine, tmdb, jw, llm = mood_engine(tmp_path)
+    engine.set_mood("scary horror", once=True)
+    engine.run_mood()
+    stale_item_id = engine.latest()["items"][0]["id"]
+    engine.set_mood("classic westerns", once=True)
+    engine.feedback(stale_item_id, "dismissed")
+    result = engine.latest()
+    assert result["mood"] is not None
+    assert result["mood"]["prompt"] == "classic westerns"
+
+
+def test_mood_refill_includes_llm_proposals_and_feeds_prompt(tmp_path):
+    propose = {"proposals": [{"title": "Proposed", "year": 2002, "reason": "moody"}]}
+    rank = {"ranking": {"gem": [{"id": 151, "reason": "fits your mood"}]}}
+    engine, tmdb, jw, llm = mood_engine(
+        tmp_path, [MOOD_PARSE, propose, rank]
+    )
+    proposed = add_movie(tmdb, 151, "Proposed", 2002, votes=600, avg=8.5)
+    tmdb.movies[151] = replace(tmdb.movies[151], genres=("Horror",))
+    tmdb.search_results["Proposed"] = [proposed]
+    tmdb.discover_results = []
+    engine.justwatch.hits["proposed"] = (
+        SearchHit("Proposed", 2002, None, 151, "tm-151"), (TUBI,)
+    )
+    engine.set_mood("scary horror", once=False)
+    engine.run_mood()
+    result = engine.latest()
+    assert result["mood"]["status"] == "ok"
+    assert [i["title"] for i in result["items"]] == ["Proposed"]
+    assert result["items"][0]["source"] == "llm"
+    proposal_call = llm.calls[1][1]
+    assert "scary horror" in proposal_call
+    assert "Taste profile:" not in proposal_call
 
 
 def batch_stats(result: dict) -> dict:

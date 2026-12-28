@@ -98,6 +98,10 @@ def make_tmdb() -> StubTmdb:
         LOVED_TMDB_ID, "Loved", 1990, 100, "Dir", None,
         directors=((10, "Test Director"),), release_date="1990-01-01", vote_count=600,
     )
+    tmdb.discover_results = [
+        tmdb.search_results["Alpha"][0],
+        tmdb.search_results["Beta"][0],
+    ]
     return tmdb
 
 
@@ -139,6 +143,26 @@ def make_client(tmp_path: Path, llm, logged: list[list[str]]) -> TestClient:
     seed_loved_film(tmp_path / "t.db")
     logged.clear()
     return TestClient(create_app(hub))
+
+
+MOOD_PARSE = {
+    "anchors": [], "genres": [], "keywords": [], "era": {"from": 1990, "to": 2010},
+    "vibe": "classic",
+}
+MOOD_RANK = {"ranking": {"gem": [{"id": 101, "reason": "fits your mood"}]}}
+
+
+def test_mood_endpoints_set_list_and_clear(tmp_path: Path) -> None:
+    client = make_client(tmp_path, FakeLLM([MOOD_PARSE, MOOD_RANK]), [])
+    resp = client.post("/api/recommendations/mood", json={"prompt": "classic 90s movies", "once": False})
+    assert resp.status_code == 202
+    assert resp.json()["mood"]["status"] in ("parsing", "filling", "ok")
+    got = client.get("/api/recommendations").json()
+    assert got["mood"]["prompt"] == "classic 90s movies"
+    assert got["mood"]["status"] == "ok"  # TestClient runs the background task before returning
+    cleared = client.delete("/api/recommendations/mood")
+    assert cleared.status_code == 200
+    assert cleared.json()["mood"] is None
 
 
 def test_recommendations_empty(tmp_path: Path) -> None:

@@ -28,7 +28,13 @@
   let panel = $state<{ itemId: number; kind: PanelKind } | null>(null);
   let refreshStartedAt = $state<number | null>(null);
   let now = $state(Date.now());
+  let moodOpen = $state(false);
+  let moodPrompt = $state('');
+  let moodOnce = $state(false);
+  let moodExpanded = $state(false);
 
+  const mood = $derived(data?.mood ?? null);
+  const moodBusy = $derived(mood?.status === 'parsing' || mood?.status === 'filling');
   const building = $derived(busy || data?.status === 'running');
   const startedAt = $derived.by(() => {
     if (data?.status === 'running' && data.running_since) {
@@ -152,6 +158,35 @@
       error = describe(e);
     }
   }
+
+  async function submitMood() {
+    const prompt = moodPrompt.trim();
+    if (!prompt || building) return;
+    error = null;
+    try {
+      await api.setMood(prompt, moodOnce);
+      moodOpen = false;
+      moodPrompt = '';
+      moodExpanded = false;
+      recommendedCache.data = null;
+      await waitUntilDone();
+    } catch (e) {
+      error = describe(e);
+    }
+  }
+
+  async function clearMood() {
+    error = null;
+    try {
+      recommendedCache.data = null;
+      const r = await api.clearMood();
+      moodExpanded = false;
+      data = r;
+      recommendedCache.data = r;
+    } catch (e) {
+      error = describe(e);
+    }
+  }
 </script>
 
 {#snippet card(item: RecommendationItem, inMaybeLater: boolean)}
@@ -184,6 +219,35 @@
 {#if error}<div class="card error">{error}</div>{/if}
 
 <ContinueWatching />
+
+<div class="card mood">
+  {#if mood}
+    <div class="chip">
+      <button class="mood-toggle" aria-expanded={moodExpanded} onclick={() => (moodExpanded = !moodExpanded)}>
+        Mood: <strong>{mood.prompt}</strong>
+        {#if moodBusy}· finding films…{/if}
+        {#if mood.status === 'error'}· {mood.error ?? 'failed'}{/if}
+        {#if mood.loosened.length}· {mood.loosened.join(', ')}{/if}
+      </button>
+      <button class="ghost" aria-label="Clear mood" onclick={clearMood}>✕</button>
+    </div>
+    {#if moodExpanded && mood.parsed}
+      <p class="muted">
+        {#if mood.parsed.anchors.length}like {mood.parsed.anchors.join(', ')}{/if}
+        {#if mood.parsed.genres.length} · {mood.parsed.genres.join(', ')}{/if}
+        {#if mood.parsed.era} · {mood.parsed.era[0] ?? ''}–{mood.parsed.era[1] ?? ''}{/if}
+        {#if mood.parsed.vibe} · {mood.parsed.vibe}{/if}
+      </p>
+    {/if}
+  {:else if moodOpen}
+    <input placeholder="Mood (e.g. horror like Land of the Dead)" bind:value={moodPrompt} />
+    <label><input type="checkbox" bind:checked={moodOnce} /> Just one set</label>
+    <button class="primary" disabled={!moodPrompt.trim() || building} onclick={() => void submitMood()}>Go</button>
+    <button class="ghost" onclick={() => (moodOpen = false)}>Cancel</button>
+  {:else}
+    <button class="ghost" onclick={() => (moodOpen = true)}>Set a mood</button>
+  {/if}
+</div>
 
 <div class="card">
   <div class="row">
@@ -247,4 +311,6 @@
   h2 { font-size: 1.1rem; margin: 0.5rem 0 0; }
   .why .row { flex-wrap: wrap; gap: 0.5rem; }
   .rebuild { margin: 0; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+  .mood .chip { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+  .mood-toggle { flex: 1; text-align: left; }
 </style>

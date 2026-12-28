@@ -309,3 +309,35 @@ def test_v20_adds_ranker_model_and_ranker_fit(tmp_path):
         conn.execute("SELECT version, model, metrics, created_at FROM ranker_model")
     finally:
         conn.close()
+
+
+def test_v21_adds_mood_state_and_pool_kind(tmp_path):
+    from tvhub import db
+
+    path = tmp_path / "v20.db"
+    conn = db.connect(path)
+    with conn:
+        conn.executescript(db.SCHEMA)
+        conn.execute("UPDATE schema_version SET version = 20")
+        conn.execute(
+            "INSERT INTO film (title, year, letterboxd_slug, fetched_at) VALUES ('A', 2000, 'a', '2026-01-01')"
+        )
+        conn.execute(
+            "INSERT INTO recommendation_pool (film_id, tmdb_id, title, year, slot, source, "
+            "code_score, available, gathered_at) VALUES (1, 10, 'A', 2000, 'gem', 'tmdb', 50, 'Tubi', '2026-01-01')"
+        )
+    conn.close()
+
+    conn = db.connect(path)  # migrates
+    try:
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert "recommendation_mood" in tables
+        pool = conn.execute("SELECT pool FROM recommendation_pool WHERE tmdb_id = 10").fetchone()
+        assert pool["pool"] == "normal"
+        batch_cols = {r[1] for r in conn.execute("PRAGMA table_info(recommendation_batch)")}
+        assert "mood" in batch_cols
+        meta_cols = {r[1] for r in conn.execute("PRAGMA table_info(tmdb_meta)")}
+        assert {"runtime", "countries"} <= meta_cols
+        assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 21
+    finally:
+        conn.close()

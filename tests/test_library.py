@@ -50,7 +50,7 @@ def test_put_tmdb_meta_batches_rows_into_one_statement(conn) -> None:
     with conn:
         library.put_tmdb_meta(spy, metas, NOW)
     assert len(spy.writes) == 1
-    assert spy.writes[0].count("?") == 30
+    assert spy.writes[0].count("?") == 36
     with conn:
         library.put_tmdb_meta(spy, [], NOW)
     assert len(spy.writes) == 1

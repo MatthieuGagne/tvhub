@@ -845,6 +845,18 @@ class Hub:
     def recommendation_reason(self, item_id: int, reason: Literal["known", "mood", "weak"]) -> dict:
         return self.recommender.set_reason(item_id, reason)
 
+    def set_recommendation_mood(self, prompt: str, once: bool) -> dict:
+        return self.recommender.set_mood(prompt, once)
+
+    def run_recommendation_mood(self) -> None:
+        try:
+            self.recommender.run_mood()
+        except Exception:
+            log.exception("recommendation mood failed")
+
+    def clear_recommendation_mood(self) -> dict:
+        return self.recommender.clear_mood()
+
     # --- TOU.TV catalog ------------------------------------------------------
 
     def _match_toutv_film(self, title: str, runtime_min: int | None) -> tuple[int | None, int | None, str | None]:
