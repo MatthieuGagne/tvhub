@@ -1,3 +1,4 @@
+import json
 import sqlite3
 
 import numpy as np
@@ -107,5 +108,23 @@ def test_tmdb_meta_round_trips_overview(tmp_path):
         m = FilmMeta(1, (), (), (), (), None, 7.0, 10, overview="A siege.")
         library.put_tmdb_meta(conn, [m], "2026-12-27T00:00:00+00:00")
         assert library.get_tmdb_meta(conn, [1], "2000-01-01")[1].overview == "A siege."
+    finally:
+        conn.close()
+
+
+def test_model_round_trips_with_active_version_and_ignores_stale(tmp_path):
+    conn = db.connect(tmp_path / "m.db")
+    try:
+        v1 = art.apply(conn, [(1, art.pack_neighbors(np.array([2]), np.array([0.5])), None)], [], "2026-12-01T00:00:00+00:00")
+        assert art.active_model(conn) is None
+        art.put_model(conn, v1, "model-v1", {"ndcg": 0.3}, "2026-12-01T00:00:00+00:00")
+        row = art.active_model(conn)
+        assert row["model"] == "model-v1" and json.loads(row["metrics"]) == {"ndcg": 0.3}
+        # new neighbour version with no model yet: the previous model stays active
+        v2 = art.apply(conn, [(1, art.pack_neighbors(np.array([3]), np.array([0.9])), None)], [], "2026-12-08T00:00:00+00:00")
+        assert v2 != v1
+        assert art.active_model(conn)["version"] == v1
+        art.put_model(conn, v2, "model-v2", {"ndcg": 0.4}, "2026-12-08T00:00:00+00:00")
+        assert art.active_model(conn)["model"] == "model-v2"
     finally:
         conn.close()

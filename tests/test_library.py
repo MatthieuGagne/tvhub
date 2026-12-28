@@ -469,8 +469,18 @@ def _item(conn, film_id: int, batch_id: int) -> int:
         position=1, film_id=film_id, title="T", year=2000, poster_url=None, available=None,
         source="tmdb", score=50.0, pool_score=None, llm_confidence=None, reason="r", slot="gem",
         taste_score=50.0, director_boost=0.0, llm_rank_score=None, vote_average=7.0, vote_count=500,
+        ranker_fit=72.5,
     )])
     return conn.execute("SELECT MAX(id) FROM recommendation_item").fetchone()[0]
+
+
+def test_recommendation_item_round_trips_ranker_fit(tmp_path: Path) -> None:
+    conn = db.connect(tmp_path / "l.db")
+    with conn:
+        batch = library.create_recommendation_batch(conn, "2026-12-01T00:00:00+00:00", "m")
+        film = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
+        item = _item(conn, film, batch)
+    assert library.get_recommendation_item(conn, item)["ranker_fit"] == 72.5
 
 
 def test_new_feedback_clears_the_reason(tmp_path: Path) -> None:

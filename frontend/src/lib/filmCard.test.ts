@@ -59,6 +59,7 @@ describe('scoreLine', () => {
     director_boost: 15,
     llm_rank_score: 99.6,
     vote_average: 7.8,
+    ranker_fit: null,
   };
   it('renders the full line', () => {
     expect(scoreLine(base)).toBe('87 · taste 74 · +fav · AI 100 · ★7.8');
@@ -74,8 +75,13 @@ describe('scoreLine', () => {
         director_boost: null,
         llm_rank_score: null,
         vote_average: null,
+        ranker_fit: null,
       }),
     ).toBe('87');
+  });
+  it('shows fit NN% for ranker-scored cards', () => {
+    expect(scoreLine({ ...base, score: 83, ranker_fit: 82.6, taste_score: 82.6, director_boost: null, llm_rank_score: null }))
+      .toBe('83 · fit 83% · ★7.8');
   });
 });
 

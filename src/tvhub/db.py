@@ -140,6 +140,7 @@ CREATE TABLE IF NOT EXISTS recommendation_item (
     taste_score REAL,
     director_boost REAL,
     llm_rank_score REAL,
+    ranker_fit REAL,
     vote_average REAL,
     vote_count INTEGER,
     feedback_reason TEXT CHECK (feedback_reason IN ('known', 'weak'))
@@ -213,6 +214,12 @@ CREATE TABLE IF NOT EXISTS reco_active (
     id      INTEGER PRIMARY KEY CHECK (id = 1),
     version INTEGER NOT NULL REFERENCES reco_version(version)
 );
+CREATE TABLE IF NOT EXISTS ranker_model (
+    version    INTEGER PRIMARY KEY REFERENCES reco_version(version),
+    model      TEXT NOT NULL,
+    metrics    TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS film_neighbor (
     tmdb_id INTEGER PRIMARY KEY,
     crowd   BLOB,
@@ -226,7 +233,7 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 
 def _migrate_v7(conn: Any) -> None:
@@ -487,13 +494,27 @@ def _migrate_v19(conn: Any) -> None:
     conn.execute("UPDATE schema_version SET version = 19")
 
 
+def _migrate_v20(conn: Any) -> None:
+    """Store fitted ranker models and each recommendation row's ranker score (#192)."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS ranker_model (
+               version INTEGER PRIMARY KEY REFERENCES reco_version(version),
+               model TEXT NOT NULL,
+               metrics TEXT NOT NULL,
+               created_at TEXT NOT NULL
+           )"""
+    )
+    _add_columns(conn, "recommendation_item", (("ranker_fit", "REAL"),))
+    conn.execute("UPDATE schema_version SET version = 20")
+
+
 # Forward migrations, keyed by the schema version they bring the database TO.
 # To add a migration, bump SCHEMA_VERSION and add an entry here; init_schema runs every entry
 # above the database's current version in order. Each migration must update schema_version itself.
 MIGRATIONS: dict[int, Callable[[Any], None]] = {
     7: _migrate_v7, 8: _migrate_v8, 9: _migrate_v9, 10: _migrate_v10, 11: _migrate_v11, 12: _migrate_v12,
     13: _migrate_v13, 14: _migrate_v14, 15: _migrate_v15, 16: _migrate_v16, 17: _migrate_v17,
-    18: _migrate_v18, 19: _migrate_v19,
+    18: _migrate_v18, 19: _migrate_v19, 20: _migrate_v20,
 }
 
 

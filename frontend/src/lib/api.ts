@@ -221,6 +221,7 @@ export type RecommendationItem = {
   taste_score: number | null;
   director_boost: number | null;
   llm_rank_score: number | null;
+  ranker_fit: number | null;
   vote_average: number | null;
   vote_count: number | null;
   feedback_reason: 'known' | 'weak' | null;

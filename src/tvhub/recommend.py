@@ -15,6 +15,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+import lightgbm as lgb
+
 from . import db, library
 from .config import RecommendConfig, TursoConfig
 from .deepseek import DeepSeekError
@@ -23,6 +25,9 @@ from .justwatch import JustWatch
 from .models import Link, LogRequest, StreamOffer, dump_offers, load_offers
 from .pools import DISCOVER_PAGES, SEED_LIMIT, gather
 from .pluto import Pluto
+from .reco import artifacts as art
+from .reco import ranker as reco_ranker
+from .reco.features import Profile, film_features, year_from_timestamp
 from .reco.labels import is_positive
 from .reco.neighbors import Neighbors
 from .reco.retrieve import NEIGHBOUR_SEEDS, PER_SEED, neighbour_candidates, rotate
@@ -103,12 +108,6 @@ def _want_label(row: sqlite3.Row) -> str:
     return "On your Want list" if row["source"] is None else f"From {row['source']}"
 
 
-def rank_score(rank: int, n: int) -> float:
-    if n <= 1:
-        return 100.0
-    return 100.0 * (1.0 - (rank - 1) / (n - 1))
-
-
 @dataclass(frozen=True)
 class RankLine:
     tmdb_id: int
@@ -130,8 +129,6 @@ class Candidate:
     slot: Slot
     source: Source
     taste: float
-    boost: float
-    llm_rank: float | None
     reason: str
     # Loved film by a favourite director that led TMDB to this candidate ("Because you loved X").
     love: str | None = None
@@ -140,13 +137,11 @@ class Candidate:
 
     @property
     def code_score(self) -> float:
-        return min(100.0, self.taste + self.boost)
+        return self.taste
 
     @property
     def score(self) -> float:
-        if self.llm_rank is None:
-            return round(self.code_score, 1)
-        return round(0.5 * self.code_score + 0.5 * self.llm_rank, 1)
+        return round(self.code_score, 1)
 
 
 # A refresh makes two LLM calls (120 s timeout each) plus TMDB and JustWatch lookups; one still 'running'
@@ -268,6 +263,7 @@ class RecommendationEngine:
         self._last_stats: dict[str, Any] | None = None
         self._film_ids: dict[int, int] = {}
         self._posters: dict[int, str | None] = {}
+        self._booster_cache: dict[int, Any] = {}
         self.now = now or (lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
     @contextmanager
@@ -499,13 +495,9 @@ class RecommendationEngine:
                 film = library.get_film(conn, item["film_id"])
                 if film is None:
                     continue
-                llm = item["llm_rank_score"]
-                if item["pool_score"] is not None:
-                    code_score = item["pool_score"]
-                elif llm is None:
-                    code_score = item["score"]
-                else:
-                    code_score = 2 * item["score"] - llm
+                code_score = (
+                    item["pool_score"] if item["pool_score"] is not None else item["score"]
+                )
                 rows.append(
                     library.PoolRow(
                         film_id=item["film_id"],
@@ -517,7 +509,7 @@ class RecommendationEngine:
                         taste_score=item["taste_score"],
                         director_boost=item["director_boost"],
                         code_score=code_score,
-                        llm_rank_score=llm,
+                        llm_rank_score=item["llm_rank_score"],
                         reason=item["reason"],
                         available=item["available"],
                         gathered_at=now,
@@ -554,10 +546,7 @@ class RecommendationEngine:
             return None
 
         def final_score(row: sqlite3.Row) -> float:
-            llm = row["llm_rank_score"]
-            if llm is None:
-                return round(row["code_score"], 1)
-            return round(0.5 * row["code_score"] + 0.5 * llm, 1)
+            return round(row["code_score"], 1)
 
         def sort_key(row: sqlite3.Row) -> tuple[float, int]:
             return (-final_score(row), row["tmdb_id"] if row["tmdb_id"] is not None else -1)
@@ -581,15 +570,14 @@ class RecommendationEngine:
 
         base_stats = self._last_stats or {}
         drops = base_stats.get("drops") or {reason: 0 for reason in DROP_REASONS}
-        degraded = bool(base_stats.get("degraded")) or any(
-            row["llm_rank_score"] is None for row in chosen
-        )
+        degraded = bool(base_stats.get("degraded"))
         stats = {
             "drops": {reason: drops.get(reason, 0) for reason in DROP_REASONS},
             "slots": {slot: sum(1 for row in chosen if row["slot"] == slot) for slot in SLOTS},
             "degraded": degraded,
         }
         expires_at = self._future(self.config.shown_ttl_days)
+        ranker_active = self._ranker_active()
         with self._db() as conn:
             if batch_id is None:
                 batch_id = library.create_recommendation_batch(conn, now, self.config.model)
@@ -615,6 +603,7 @@ class RecommendationEngine:
                         llm_rank_score=row["llm_rank_score"],
                         vote_average=meta.vote_average if meta is not None else None,
                         vote_count=meta.vote_count if meta is not None else None,
+                        ranker_fit=row["code_score"] if ranker_active else None,
                     )
                 )
             film_ids = [row["film_id"] for row in chosen]
@@ -674,6 +663,49 @@ class RecommendationEngine:
                 DiaryFilm(meta=meta, rating=None, liked=True, title=want["title"] or "", want=True)
             )
         return films
+
+    def _ranker_booster(self, conn: sqlite3.Connection) -> Any | None:
+        version = art.latest_model_version(conn)
+        if version is None:
+            return None
+        if version not in self._booster_cache:
+            try:
+                model = art.model_text(conn, version)
+                self._booster_cache[version] = lgb.Booster(model_str=model) if model else None
+            except Exception as e:
+                log.warning("ranker model %s failed to load: %s", version, e)
+                self._booster_cache[version] = None
+        return self._booster_cache[version]
+
+    def _ranker_active(self) -> bool:
+        with self._db() as conn:
+            return self._ranker_booster(conn) is not None
+
+    def _ranker(
+        self, films: Sequence[DiaryFilm] | None = None
+    ) -> Callable[[Sequence[library.FilmMeta]], dict[int, float]] | None:
+        with self._db() as conn:
+            booster = self._ranker_booster(conn)
+        if booster is None:
+            return None
+        if films is None:
+            films = self._diary_films(())
+        profile = Profile.from_films([f for f in films if not f.want])
+        this_year = year_from_timestamp(self.now())
+
+        def score(candidates: Sequence[library.FilmMeta]) -> dict[int, float]:
+            if not candidates:
+                return {}
+            with self._db() as conn:
+                neighbors = art.neighbors_many(conn, [meta.tmdb_id for meta in candidates])
+            rows = [
+                film_features(meta, profile, neighbors.get(meta.tmdb_id), this_year=this_year)
+                for meta in candidates
+            ]
+            probs = reco_ranker.predict(booster, rows)
+            return {meta.tmdb_id: prob for meta, prob in zip(candidates, probs)}
+
+        return score
 
     @staticmethod
     def _code_reason(meta: library.FilmMeta) -> str:
@@ -763,13 +795,14 @@ class RecommendationEngine:
             ) or "(none)"
             sections.append(f"{slot_names[slot]} candidates:\n{body}")
         system = (
-            "You rank film candidates for a user. Reply with one JSON object only. "
-            "Rank the candidates in each slot by how well they fit the user's taste."
+            "You write short film recommendation reasons for a user. Reply with one JSON object only. "
+            "For every candidate, write one sentence on why it fits the user's taste."
         )
         user = (
             f"Taste profile:\n{profile}\n\n"
             + "\n\n".join(sections)
-            + "\n\nUse only the listed ids. Rank each slot separately by the user's taste.\n"
+            + "\n\nUse only the listed ids. Give a one-sentence reason for each candidate; "
+            "the order does not matter.\n"
             "Reply as {\"ranking\":{\"new\":[{\"id\":int,\"reason\":str}],"
             "\"gem\":[{\"id\":int,\"reason\":str}],\"classic\":[{\"id\":int,\"reason\":str}]}}."
         )
@@ -917,8 +950,6 @@ class RecommendationEngine:
                 slot,
                 "tmdb",
                 0.0,
-                0.0,
-                None,
                 "",
             )
         for tmdb_id, movie in resolved_proposals:
@@ -936,11 +967,18 @@ class RecommendationEngine:
                 drops["below_floor"] += 1
                 continue
             candidates[tmdb_id] = Candidate(
-                tmdb_id, movie.title, movie.year, meta, slot, "llm", 0.0, 0.0, None, ""
+                tmdb_id, movie.title, movie.year, meta, slot, "llm", 0.0, ""
             )
 
         if candidates:
-            fits = normalized_fits([c.meta for c in candidates.values()], weights)
+            scorer = self._ranker(diary_films)
+            if scorer is not None:
+                probs = scorer([c.meta for c in candidates.values()])
+                fits = {
+                    tmdb_id: round(100.0 * probs[tmdb_id], 1) for tmdb_id in candidates
+                }
+            else:
+                fits = normalized_fits([c.meta for c in candidates.values()], weights)
 
             def loved(candidate: Candidate) -> str | None:
                 seed = love_origin.get(candidate.tmdb_id)
@@ -1040,7 +1078,7 @@ class RecommendationEngine:
                     banked.append(row)
 
         ranked_rows = self._rank_pool(banked, degraded=degraded)
-        if any(row.llm_rank_score is None for row in ranked_rows):
+        if self._note == DEGRADED_NOTE:
             degraded = True
         if degraded:
             self._note = DEGRADED_NOTE
@@ -1150,7 +1188,7 @@ class RecommendationEngine:
             slot=candidate.slot,
             source=candidate.source,
             taste_score=candidate.taste,
-            director_boost=candidate.boost,
+            director_boost=None,
             code_score=candidate.code_score,
             llm_rank_score=None,
             reason=label,
@@ -1202,34 +1240,27 @@ class RecommendationEngine:
             try:
                 ranking = self._rank(profile, rank_lines)
             except DeepSeekError as e:
-                log.warning("DeepSeek ranking unavailable: %s", e)
+                log.warning("DeepSeek reasons unavailable: %s", e)
                 degraded = True
-        if ranking is None:
-            degraded = True
-            self._note = DEGRADED_NOTE
-        scored: dict[int, tuple[float, str]] = {}
+        reasons: dict[int, str] = {}
         if ranking is not None:
             for slot in SLOTS:
-                entries = ranking.get(slot, [])
-                n = len(entries)
-                for rank, (tmdb_id, reason) in enumerate(entries, 1):
-                    scored[tmdb_id] = (rank_score(rank, n), reason)
+                for tmdb_id, reason in ranking.get(slot, []):
+                    if reason:
+                        reasons[tmdb_id] = reason
+        if not reasons:
+            degraded = True
+        if degraded:
+            self._note = DEGRADED_NOTE
         out: list[library.PoolRow] = []
         for row in rows:
             meta = metas.get(row.tmdb_id) if row.tmdb_id is not None else None
             code_reason = self._code_reason(meta) if meta is not None else None
-            if ranking is None:
-                base_reason = code_reason
-                llm_rank = None
-            elif row.tmdb_id in scored:
-                llm_rank, reason = scored[row.tmdb_id]
-                base_reason = reason or code_reason
-            else:
-                llm_rank, base_reason = 0.0, code_reason
+            base_reason = reasons.get(row.tmdb_id) or code_reason
             prefix = row.reason
             if prefix and base_reason:
                 final_reason = f"{prefix} · {base_reason}"
             else:
                 final_reason = prefix or base_reason
-            out.append(row._replace(llm_rank_score=llm_rank, reason=final_reason))
+            out.append(row._replace(llm_rank_score=None, reason=final_reason))
         return out

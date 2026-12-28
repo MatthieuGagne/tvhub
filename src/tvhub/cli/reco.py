@@ -21,20 +21,24 @@ def register(sub: argparse._SubParsersAction) -> None:
 
 def _eval(config: Config, args: argparse.Namespace) -> None:
     from .. import library
+    from ..reco import artifacts, labels
     from ..reco.evaluate import (
         K,
         NEGATIVES,
         N_FOLDS,
         evaluate,
-        load_catalog,
+        evaluate_ranker,
+        evaluation_catalog,
         load_history,
         pool_overlap,
         v2_scorer,
     )
+    from ..reco.features import year_from_timestamp
 
     with wiring.database(config, sandbox=args.sandbox).connect() as conn:
         history = load_history(conn)
-        catalog = load_catalog(conn)
+        labelled = labels.load_training(conn)
+        catalog = evaluation_catalog(conn, history, labelled)
         refills = library.refill_candidates(conn)
     m = evaluate(history, catalog, v2_scorer)
     overlap = pool_overlap(refills)
@@ -47,6 +51,14 @@ def _eval(config: Config, args: argparse.Namespace) -> None:
         print(f"  pool overlap  n/a ({len(refills)} refill(s) logged, need 2)")
     else:
         print(f"  pool overlap  {overlap:.3f} (last {len(refills)} refills)")
+    this_year = year_from_timestamp(datetime.now(timezone.utc).isoformat())
+    with wiring.database(config, sandbox=args.sandbox).connect() as conn:
+        if artifacts.active_version(conn) is None:
+            return
+        m2 = evaluate_ranker(conn, history, catalog, this_year=this_year)
+    print(f"ranker — {m2.positives} held-out hits")
+    print(f"  hit rate@{K}   {m2.hit_rate:.3f}")
+    print(f"  NDCG@{K}       {m2.ndcg:.3f}")
 
 
 def _build(config: Config, args: argparse.Namespace) -> None:

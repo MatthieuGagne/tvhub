@@ -299,3 +299,13 @@ def test_migrate_v16_adds_film_youtube_rental(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "t.db")
     assert {"youtube_video_id", "youtube_checked_at"} <= {r[1] for r in conn.execute("PRAGMA table_info(film)")}
     assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
+
+
+def test_v20_adds_ranker_model_and_ranker_fit(tmp_path):
+    conn = db.connect(tmp_path / "v20.db")
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(recommendation_item)")}
+        assert "ranker_fit" in cols
+        conn.execute("SELECT version, model, metrics, created_at FROM ranker_model")
+    finally:
+        conn.close()
