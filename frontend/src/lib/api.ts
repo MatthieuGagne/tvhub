@@ -243,6 +243,23 @@ export type RecommendationBatch = {
   note: string | null;
   stats: RecommendationStats | null;
 };
+export type MoodState = {
+  prompt: string;
+  once: boolean;
+  parsed: {
+    anchors: string[];
+    genres: string[];
+    keywords: [number, string][];
+    era: [number | null, number | null] | null;
+    runtime_max: number | null;
+    countries: string[];
+    popularity: string | null;
+    vibe: string | null;
+  } | null;
+  loosened: string[];
+  status: 'parsing' | 'filling' | 'ok' | 'error';
+  error: string | null;
+};
 export type Recommendations = {
   status: 'running' | 'ok' | 'failed' | null;
   error: string | null;
@@ -253,6 +270,7 @@ export type Recommendations = {
   items: RecommendationItem[];
   maybe_later: RecommendationItem[];
   queue_size: number;
+  mood: MoodState | null;
 };
 export type SimilarFilm = {
   film_id: number | null;
@@ -423,6 +441,9 @@ export const api = {
   letterboxdSync: () => call<LetterboxdSyncResult>('POST', '/api/letterboxd/sync'),
   recommendations: () => call<Recommendations>('GET', '/api/recommendations'),
   recommendationsRefresh: () => call<{ status: string; batch_id: number }>('POST', '/api/recommendations/refresh'),
+  setMood: (prompt: string, once: boolean) =>
+    call<{ mood: MoodState }>('POST', '/api/recommendations/mood', { prompt, once }),
+  clearMood: () => call<Recommendations>('DELETE', '/api/recommendations/mood'),
   recommendationFeedback: async (id: number, body: RecommendationFeedbackBody): Promise<LogResult> => {
     const res = await call<{ lb_sync_state?: LogResult['lb_sync_state']; diary_entry_id?: number }>(
       'POST',
