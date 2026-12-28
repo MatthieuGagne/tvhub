@@ -14,8 +14,8 @@ from .ease import ease_neighbors, load_movielens
 from .embed import Embedder, film_text, top_k_cosine
 
 log = logging.getLogger(__name__)
-ANY_AGE = "1970-01-01T00:00:00+00:00"
 EMBED_BATCH = 256
+TMDB_BATCH = 100
 
 
 @dataclass(frozen=True)
@@ -27,20 +27,15 @@ class BuildReport:
 
 
 def _catalog_metas(conn: sqlite3.Connection, tmdb: Tmdb, ids: list[int], now: str) -> tuple[dict[int, library.FilmMeta], int]:
-    metas = library.get_tmdb_meta(conn, ids, ANY_AGE)
+    metas = library.get_tmdb_meta(conn, ids, library.STUB_FETCHED_AT)
     missing = [i for i in ids if i not in metas or metas[i].overview is None]
-    fetched: list[library.FilmMeta] = []
-    for tmdb_id in missing:
-        try:
-            fetched.append(library.FilmMeta.from_details(tmdb.details(tmdb_id)))
-        except TmdbError as e:
-            log.warning("TMDB details %s skipped: %s", tmdb_id, e)
-        if len(fetched) >= 100:
-            library.put_tmdb_meta(conn, fetched, now)
-            conn.commit()
-            metas.update((m.tmdb_id, m) for m in fetched)
-            fetched = []
-    if fetched:
+    for start in range(0, len(missing), TMDB_BATCH):  # commit per batch: a long first run keeps its progress
+        fetched: list[library.FilmMeta] = []
+        for tmdb_id in missing[start:start + TMDB_BATCH]:
+            try:
+                fetched.append(library.FilmMeta.from_details(tmdb.details(tmdb_id)))
+            except TmdbError as e:
+                log.warning("TMDB details %s skipped: %s", tmdb_id, e)
         library.put_tmdb_meta(conn, fetched, now)
         conn.commit()
         metas.update((m.tmdb_id, m) for m in fetched)

@@ -92,15 +92,16 @@ class Neighbors:
                 log.warning("embedding %s skipped: %s", tmdb_id, e)
                 return []
             with self._db() as conn:
-                ids, matrix = self._embeddings(conn, version)
-                keep = ids != tmdb_id
-                ids, matrix = ids[keep], matrix[keep]
+                all_ids, all_matrix = self._embeddings(conn, version)
+                keep = all_ids != tmdb_id
+                ids, matrix = all_ids[keep], all_matrix[keep]
                 if len(ids) == 0:
                     return []
                 idx, score = top_k_cosine(vector, matrix, self._k, exclude_self=False)
                 neighbor_ids = ids[idx[0]]
                 art.put_content_neighbors(
-                    conn, tmdb_id, art.pack_neighbors(neighbor_ids, score[0]), art.pack_vector(vector[0])
+                    conn, version, tmdb_id, art.pack_neighbors(neighbor_ids, score[0]), art.pack_vector(vector[0])
                 )
-            self._matrix = None  # one more stored vector: reload on next use
+            # Keep the cache in step with the stored vector instead of re-reading every embedding.
+            self._matrix = (version, np.append(all_ids[keep], tmdb_id), np.vstack([matrix, vector]))
         return [(int(i), float(s)) for i, s in zip(neighbor_ids, score[0])]

@@ -4,15 +4,30 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+import httpx
 import numpy as np
 import pandas as pd
-from scipy import sparse
+from scipy import linalg, sparse
+
+from .embed import top_k_rows
+
+MOVIELENS_URL = "https://files.grouplens.org/datasets/movielens/ml-32m.zip"
+POSITIVE_RATING = 4.0
 
 
 @dataclass(frozen=True)
 class Interactions:
     matrix: sparse.csr_matrix
     tmdb_ids: np.ndarray
+
+
+def download_movielens(dest: Path) -> Path:
+    # httpx trusts certifi's roots: grouplens chains to emSign, missing from some system stores.
+    with httpx.stream("GET", MOVIELENS_URL, follow_redirects=True, timeout=120) as r, dest.open("wb") as f:
+        r.raise_for_status()
+        for chunk in r.iter_bytes(1 << 20):
+            f.write(chunk)
+    return dest
 
 
 def _read(z: zipfile.ZipFile, name: str, **kwargs) -> pd.DataFrame:
@@ -22,7 +37,7 @@ def _read(z: zipfile.ZipFile, name: str, **kwargs) -> pd.DataFrame:
 
 
 def load_movielens(
-    zip_path: Path, *, min_ratings: int = 50, max_items: int = 20000, positive: float = 4.0
+    zip_path: Path, *, min_ratings: int = 50, max_items: int = 20000
 ) -> Interactions:
     with zipfile.ZipFile(zip_path) as z:
         ratings = _read(
@@ -33,7 +48,7 @@ def load_movielens(
     links = links.astype({"tmdbId": "int64"}).drop_duplicates("tmdbId")
     counts = ratings["movieId"].value_counts()
     keep = counts[counts >= min_ratings].index
-    liked = ratings[(ratings["rating"] >= positive) & ratings["movieId"].isin(keep)]
+    liked = ratings[(ratings["rating"] >= POSITIVE_RATING) & ratings["movieId"].isin(keep)]
     liked = liked.merge(links, on="movieId")
     top = liked["tmdbId"].value_counts().head(max_items).index
     liked = liked[liked["tmdbId"].isin(top)]
@@ -47,15 +62,11 @@ def load_movielens(
 
 def ease_neighbors(matrix: sparse.csr_matrix, *, lam: float = 500.0, k: int = 50) -> tuple[np.ndarray, np.ndarray]:
     """Top-k EASE weights per item: row i lists the items i most supports, best first."""
-    gram = (matrix.T @ matrix).toarray().astype(np.float32)
+    # One n×n float32 buffer reused in place: at 20k films each extra copy is 1.6 GB.
+    gram = (matrix.T @ matrix).toarray()
     gram[np.diag_indices_from(gram)] += lam
-    p = np.linalg.inv(gram)
+    b = linalg.inv(gram, overwrite_a=True, check_finite=False)
     del gram
-    b = p / (-np.diag(p))
-    del p
+    np.divide(b, -np.diag(b), out=b)
     np.fill_diagonal(b, -np.inf)
-    k = min(k, b.shape[1] - 1)
-    idx = np.argpartition(-b, k, axis=1)[:, :k]
-    part = np.take_along_axis(b, idx, axis=1)
-    order = np.argsort(-part, axis=1)
-    return np.take_along_axis(idx, order, axis=1), np.take_along_axis(part, order, axis=1).astype(np.float32)
+    return top_k_rows(b, min(k, b.shape[1] - 1))

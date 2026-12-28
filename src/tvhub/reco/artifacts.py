@@ -99,10 +99,9 @@ def neighbors(conn: sqlite3.Connection, tmdb_id: int) -> tuple[list[tuple[int, f
     return unpack_neighbors(row[0]), unpack_neighbors(row[1])
 
 
-def put_content_neighbors(conn: sqlite3.Connection, tmdb_id: int, content: bytes, vector: bytes) -> None:
-    version = active_version(conn)
-    if version is None:
-        return
+def put_content_neighbors(
+    conn: sqlite3.Connection, version: int, tmdb_id: int, content: bytes, vector: bytes
+) -> None:
     conn.execute(
         "INSERT INTO film_neighbor (tmdb_id, version, crowd, content) VALUES (?, ?, NULL, ?) "
         "ON CONFLICT(tmdb_id, version) DO UPDATE SET content = excluded.content",
@@ -120,7 +119,5 @@ def all_embeddings(conn: sqlite3.Connection) -> tuple[np.ndarray, np.ndarray]:
         "SELECT e.tmdb_id, e.vector FROM film_embedding e JOIN reco_active a ON a.version = e.version"
     ).fetchall()
     ids = np.array([r[0] for r in rows], dtype=np.int64)
-    matrix = (
-        np.vstack([unpack_vector(r[1]) for r in rows]) if rows else np.zeros((0, DIMS), dtype=np.float32)
-    )
+    matrix = np.frombuffer(b"".join(r[1] for r in rows), dtype="<f2").reshape(-1, DIMS).astype(np.float32)
     return ids, matrix

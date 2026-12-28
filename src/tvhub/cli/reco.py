@@ -6,18 +6,14 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-import httpx
-
 from .. import db, library
 from ..config import Config
 from ..library import FilmMeta
 from ..reco.build import build
+from ..reco.ease import download_movielens
 from ..reco.embed import FastEmbedder
 from ..reco.evaluate import HistoryFilm, evaluate, pool_overlap, v2_scorer
 from .common import make_tmdb
-
-STALE_OK = "1970-01-01T00:00:00+00:00"
-MOVIELENS_URL = "https://files.grouplens.org/datasets/movielens/ml-32m.zip"
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -31,7 +27,7 @@ def register(sub: argparse._SubParsersAction) -> None:
 
 def load_history(conn: sqlite3.Connection) -> list[HistoryFilm]:
     rows = library.rated_history(conn)
-    metas = library.get_tmdb_meta(conn, [r["tmdb_id"] for r in rows], STALE_OK)
+    metas = library.get_tmdb_meta(conn, [r["tmdb_id"] for r in rows], library.STUB_FETCHED_AT)
     return [
         HistoryFilm(metas[r["tmdb_id"]], r["rating"], bool(r["liked"]), bool(r["abandoned"]))
         for r in rows
@@ -41,7 +37,7 @@ def load_history(conn: sqlite3.Connection) -> list[HistoryFilm]:
 
 def load_catalog(conn: sqlite3.Connection) -> list[FilmMeta]:
     ids = [r[0] for r in conn.execute("SELECT tmdb_id FROM tmdb_meta").fetchall()]
-    return list(library.get_tmdb_meta(conn, ids, STALE_OK).values())
+    return list(library.get_tmdb_meta(conn, ids, library.STUB_FETCHED_AT).values())
 
 
 def _eval(config: Config, args: argparse.Namespace) -> None:
@@ -70,14 +66,7 @@ def _build(config: Config, args: argparse.Namespace) -> None:
     conn = db.connect(config.db_path, config.turso)
     try:
         with tempfile.TemporaryDirectory() as tmp:
-            path = args.movielens
-            if path is None:
-                path = Path(tmp) / "ml-32m.zip"
-                # httpx trusts certifi's roots: grouplens chains to emSign, missing from some system stores.
-                with httpx.stream("GET", MOVIELENS_URL, follow_redirects=True, timeout=120) as r, path.open("wb") as f:
-                    r.raise_for_status()
-                    for chunk in r.iter_bytes(1 << 20):
-                        f.write(chunk)
+            path = args.movielens or download_movielens(Path(tmp) / "ml-32m.zip")
             report = build(conn, make_tmdb(config), FastEmbedder(), path, now)
     finally:
         conn.close()

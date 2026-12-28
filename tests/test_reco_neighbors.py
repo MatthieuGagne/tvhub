@@ -12,6 +12,18 @@ from tvhub.reco.neighbors import Neighbors
 from tvhub.tmdb import TmdbMovie
 
 
+def sessions(path):
+    @contextmanager
+    def session():
+        c = db.connect(path)
+        try:
+            yield c
+        finally:
+            c.close()
+
+    return session
+
+
 def setup(tmp_path, embedder_factory):
     path = tmp_path / "n.db"
     tmdb = StubTmdb()
@@ -25,16 +37,7 @@ def setup(tmp_path, embedder_factory):
     art.write_neighbors(conn, v, [(101, art.pack_neighbors(np.array([555]), np.array([0.9])), None)])
     art.activate(conn, v)
     conn.close()
-
-    @contextmanager
-    def session():
-        c = db.connect(path)
-        try:
-            yield c
-        finally:
-            c.close()
-
-    return Neighbors(session, tmdb, embedder_factory), tmdb
+    return Neighbors(sessions(path), tmdb, embedder_factory), tmdb
 
 
 def test_stored_crowd_and_on_demand_content(tmp_path):
@@ -68,14 +71,5 @@ def test_embedder_failure_degrades_to_empty_content(tmp_path):
 def test_no_active_version_is_empty(tmp_path):
     path = tmp_path / "empty.db"
     db.connect(path).close()
-
-    @contextmanager
-    def session():
-        c = db.connect(path)
-        try:
-            yield c
-        finally:
-            c.close()
-
-    got = Neighbors(session, StubTmdb(), FakeEmbedder).for_film(1)
+    got = Neighbors(sessions(path), StubTmdb(), FakeEmbedder).for_film(1)
     assert got.crowd == [] and got.content == []

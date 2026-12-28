@@ -44,7 +44,7 @@ def test_on_demand_content_keeps_crowd(tmp_path):
         art.write_neighbors(conn, v, [(1, art.pack_neighbors(np.array([2]), np.array([0.5])), None)])
         art.activate(conn, v)
         vec = art.pack_vector(np.ones(384, dtype=np.float32))
-        art.put_content_neighbors(conn, 1, art.pack_neighbors(np.array([4]), np.array([0.8])), vec)
+        art.put_content_neighbors(conn, v, 1, art.pack_neighbors(np.array([4]), np.array([0.8])), vec)
         crowd, content = art.neighbors(conn, 1)
         assert crowd[0][0] == 2 and content[0][0] == 4
         ids, matrix = art.all_embeddings(conn)

@@ -452,35 +452,8 @@ def _migrate_v17(conn: Any) -> None:
 
 
 def _migrate_v18(conn: Any) -> None:
-    """v3 recommendation artifacts and TMDB overviews for embeddings."""
+    """v3 recommendation artifacts (tables come from SCHEMA) and TMDB overviews for embeddings."""
     _add_columns(conn, "tmdb_meta", (("overview", "TEXT"),))
-    conn.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS reco_version (
-            version    INTEGER PRIMARY KEY,
-            created_at TEXT NOT NULL,
-            model      TEXT,
-            metrics    TEXT
-        );
-        CREATE TABLE IF NOT EXISTS reco_active (
-            id      INTEGER PRIMARY KEY CHECK (id = 1),
-            version INTEGER NOT NULL REFERENCES reco_version(version)
-        );
-        CREATE TABLE IF NOT EXISTS film_neighbor (
-            tmdb_id INTEGER NOT NULL,
-            version INTEGER NOT NULL,
-            crowd   BLOB,
-            content BLOB,
-            PRIMARY KEY (tmdb_id, version)
-        );
-        CREATE TABLE IF NOT EXISTS film_embedding (
-            tmdb_id INTEGER NOT NULL,
-            version INTEGER NOT NULL,
-            vector  BLOB NOT NULL,
-            PRIMARY KEY (tmdb_id, version)
-        )
-        """
-    )
     conn.execute("UPDATE schema_version SET version = 18")
 
 

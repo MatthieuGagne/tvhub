@@ -41,6 +41,14 @@ class FastEmbedder:
         return vectors / np.where(norms == 0, 1, norms)
 
 
+def top_k_rows(scores: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
+    """Column indices and values of each row's k largest scores, best first."""
+    idx = np.argpartition(scores, -k, axis=1)[:, -k:]
+    part = np.take_along_axis(scores, idx, axis=1)
+    order = np.argsort(-part, axis=1)
+    return np.take_along_axis(idx, order, axis=1), np.take_along_axis(part, order, axis=1)
+
+
 def top_k_cosine(
     query: np.ndarray, matrix: np.ndarray, k: int, *, exclude_self: bool
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -52,9 +60,5 @@ def top_k_cosine(
         if exclude_self:
             rows = np.arange(sims.shape[0])
             sims[rows, rows + start] = -np.inf
-        idx = np.argpartition(-sims, k - 1, axis=1)[:, :k]
-        part = np.take_along_axis(sims, idx, axis=1)
-        order = np.argsort(-part, axis=1)
-        idx_out[start:start + len(sims)] = np.take_along_axis(idx, order, axis=1)
-        score_out[start:start + len(sims)] = np.take_along_axis(part, order, axis=1)
+        idx_out[start:start + len(sims)], score_out[start:start + len(sims)] = top_k_rows(sims, k)
     return idx_out, score_out
