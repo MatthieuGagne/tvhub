@@ -231,7 +231,7 @@ On the current live diary (550–565 held-out hits, seeded 5-fold, 100 sampled u
 | Scorer | hit rate@10 | NDCG@10 | deep cuts |
 |---|---|---|---|
 | v2 taste fit (re-baselined) | 0.522 | 0.316 | 0.230 |
-| Learned ranker (#192, 3 sampled negatives per labelled film) | 0.747 | 0.478 | — |
+| Learned ranker (#192, 3 sampled negatives per labelled film, final seed 7) | 0.749 | 0.468 | — |
 
 Pool overlap dropped to 0.642 (last 8 refills) after #190; the old 0.958 figure above predates it.
 The original baseline table is kept for history; the gate uses the re-baselined v2 numbers from the same
