@@ -37,8 +37,10 @@ export function createNav<S>(opts: {
   onRestore: (screen: S) => void;
   storage?: Storage | null;
   key?: string;
+  /** Screens saved by another app version are dropped: their shape may no longer match what this build renders. */
+  version?: string;
 }): Nav<S> {
-  const { onRestore, storage = null, key = 'tvhub.nav' } = opts;
+  const { onRestore, storage = null, key = 'tvhub.nav', version = '' } = opts;
   const live = new Map<number, () => void>();
   let stack: Entry<S>[] = [];
   let seq = 0;
@@ -50,13 +52,14 @@ export function createNav<S>(opts: {
   function save() {
     if (!storage) return;
     const screens = stack.filter((e) => e.layer === undefined).map(({ screen, scroll }) => ({ screen, scroll }));
-    storage.setItem(key, JSON.stringify(screens));
+    storage.setItem(key, JSON.stringify({ version, screens }));
   }
 
   function load(): Entry<S>[] {
     try {
-      const saved = JSON.parse(storage?.getItem(key) ?? 'null') as Entry<S>[] | null;
-      return Array.isArray(saved) && saved.length > 0 ? saved : [];
+      const saved = JSON.parse(storage?.getItem(key) ?? 'null') as { version?: unknown; screens?: unknown } | null;
+      if (saved?.version !== version || !Array.isArray(saved.screens)) return [];
+      return saved.screens as Entry<S>[];
     } catch {
       return [];
     }
