@@ -240,6 +240,27 @@ export type Recommendations = {
   maybe_later: RecommendationItem[];
   queue_size: number;
 };
+export type SimilarFilm = {
+  film_id: number | null;
+  tmdb_id: number;
+  title: string;
+  year: number | null;
+  poster_url: string | null;
+  available: string[] | null;
+};
+export type LovedFilm = {
+  film_id: number;
+  tmdb_id: number;
+  title: string;
+  year: number | null;
+  poster_url: string | null;
+  rating: number;
+};
+export type FilmSimilar = {
+  seen: boolean;
+  similar: SimilarFilm[];
+  loved: LovedFilm[];
+};
 export type NotInterestedReason = 'known' | 'mood' | 'weak';
 export type RecommendationFeedbackBody = {
   status: 'seen' | 'not_seen' | 'dismissed';
@@ -332,6 +353,8 @@ export const api = {
     return call<FilmDetail>('GET', `/api/films?${q}`);
   },
   filmById: (id: number) => call<FilmDetail>('GET', `/api/films/${id}`),
+  filmSimilar: (id: number) => call<FilmSimilar>('GET', `/api/films/${id}/similar`),
+  filmSimilarByTmdb: (tmdbId: number) => call<FilmSimilar>('GET', `/api/films/tmdb/${tmdbId}/similar`),
   search: (q: string, cursor?: string | null) => {
     const p = new URLSearchParams({ q });
     if (cursor) p.set('cursor', cursor);

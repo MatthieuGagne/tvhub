@@ -227,6 +227,16 @@ def film_id_for_tmdb(conn: sqlite3.Connection, tmdb_id: int) -> int | None:
     return row["id"] if row else None
 
 
+def films_by_tmdb(conn: sqlite3.Connection, tmdb_ids: Iterable[int]) -> dict[int, sqlite3.Row]:
+    ids = list(tmdb_ids)
+    if not ids:
+        return {}
+    rows = conn.execute(
+        f"SELECT * FROM film WHERE tmdb_id IN ({','.join('?' * len(ids))})", ids
+    ).fetchall()
+    return {r["tmdb_id"]: r for r in rows}
+
+
 def set_film_tmdb_id(conn: sqlite3.Connection, film_id: int, tmdb_id: int) -> None:
     conn.execute("UPDATE film SET tmdb_id = ? WHERE id = ?", (tmdb_id, film_id))
 
@@ -496,6 +506,15 @@ def excluded_film_ids(
     sql = "SELECT f.tmdb_id, f.title FROM film f WHERE f.id IN (" + " UNION ".join(sources) + ")"
     rows = conn.execute(sql, params).fetchall()
     return ({r["tmdb_id"] for r in rows if r["tmdb_id"] is not None}, {plain(r["title"]) for r in rows})
+
+
+def is_seen_film(conn: sqlite3.Connection, film_id: int) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM diary_entry WHERE film_id = ? AND lb_sync_state != 'deleted' "
+        "UNION SELECT 1 FROM seen_film WHERE film_id = ? LIMIT 1",
+        (film_id, film_id),
+    ).fetchone()
+    return row is not None
 
 
 def set_justwatch_match(conn: sqlite3.Connection, film_id: int, justwatch_id: str) -> None:
@@ -1348,6 +1367,20 @@ def get_film_offer(conn: sqlite3.Connection, justwatch_id: str, fresh_after: str
         (justwatch_id, fresh_after),
     ).fetchone()
     return row["offers"] if row else None
+
+
+def get_film_offers(
+    conn: sqlite3.Connection, justwatch_ids: Iterable[str], fresh_after: str
+) -> dict[str, str]:
+    ids = list(dict.fromkeys(justwatch_ids))
+    if not ids:
+        return {}
+    rows = conn.execute(
+        f"SELECT justwatch_id, offers FROM film_offer "
+        f"WHERE fetched_at > ? AND justwatch_id IN ({','.join('?' * len(ids))})",
+        (fresh_after, *ids),
+    ).fetchall()
+    return {r["justwatch_id"]: r["offers"] for r in rows}
 
 
 def get_film_offer_row(conn: sqlite3.Connection, justwatch_id: str, fresh_after: str) -> sqlite3.Row | None:

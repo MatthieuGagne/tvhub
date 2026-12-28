@@ -1,5 +1,5 @@
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, type FilmDetail, type SearchHit } from './api';
 import { filmOpenFromHit } from './filmOrigin';
 import Lookup from './Lookup.svelte';
@@ -37,6 +37,11 @@ const baseDetail: FilmDetail = {
 };
 
 let destroy: (() => void) | null = null;
+
+beforeEach(() => {
+  vi.spyOn(api, 'filmSimilar').mockResolvedValue({ seen: false, similar: [], loved: [] });
+  vi.spyOn(api, 'filmSimilarByTmdb').mockResolvedValue({ seen: false, similar: [], loved: [] });
+});
 
 afterEach(() => {
   destroy?.();
