@@ -30,6 +30,8 @@ FEATURE_NAMES: tuple[str, ...] = (
 )
 
 NAN = float("nan")
+# Distinct from evaluate.SEED so sampled training negatives never replay the eval's negative draws.
+SAMPLE_SEED = 7
 
 
 @dataclass(frozen=True)
@@ -162,7 +164,7 @@ def sampled_training_rows(
     *,
     this_year: int,
     per_film: int = 3,
-    seed: int = 0,
+    seed: int = SAMPLE_SEED,
 ) -> list[tuple[list[float], int, float]]:
     """Labelled rows plus sampled unseen catalog negatives (target 0, weight 1.0)."""
     rows = training_rows_from_labelled(labelled, profile_films, neighbors_of, this_year=this_year)

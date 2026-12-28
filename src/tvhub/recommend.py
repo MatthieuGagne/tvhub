@@ -689,10 +689,8 @@ class RecommendationEngine:
         if booster is None:
             return None
         if films is None:
-            with self._db() as conn:
-                want_rows = library.want_films(conn)
-            films = self._diary_films(want_rows)
-        profile = Profile.from_films(films)
+            films = self._diary_films(())
+        profile = Profile.from_films([f for f in films if not f.want])
         try:
             this_year = datetime.fromisoformat(self.now()).year
         except ValueError:

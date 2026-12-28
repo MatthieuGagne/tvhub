@@ -30,7 +30,7 @@ from tvhub.recommend import (
     titles_match,
 )
 from tvhub.resolver import RULES
-from tvhub.taste import build_weights
+from tvhub.taste import DiaryFilm, build_weights
 from tvhub.tmdb import TmdbDetails, TmdbMovie
 
 
@@ -560,6 +560,23 @@ def test_refill_scores_candidates_with_active_ranker_model(tmp_path: Path):
         assert item["ranker_fit"] == expected
         assert item["score"] == expected
         assert saved[tmdb_id] == expected
+
+
+def test_ranker_profile_ignores_want_films(tmp_path: Path):
+    engine, _, _ = make_engine(tmp_path, FakeLLM([]))
+    store_ranker(tmp_path / "r.db", engine.now())
+
+    def meta(tmdb_id: int) -> library.FilmMeta:
+        return library.FilmMeta(tmdb_id, (), (), (), ("Drama",), "1990-01-01", 7.0, 500)
+
+    watched = DiaryFilm(meta(1), 5.0, False)
+    want = DiaryFilm(meta(501), None, True, title="Wanted", want=True)
+    # The wanted film's label would change the profile if it were not filtered out.
+    assert Profile.from_films([watched, want]).positive != Profile.from_films([watched]).positive
+    candidates = [meta(101)]
+    without_want = engine._ranker([watched])(candidates)
+    with_want = engine._ranker([watched, want])(candidates)
+    assert with_want == without_want
 
 
 def test_zero_picks_fails_with_drop_counts(tmp_path: Path):

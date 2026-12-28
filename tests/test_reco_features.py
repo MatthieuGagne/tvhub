@@ -1,6 +1,7 @@
 import math
+import random
 from tvhub.library import FilmMeta
-from tvhub.reco import labels
+from tvhub.reco import evaluate, labels
 from tvhub.reco.features import (
     FEATURE_NAMES,
     Profile,
@@ -80,3 +81,7 @@ def test_sampled_training_rows_adds_deterministic_unseen_negatives():
     asked.clear()
     again = sampled_training_rows(labelled, films, catalog, neighbors_of, this_year=2026)
     assert again == rows and asked[-6:] == sampled_ids
+    # Default seed must not replay evaluate's first negative sample over the same pool.
+    eval_pool = sorted(m.tmdb_id for m in catalog if m.tmdb_id not in {1, 2})
+    eval_first = random.Random(evaluate.SEED).sample(eval_pool, len(sampled_ids))
+    assert not set(sampled_ids) & set(eval_first)
