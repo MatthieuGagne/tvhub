@@ -33,7 +33,7 @@ The secrets map to environment variables: `turso-token` → `TURSO_AUTH_TOKEN`,
 ```bash
 git clone https://github.com/MatthieuGagne/tvhub && cd tvhub && git checkout feat/issue-55-android-app
 gcloud run deploy tvhub --source . --region $REGION --allow-unauthenticated \
-  --min-instances 0 --cpu 1 --memory 512Mi --cpu-throttling \
+  --min-instances 0 --cpu 1 --memory 1Gi --cpu-throttling \
   --set-secrets TURSO_AUTH_TOKEN=turso-token:latest,DEEPSEEK_API_KEY=deepseek-key:latest,TMDB_API_KEY=tmdb-key:latest,TVHUB_API_TOKEN=app-token:latest,YOUTUBE_API_KEY=youtube-key:latest
 ```
 
@@ -78,7 +78,7 @@ Source: https://cloud.google.com/run/pricing
 ## Storage cleanup
 
 Every `--source` deploy stores a container image in Artifact Registry and a
-source archive in Cloud Storage. Keep only the last 3 images and drop source
+source archive in Cloud Storage. Keep only the last 2 images (each carries numpy, scipy, onnxruntime and the embedding model) and drop source
 archives after 7 days, so storage stays inside the free tier:
 
 ```bash
@@ -89,3 +89,24 @@ gcloud storage buckets update gs://run-sources-$PROJECT-$REGION \
 ```
 
 Google runs cleanup policies in the background, up to a day after a deploy.
+
+## Weekly recommendation model (`tvhub-model`)
+
+The deploy workflow keeps the Cloud Run Job `tvhub-model` on the service's image; it runs
+`tvhub reco build` (MovieLens crowd neighbours + content embeddings, written to Turso as a new active
+version; a failed run keeps the previous one). Schedule it once (Mondays 04:00 Montreal):
+
+```bash
+PN=$(gcloud projects describe $PROJECT --format='value(projectNumber)')
+gcloud services enable cloudscheduler.googleapis.com
+gcloud run jobs add-iam-policy-binding tvhub-model --region $REGION \
+  --member=serviceAccount:$PN-compute@developer.gserviceaccount.com --role=roles/run.invoker
+gcloud scheduler jobs create http tvhub-model-weekly --location $REGION \
+  --schedule "0 4 * * 1" --time-zone America/Toronto \
+  --uri "https://run.googleapis.com/v2/projects/$PROJECT/locations/$REGION/jobs/tvhub-model:run" \
+  --http-method POST --oauth-service-account-email $PN-compute@developer.gserviceaccount.com
+```
+
+Run it by hand with `gcloud run jobs execute tvhub-model --region $REGION --wait`.
+A run takes 2 vCPU and 8 GiB for roughly half an hour, well inside the Cloud Run Jobs free tier;
+Cloud Scheduler's first 3 jobs are free.

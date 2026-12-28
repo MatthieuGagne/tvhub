@@ -8,4 +8,6 @@ COPY src ./src
 COPY deploy ./deploy
 RUN uv sync --frozen --no-dev
 ENV PATH="/app/.venv/bin:$PATH"
+ENV TVHUB_MODEL_DIR=/app/models
+RUN python -c "from tvhub.reco.embed import FastEmbedder; FastEmbedder()"
 CMD ["tvhub", "--config", "/app/deploy/cloud.config.toml", "serve"]
