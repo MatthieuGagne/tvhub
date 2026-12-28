@@ -3,17 +3,13 @@ from pathlib import Path
 import pytest
 
 from fake_roku import FakeRoku
-from hubs import build_hub
+from hubs import build_hub, no_lbd
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from tvhub import library
 from tvhub.letterboxd import Letterboxd
 from tvhub.roku import Roku
 from tvhub.tmdb import TmdbDetails
-
-
-def no_lbd(args: list[str]) -> str:
-    raise AssertionError(f"lbd called: {args}")
 
 
 @pytest.fixture

@@ -23,7 +23,7 @@ def _offers(config: Config, args: argparse.Namespace) -> None:
     if film["justwatch_id"] is None:
         print("not found on JustWatch")
         return
-    title = wiring.justwatch(config).title(film["justwatch_id"])
+    title = hub.justwatch.title(film["justwatch_id"])
     if not title.offers:
         print(f"no playable offers in {config.country}")
     for offer in title.offers:
