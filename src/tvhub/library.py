@@ -9,7 +9,6 @@ from datetime import date, datetime, timedelta
 from typing import Literal, NamedTuple
 
 from .models import Link, LogRequest, ServiceState, TouTvKind, TouTvTitle
-from .reco.labels import is_hit
 from .resolver import ServiceRule
 from .text import plain
 
@@ -467,15 +466,6 @@ def seed_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
            GROUP BY f.id HAVING MAX(d.rating) >= 5
            ORDER BY MAX(d.liked) DESC, last_watched DESC"""
     ).fetchall()
-
-
-def positive_tmdb_ids(conn: sqlite3.Connection) -> list[int]:
-    """Diary films the labels call positive: the seeds neighbour retrieval rotates over."""
-    return [
-        r["tmdb_id"]
-        for r in rated_history(conn)
-        if not r["abandoned"] and (r["liked"] or is_hit(r["rating"]))
-    ]
 
 
 _SEEN_FILM_IDS = (
