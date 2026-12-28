@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal
 
-from . import library, seen_session, watch
+from . import identity, library, seen_session, watch
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
 from .db import Database
 from .errors import Conflict, NotFound, SyncDisabled
@@ -353,27 +353,10 @@ class Hub:
                 tmdb_id = int(cleaned[5:])
             except ValueError:
                 raise ValueError(f"not a TMDB id ref: {ref!r}") from None
-            with self._db() as conn:
-                row = library.get_film_by_tmdb(conn, tmdb_id)
-            if row is not None:
-                return row["id"]
-            details = None
-            try:
-                details = self.tmdb.details(tmdb_id)
-            except TmdbNotFound:
-                raise
-            except TmdbError:
-                if title is None:
-                    raise
-                log.warning("TMDB unavailable; creating film %s from hints", tmdb_id)
-            with self._db() as conn:
-                film_id = library.find_or_create_film(
-                    conn, title=details.title if details else title, year=details.year if details else year,
-                    tmdb_id=tmdb_id, justwatch_id=justwatch_id,
-                )
-                if details is not None:
-                    library.update_film_details(conn, film_id, details, self.now())
-            return film_id
+            return identity.resolve_tmdb(
+                self._db, self.tmdb, tmdb_id, now=self.now(),
+                title=title, year=year, justwatch_id=justwatch_id,
+            )
         raise ValueError("Search by title instead.")
 
     def film_detail(
@@ -415,8 +398,11 @@ class Hub:
             match = self.justwatch.find_id(film["title"], film["year"], film["tmdb_id"])
             if match is not None:
                 with self._db() as conn:
-                    library.set_justwatch_match(conn, film_id, match.id)
-                film["justwatch_id"] = match.id
+                    conflicts = identity.attach(conn, film_id, justwatch_id=match.id)
+                if conflicts:
+                    identity.log_conflicts(film_id, conflicts)
+                else:
+                    film["justwatch_id"] = match.id
         if film["justwatch_id"]:
             now = self.now()
             cutoff = library.fresh_after(now, FILM_OFFER_TTL)
@@ -620,15 +606,13 @@ class Hub:
         now = self.now()
         with self._db() as conn:
             row = library.get_film_by_tmdb(conn, tmdb_id)
-            if row is not None:
-                film_id, title = row["id"], row["title"]
-            else:
-                details = self.tmdb.details(tmdb_id)
-                film_id = library.find_or_create_film(
-                    conn, title=details.title, year=details.year, tmdb_id=tmdb_id
-                )
-                library.update_film_details(conn, film_id, details, now)
-                title = details.title
+        if row is not None:
+            film_id, title = row["id"], row["title"]
+        else:
+            film_id = identity.resolve_tmdb(self._db, self.tmdb, tmdb_id, now=now)
+            with self._db() as conn:
+                title = library.get_film(conn, film_id)["title"]
+        with self._db() as conn:
             diary_entry_id = None
             if status in ("seen", "abandoned"):
                 tags = ("abandoned",) if status == "abandoned" else ()

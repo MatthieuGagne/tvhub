@@ -9,7 +9,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from . import library
+from . import identity, library
 from .letterboxd import LbdError, LbdMissing, LbdNotFound, Letterboxd
 from .models import LogRequest
 
@@ -229,8 +229,9 @@ class LetterboxdSync:
         except LbdNotFound as e:
             raise NotOnLetterboxd("film not on Letterboxd") from e
         with self.connect() as conn:
-            if not library.set_film_slug(conn, row["film_id"], slug):
-                raise NotOnLetterboxd(f"Letterboxd film {slug} is already linked to another tvhub film")
+            conflicts = identity.attach(conn, row["film_id"], letterboxd_slug=slug)
+        if conflicts:
+            raise NotOnLetterboxd(f"Letterboxd film {slug} is already linked to another tvhub film")
         return slug
 
     def run(self, *, dry_run: bool = False) -> SyncReport:

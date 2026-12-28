@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub import library, wiring
+from tvhub import identity, library, wiring
 from tvhub.config import Config, TursoConfig
 
 TURSO = TursoConfig(url="libsql://nowhere.invalid", auth_token="unused")
@@ -24,7 +24,7 @@ def test_sandbox_is_a_separate_file_never_synced(tmp_path: Path, turso: TursoCon
 def test_sandbox_connect_creates_a_migrated_file_and_commits(tmp_path: Path) -> None:
     target = wiring.database(Config(db_path=tmp_path / "tvhub.db"), sandbox=True)
     with target.connect() as conn:
-        film_id = library.find_or_create_film(conn, title="Heat", year=1995)
+        film_id = identity.find_or_create(conn, title="Heat", year=1995)
     with target.connect() as conn:
         assert library.get_film(conn, film_id)["title"] == "Heat"
     assert not (tmp_path / "tvhub.db").exists()

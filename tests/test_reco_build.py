@@ -9,7 +9,7 @@ from fake_embedder import FakeEmbedder
 from movielens_fixture import write_zip
 from stub_tmdb import StubTmdb
 from test_recommend import make_details
-from tvhub import db, library
+from tvhub import db, identity, library
 from tvhub.models import LogRequest
 from tvhub.reco import artifacts as art
 from tvhub.reco.build import build
@@ -32,10 +32,10 @@ def model_fixture(tmp_path):
     conn = db.connect(tmp_path / "b.db")
     with conn:
         for tid in positives:
-            fid = library.find_or_create_film(conn, title=f"F{tid}", year=2000, tmdb_id=tid)
+            fid = identity.find_or_create(conn, title=f"F{tid}", year=2000, tmdb_id=tid)
             library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2025, 1, 1), rating=5.0), origin="app")
         for tid in negatives:
-            fid = library.find_or_create_film(conn, title=f"F{tid}", year=2000, tmdb_id=tid)
+            fid = identity.find_or_create(conn, title=f"F{tid}", year=2000, tmdb_id=tid)
             library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2025, 1, 1), rating=2.0), origin="app")
     return conn, tmdb, zip_path
 

@@ -9,7 +9,7 @@ from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from stub_toutv import FILMS as TOUTV_FILMS, SERIES as TOUTV_SERIES, StubTouTv
-from tvhub import db, library
+from tvhub import db, identity, library
 from tvhub.api import create_app
 from tvhub.core import Hub
 from tvhub.justwatch import JustWatchError, JustWatchMatch
@@ -27,7 +27,7 @@ NOW = "2026-12-20T00:00:00+00:00"
 
 def seed_slug(hub: Hub) -> int:
     with hub.database.connect() as conn:
-        return library.find_or_create_film(
+        return identity.find_or_create(
             conn, title="Night of the Living Dead", year=1968, tmdb_id=10331, letterboxd_slug=SLUG,
         )
 
@@ -297,9 +297,9 @@ def test_search_marks_seen_films_with_rating_and_like(tmp_path: Path) -> None:
     ]
     client = make_client(tmp_path, runner, StubJustWatch(search_results=hits))
     conn = db.connect(tmp_path / "t.db")
-    charade = library.find_or_create_film(conn, title="CHARADE", year=1963, letterboxd_slug="charade")
-    tootsie = library.find_or_create_film(conn, title="Tootsie (renamed)", year=1982, letterboxd_slug="tootsie")
-    heat = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
+    charade = identity.find_or_create(conn, title="CHARADE", year=1963, letterboxd_slug="charade")
+    tootsie = identity.find_or_create(conn, title="Tootsie (renamed)", year=1982, letterboxd_slug="tootsie")
+    heat = identity.find_or_create(conn, title="Heat", year=1995, letterboxd_slug="heat")
     conn.execute("UPDATE film SET tmdb_id = 10661 WHERE id = ?", (tootsie,))
     for film_id, date, rating, liked in [
         (charade, "2020-01-01", 3.0, 1),
@@ -327,8 +327,8 @@ def test_search_ignores_deleted_diary_entries(tmp_path: Path) -> None:
     ]
     client = make_client(tmp_path, runner, StubJustWatch(search_results=hits))
     conn = db.connect(tmp_path / "t.db")
-    charade = library.find_or_create_film(conn, title="Charade", year=1963)
-    heat = library.find_or_create_film(conn, title="Heat", year=1995)
+    charade = identity.find_or_create(conn, title="Charade", year=1963)
+    heat = identity.find_or_create(conn, title="Heat", year=1995)
     library.add_diary_entry(
         conn, charade, LogRequest(date(2020, 1, 1), rating=3.0, liked=True), origin="app"
     )
@@ -551,7 +551,7 @@ def test_film_lookup_justwatch_hint_reuses_existing_film(tmp_path: Path) -> None
     )
     hub.startup()
     with hub.database.connect() as conn:
-        existing = library.find_or_create_film(conn, title="Alien", year=1979, justwatch_id="tm99")
+        existing = identity.find_or_create(conn, title="Alien", year=1979, justwatch_id="tm99")
     r = TestClient(create_app(hub)).get(
         "/api/films",
         params={"ref": "tmdb:348", "title": "Alien", "year": 1979, "justwatch_id": "tm99"},
@@ -590,7 +590,7 @@ def test_add_film_to_playlist(setup, tmp_path: Path) -> None:
     client, _ = setup
     conn = db.connect(tmp_path / "t.db")
     with conn:
-        heat = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
+        heat = identity.find_or_create(conn, title="Heat", year=1995, letterboxd_slug="heat")
         pid = library.local_playlist_id(conn, library.WATCHLIST)
         conn.execute(
             "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, 0, ?)",
@@ -614,7 +614,7 @@ def test_remove_film_from_playlist_renumbers_positions(setup, tmp_path: Path) ->
     conn = db.connect(tmp_path / "t.db")
     with conn:
         ids = [
-            library.find_or_create_film(conn, title=t, year=1995, letterboxd_slug=t.lower())
+            identity.find_or_create(conn, title=t, year=1995, letterboxd_slug=t.lower())
             for t in ("Heat", "Ronin", "Thief")
         ]
         pid = conn.execute("INSERT INTO playlist (name, source) VALUES ('Watchlist', 'local')").lastrowid
@@ -637,7 +637,7 @@ def test_playlist_search_ignores_accents_and_sort_orders(setup, tmp_path: Path) 
     with conn:
         pid = conn.execute("INSERT INTO playlist (name, source) VALUES ('Mine', 'local')").lastrowid
         for pos, (title, year, added) in enumerate(films):
-            fid = library.find_or_create_film(conn, title=title, year=year, letterboxd_slug=title.lower())
+            fid = identity.find_or_create(conn, title=title, year=year, letterboxd_slug=title.lower())
             conn.execute(
                 "INSERT INTO playlist_entry (playlist_id, film_id, position, added_at) VALUES (?, ?, ?, ?)",
                 (pid, fid, pos, added),
@@ -700,7 +700,7 @@ def test_move_film_in_playlist(setup, tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "t.db")
     with conn:
         ids = [
-            library.find_or_create_film(conn, title=t, year=1995, letterboxd_slug=t.lower())
+            identity.find_or_create(conn, title=t, year=1995, letterboxd_slug=t.lower())
             for t in ("Heat", "Ronin", "Thief")
         ]
         pid = conn.execute("INSERT INTO playlist (name, source) VALUES ('P', 'local')").lastrowid
@@ -1193,7 +1193,7 @@ def test_sync_with_missing_lbd_returns_503(tmp_path: Path) -> None:
     seed_slug(hub)
     client = TestClient(create_app(hub))
     with hub.database.connect() as conn:
-        fid = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
+        fid = identity.find_or_create(conn, title="Heat", year=1995, letterboxd_slug="heat")
         library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 16)), origin="app")
     r = client.post("/api/letterboxd/sync")
     assert r.status_code == 503
@@ -1286,7 +1286,7 @@ def test_diary_pages(tmp_path: Path) -> None:
     client = make_client(tmp_path, runner)
     with db.connect(tmp_path / "t.db") as conn, conn:
         for n in range(5):
-            fid = library.find_or_create_film(conn, title=f"Film {n}", year=2000 + n, letterboxd_slug=f"film-{n}")
+            fid = identity.find_or_create(conn, title=f"Film {n}", year=2000 + n, letterboxd_slug=f"film-{n}")
             library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 12, 20 - n)), origin="app")
     r = client.get("/api/diary", params={"limit": 2})
     assert r.status_code == 200
@@ -1302,7 +1302,7 @@ def test_diary_pages(tmp_path: Path) -> None:
 def test_playlist_pages(tmp_path: Path) -> None:
     client = make_client(tmp_path, runner)
     with db.connect(tmp_path / "t.db") as conn, conn:
-        ids = [library.find_or_create_film(conn, title=f"F{n}", year=2000 + n, letterboxd_slug=f"f{n}")
+        ids = [identity.find_or_create(conn, title=f"F{n}", year=2000 + n, letterboxd_slug=f"f{n}")
                for n in range(4)]
         pid = library.local_playlist_id(conn, "À voir")
         for fid in ids:
@@ -1332,7 +1332,7 @@ def test_diary_limit_clamped(tmp_path: Path) -> None:
     client = make_client(tmp_path, runner)
     with db.connect(tmp_path / "t.db") as conn, conn:
         for n in range(2):
-            fid = library.find_or_create_film(conn, title=f"Film {n}", year=2000 + n, letterboxd_slug=f"film-{n}")
+            fid = identity.find_or_create(conn, title=f"Film {n}", year=2000 + n, letterboxd_slug=f"film-{n}")
             library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 12, 20 - n)), origin="app")
     r = client.get("/api/diary", params={"limit": 999})
     assert r.status_code == 200

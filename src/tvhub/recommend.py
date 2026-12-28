@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 import lightgbm as lgb
 
-from . import db, library
+from . import db, identity, library
 from .config import RecommendConfig, TursoConfig
 from .deepseek import DeepSeekError
 from .errors import Conflict, NotFound
@@ -223,7 +223,7 @@ def cache_pick_offers(
 
 def link_resolved_film(conn: sqlite3.Connection, resolved: ResolvedFilm) -> int:
     """Film row for a resolved film, linked to its JustWatch id so its offers stay cache-reachable."""
-    film_id = library.find_or_create_film(
+    film_id = identity.find_or_create(
         conn,
         title=resolved.title,
         year=resolved.year,
@@ -231,7 +231,7 @@ def link_resolved_film(conn: sqlite3.Connection, resolved: ResolvedFilm) -> int:
         justwatch_id=resolved.justwatch_id,
         poster_url=resolved.poster_url,
     )
-    library.set_justwatch_match(conn, film_id, resolved.justwatch_id)
+    identity.attach(conn, film_id, justwatch_id=resolved.justwatch_id)
     if resolved.poster_url is not None:
         library.set_film_poster(conn, film_id, resolved.poster_url)
     return film_id

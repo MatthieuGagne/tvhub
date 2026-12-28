@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub import db, library, watch
+from tvhub import db, identity, library, watch
 from tvhub.models import LogRequest
 from tvhub.resolver import RULES
 
@@ -21,7 +21,7 @@ def conn(tmp_path: Path):
 
 
 def new_film(conn, title: str = "Casino", slug: str = "casino") -> int:
-    return library.find_or_create_film(conn, title=title, year=1995, letterboxd_slug=slug)
+    return identity.find_or_create(conn, title=title, year=1995, letterboxd_slug=slug)
 
 
 def diary_row(conn, entry_id: int):

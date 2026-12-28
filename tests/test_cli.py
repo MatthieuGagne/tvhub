@@ -6,7 +6,7 @@ from fake_roku import FakeRoku
 from hubs import build_hub, no_lbd
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
-from tvhub import library, wiring
+from tvhub import identity, library, wiring
 from tvhub.cli import main
 from tvhub.cli.common import resolve_cli_ref
 from tvhub.letterboxd import Letterboxd
@@ -36,7 +36,7 @@ def env(tmp_path: Path):
 def test_resolve_cli_ref_accepts_film_id(env) -> None:
     hub, _ = env
     with hub.database.connect() as conn:
-        film_id = library.find_or_create_film(conn, title="Heat", year=1995)
+        film_id = identity.find_or_create(conn, title="Heat", year=1995)
     assert resolve_cli_ref(hub, str(film_id)) == film_id
 
 
@@ -81,7 +81,7 @@ def test_resolve_cli_ref_exits_when_no_search_hits(env) -> None:
 def test_resolve_cli_ref_passes_justwatch_hint(env) -> None:
     hub, jw = env
     with hub.database.connect() as conn:
-        existing = library.find_or_create_film(conn, title="Alien", year=1979, justwatch_id="tm-1")
+        existing = identity.find_or_create(conn, title="Alien", year=1979, justwatch_id="tm-1")
     jw.search_results = [SearchHit("Alien", 1979, None, 348, "tm-1")]
     assert resolve_cli_ref(hub, "alien") == existing
     with hub.database.connect() as conn:
@@ -97,7 +97,7 @@ def _cli_play_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
     )
     hub.startup()
     with hub.database.connect() as conn:
-        library.find_or_create_film(
+        identity.find_or_create(
             conn, title="Night of the Living Dead", year=1968, tmdb_id=10331,
             letterboxd_slug="night-of-the-living-dead",
         )

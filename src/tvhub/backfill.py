@@ -4,7 +4,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 
-from . import library
+from . import identity, library
 from .recommend import titles_match
 from .tmdb import Tmdb, TmdbError, TmdbMovie, TmdbUnavailable
 
@@ -71,7 +71,11 @@ def backfill_tmdb(connect: Callable[[], AbstractContextManager], tmdb: Tmdb, *, 
                 result.conflicts.append((match, other))
                 continue
             if apply:
-                library.set_film_tmdb_id(conn, film["id"], hit.tmdb_id)
+                conflicts = identity.attach(conn, film["id"], tmdb_id=hit.tmdb_id)
+                if conflicts:
+                    owner = conflicts[0].owner_id
+                    result.conflicts.append((match, owner if owner is not None else film["id"]))
+                    continue
                 conn.commit()
             claimed[hit.tmdb_id] = film["id"]
             result.matched.append(match)
