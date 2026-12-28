@@ -109,6 +109,7 @@ class TmdbDetails:
     vote_average: float = 0.0
     vote_count: int = 0
     backdrop_url: str | None = None
+    countries: tuple[str, ...] = ()
 
 
 def _image_url(path: str | None, size: str) -> str | None:
@@ -227,6 +228,11 @@ class Tmdb:
             vote_average=float(raw.get("vote_average") or 0.0),
             vote_count=int(raw.get("vote_count") or 0),
             backdrop_url=backdrop_url(raw.get("backdrop_path")),
+            countries=tuple(
+                str(c.get("iso_3166_1"))
+                for c in raw.get("production_countries") or ()
+                if c.get("iso_3166_1")
+            ),
         )
 
     def french_title(self, tmdb_id: int) -> str | None:
@@ -290,6 +296,42 @@ class Tmdb:
     def search_person(self, name: str) -> int | None:
         results = self._get("/search/person", query=name).get("results") or []
         return int(results[0]["id"]) if results and results[0].get("id") is not None else None
+
+    def search_keyword(self, name: str) -> int | None:
+        results = self._get("/search/keyword", query=name).get("results") or []
+        return int(results[0]["id"]) if results and results[0].get("id") is not None else None
+
+    def discover_mood(
+        self,
+        *,
+        genre_ids: tuple[int, ...] = (),
+        keyword_ids: tuple[int, ...] = (),
+        year_from: int | None = None,
+        year_to: int | None = None,
+        countries: tuple[str, ...] = (),
+        runtime_max: int | None = None,
+        min_votes: int = 1000,
+        sort_by: str = "popularity.desc",
+        page: int = 1,
+    ) -> list[TmdbMovie]:
+        params: dict[str, Any] = {
+            "sort_by": sort_by,
+            "vote_count.gte": min_votes,
+            "page": page,
+        }
+        if genre_ids:
+            params["with_genres"] = ",".join(str(g) for g in genre_ids)
+        if keyword_ids:
+            params["with_keywords"] = ",".join(str(k) for k in keyword_ids)
+        if year_from is not None:
+            params["primary_release_date.gte"] = f"{year_from}-01-01"
+        if year_to is not None:
+            params["primary_release_date.lte"] = f"{year_to}-12-31"
+        if countries:
+            params["with_origin_country"] = "|".join(countries)
+        if runtime_max is not None:
+            params["with_runtime.lte"] = runtime_max
+        return self._movies("/discover/movie", **params)
 
 
 def fetch_details(

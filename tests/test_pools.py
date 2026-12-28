@@ -149,3 +149,15 @@ def test_gather_skips_failing_seed_and_keeps_others(caplog):
         )
     assert set(movies) == {2}
     assert "999" in caplog.text
+
+
+def test_discover_mood_sends_all_constraints():
+    tmdb = StubTmdb()
+    tmdb.discover_mood(
+        genre_ids=(27,), keyword_ids=(10,), year_from=1950, year_to=1959,
+        countries=("US",), runtime_max=120, sort_by="vote_count.desc", page=2,
+    )
+    assert tmdb.discover_calls[-1] == {
+        "genre_ids": [27], "keyword_ids": [10], "year_from": 1950, "year_to": 1959,
+        "countries": ["US"], "runtime_max": 120, "sort_by": "vote_count.desc", "page": 2,
+    }

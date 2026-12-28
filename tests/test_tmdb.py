@@ -226,3 +226,14 @@ def test_details_builds_backdrop_url_from_backdrop_path() -> None:
 def test_details_without_backdrop_path() -> None:
     tmdb = client({"/3/movie/78": {"id": 78, "title": "Blade Runner"}})
     assert tmdb.details(78).backdrop_url is None
+
+
+def test_search_keyword_returns_first_id():
+    tmdb = Tmdb(api_key="k")
+    seen = {}
+    def fake_get(path, **params):
+        seen["path"] = path
+        return {"results": [{"id": 27, "name": "horror"}]}
+    tmdb._get = fake_get
+    assert tmdb.search_keyword("horror") == 27
+    assert seen["path"] == "/search/keyword"
