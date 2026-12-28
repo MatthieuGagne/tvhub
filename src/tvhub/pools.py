@@ -83,11 +83,11 @@ def gather(
     today: date,
     excluded_tmdb: set[int],
     love_seeds: Sequence[int],
-) -> tuple[dict[int, TmdbMovie], Counter[str], dict[int, int]] | None:
+) -> tuple[dict[int, TmdbMovie], set[int], dict[int, int]] | None:
     """Gather candidates from seed recommendations, people, loved films and keywords.
 
     Returns None when no TMDB call succeeded. Candidates in ``excluded_tmdb`` are
-    filtered out and counted under ``drops["excluded"]``. The third value maps candidates
+    filtered out and returned as the second value. The third value maps candidates
     TMDB recommended from a ``love_seeds`` film to that film's TMDB id.
     """
     meta: dict[int, TmdbMovie] = {}
@@ -169,7 +169,7 @@ def gather(
 
     if not any_ok:
         return None
-    return meta, Counter({"excluded": len(excluded)}), love_origin
+    return meta, excluded, love_origin
 
 
 def _build(tmdb: Tmdb, seeds: Sequence[Any], excluded_tmdb: set[int], excluded_titles: set[str]) -> list[PoolCandidate]:

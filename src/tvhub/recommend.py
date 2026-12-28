@@ -782,9 +782,11 @@ class RecommendationEngine:
         )
         if gathered is None:
             raise ValueError("TMDB unavailable: cannot refill the pool")
-        movies, gather_drops, love_origin = gathered
+        movies, gather_excluded, love_origin = gathered
+        with self._db() as conn:
+            library.log_refill(conn, self.now(), set(movies) | gather_excluded)
         drops: Counter[str] = Counter({reason: 0 for reason in DROP_REASONS})
-        drops.update(gather_drops)
+        drops["excluded"] += len(gather_excluded)
         loved_keywords = {
             f.meta.tmdb_id: {kid for kid, _ in f.meta.keywords}
             for f in diary_films

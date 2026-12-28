@@ -7,10 +7,10 @@ import sys
 from pathlib import Path
 
 from ..config import load_config
-from . import diary, films, jw, letterboxd, play, playlist, probe, recommend, seen, serve
+from . import diary, films, jw, letterboxd, play, playlist, probe, reco, recommend, seen, serve
 from .common import EXPECTED_ERRORS
 
-COMMANDS = (probe, letterboxd, jw, play, recommend, serve, films, diary, playlist, seen)
+COMMANDS = (probe, letterboxd, jw, play, recommend, reco, serve, films, diary, playlist, seen)
 
 
 def main(argv: list[str] | None = None) -> None:

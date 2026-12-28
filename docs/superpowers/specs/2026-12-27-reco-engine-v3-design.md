@@ -183,14 +183,42 @@ New endpoint `GET /api/films/{id}/similar`, rendered in `FilmPanel.svelte`, load
 
 ## 6. Evaluation
 
-`uv run tvhub eval-reco`, also run by the weekly job.
+`uv run tvhub reco eval`, also run by the weekly job.
 
-- Holdout: last 90 days of diary, ranked among ~1,000 unseen catalog films.
+- Holdout: seeded 5-fold over rated diary films; each held-out hit is ranked among 100 sampled unseen
+  catalog films. Not a recent-days holdout: diary dates are not viewing dates (Letterboxd imports and
+  seen sessions log 10–84 films on a single day; only 7 hits in the last 90 days came from ordinary days).
 - Metrics: hit rate@10 and NDCG@10 (≥ 3★ is a hit); share of hits under 2,000 votes and catalog coverage;
-  overlap between consecutive pools.
+  overlap between consecutive refills (mean Jaccard of each refill's gathered candidates, exclusions
+  included, logged in `recommendation_refill`).
 - Baseline: the v2 engine is measured first; every child PR reports before/after.
 - Gate: a new model goes live only if hit rate does not drop and NDCG improves; otherwise the previous
   version stays active.
+
+### Baseline (v2, 2026-12-27)
+
+```
+v2 baseline — 546 held-out hits (5-fold, 100 sampled unseen films each)
+  hit rate@10   0.366
+  NDCG@10       0.193
+  deep cuts     0.190
+  coverage      0.224
+  pool overlap  n/a (0 refill(s) logged, need 2)
+```
+
+Reference scorers on the same split:
+
+| Scorer | hit rate@10 | NDCG@10 | deep cuts |
+|---|---|---|---|
+| Fixed arbitrary order | 0.071 | 0.030 | 0.410 |
+| Most votes first | 0.353 | 0.188 | 0.000 |
+| v2 taste fit | 0.366 | 0.193 | 0.190 |
+
+v2 barely beats "most votes first" on hits; its edge is deep cuts. v2 ranks by rating
+(median rank out of 101, before the 2026-12-27 seen session): 5★ 4, 4.5★ 11.5, 4★ 25.5, 3.5★ 29, 3★ 63,
+but 2–2.5★ films land at 25–32 (Rocky V ranks 1st). A 15-film seen-session spot check agreed: v2 placed the
+films seen at a median rank of 5, but its two top picks were 3.5★ (Rocky II, Titanic) and the 4.5★ Creed came
+11th. Pool overlap fills in once two refills run on a deployed build.
 
 ## 7. Failure handling
 

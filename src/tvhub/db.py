@@ -195,11 +195,16 @@ CREATE TABLE IF NOT EXISTS tmdb_miss (
     key             TEXT PRIMARY KEY,
     fetched_at      TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS recommendation_refill (
+    id              INTEGER PRIMARY KEY,
+    created_at      TEXT NOT NULL,
+    candidates      TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 
 def _migrate_v7(conn: Any) -> None:
@@ -413,12 +418,21 @@ def _migrate_v16(conn: Any) -> None:
     conn.execute("UPDATE schema_version SET version = 16")
 
 
+def _migrate_v17(conn: Any) -> None:
+    """Log each refill's gathered TMDB ids, before exclusions, to measure pool freshness (#188)."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS recommendation_refill "
+        "(id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, candidates TEXT NOT NULL)"
+    )
+    conn.execute("UPDATE schema_version SET version = 17")
+
+
 # Forward migrations, keyed by the schema version they bring the database TO.
 # To add a migration, bump SCHEMA_VERSION and add an entry here; init_schema runs every entry
 # above the database's current version in order. Each migration must update schema_version itself.
 MIGRATIONS: dict[int, Callable[[Any], None]] = {
     7: _migrate_v7, 8: _migrate_v8, 9: _migrate_v9, 10: _migrate_v10, 11: _migrate_v11, 12: _migrate_v12,
-    13: _migrate_v13, 14: _migrate_v14, 15: _migrate_v15, 16: _migrate_v16,
+    13: _migrate_v13, 14: _migrate_v14, 15: _migrate_v15, 16: _migrate_v16, 17: _migrate_v17,
 }
 
 

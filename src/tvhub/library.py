@@ -408,6 +408,23 @@ def count_diary(conn: sqlite3.Connection) -> int:
     return conn.execute("SELECT COUNT(*) FROM diary_entry WHERE lb_sync_state != 'deleted'").fetchone()[0]
 
 
+def rated_history(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """One row per diary film with a tmdb_id: latest non-null rating, liked, abandoned."""
+    return conn.execute(
+        """SELECT f.tmdb_id,
+                  (SELECT d2.rating FROM diary_entry d2
+                    WHERE d2.film_id = f.id AND d2.rating IS NOT NULL
+                      AND d2.lb_sync_state != 'deleted'
+                    ORDER BY d2.watched_date DESC, d2.id DESC LIMIT 1) AS rating,
+                  MAX(d.liked) AS liked,
+                  MAX(CASE WHEN ',' || COALESCE(d.tags, '') || ',' LIKE '%,abandoned,%' THEN 1 ELSE 0 END)
+                    AS abandoned
+           FROM diary_entry d JOIN film f ON f.id = d.film_id
+           WHERE d.lb_sync_state != 'deleted' AND f.tmdb_id IS NOT NULL
+           GROUP BY f.id"""
+    ).fetchall()
+
+
 def watched_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """One row per diary film: tmdb_id, title, year, latest non-null rating, liked if any entry is."""
     return conn.execute(
@@ -1281,6 +1298,22 @@ def drop_stale_pool(conn: sqlite3.Connection, before: str) -> int:
     return conn.execute(
         "DELETE FROM recommendation_pool WHERE gathered_at < ?", (before,)
     ).rowcount
+
+
+def log_refill(conn: sqlite3.Connection, now: str, tmdb_ids: Iterable[int]) -> None:
+    """Record every candidate a refill gathered, exclusions included, for `tvhub reco eval`."""
+    conn.execute(
+        "INSERT INTO recommendation_refill (created_at, candidates) VALUES (?, ?)",
+        (now, json.dumps(sorted(tmdb_ids))),
+    )
+
+
+def refill_candidates(conn: sqlite3.Connection, limit: int = 10) -> list[list[int]]:
+    """The last `limit` refills' gathered TMDB ids, oldest first."""
+    rows = conn.execute(
+        "SELECT candidates FROM recommendation_refill ORDER BY id DESC LIMIT ?", (limit,)
+    ).fetchall()
+    return [json.loads(r["candidates"]) for r in reversed(rows)]
 
 
 def pool_film_ids(conn: sqlite3.Connection) -> set[int]:
