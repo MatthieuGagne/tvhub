@@ -64,14 +64,16 @@ def providers(config: Config) -> Providers:
     )
 
 
+def _make_sync(config: Config, target: Database, client: Letterboxd, *, sandbox: bool) -> Sync:
+    return Sync(target.connect, client, utcnow, enabled=config.letterboxd_sync, sandbox=sandbox)
+
+
 def sync(config: Config, *, sandbox: bool) -> Sync:
-    target = database(config, sandbox=sandbox)
-    return Sync(target.connect, letterboxd(config), utcnow, enabled=config.letterboxd_sync, sandbox=sandbox)
+    return _make_sync(config, database(config, sandbox=sandbox), letterboxd(config), sandbox=sandbox)
 
 
 def hub(config: Config, *, sandbox: bool) -> Hub:
+    target = database(config, sandbox=sandbox)
+    services = providers(config)
     settings = HubSettings(recommend=config.recommend, roku_mode=config.roku_mode)
-    return Hub(
-        database(config, sandbox=sandbox), providers(config), settings,
-        sync=sync(config, sandbox=sandbox),
-    )
+    return Hub(target, services, settings, sync=_make_sync(config, target, services.letterboxd, sandbox=sandbox))

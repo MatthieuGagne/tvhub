@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from . import syncstate
 from .errors import SandboxNotSynced, SyncDisabled
 from .letterboxd import LbdError, LbdMissing
-from .lbsync import LetterboxdWriter, NotOnLetterboxd, _lid
+from .lbsync import LetterboxdWriter, NotOnLetterboxd, entry_lid
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +35,10 @@ class Sync:
         self.sandbox = sandbox
         self.writer = LetterboxdWriter(connect, letterboxd)
 
+    @property
+    def available(self) -> bool:
+        return self.enabled and not self.sandbox
+
     def _require_sync(self) -> None:
         if self.sandbox:
             raise SandboxNotSynced("the Sandbox is never synced to Letterboxd; run without --sandbox")
@@ -44,7 +48,7 @@ class Sync:
     def status(self) -> dict:
         with self.connect() as conn:
             counts = syncstate.counts(conn)
-        return {"enabled": self.enabled and not self.sandbox, "counts": counts}
+        return {"enabled": self.available, "counts": counts}
 
     def backfill_ids(self, *, dry_run: bool = False) -> BackfillReport:
         self._require_sync()
@@ -129,7 +133,7 @@ class Sync:
             report.planned += [row["id"] for row in changes]
             return
         no_id_error = "no Letterboxd entry id"
-        if any(row["lb_synced_at"] and _lid(row["lb_entry_id"]) is None for row in changes):
+        if any(row["lb_synced_at"] and entry_lid(row["lb_entry_id"]) is None for row in changes):
             try:
                 self.backfill_ids()
             except LbdMissing:
@@ -158,7 +162,7 @@ class Sync:
 
     def _apply_change(self, row, report: SyncReport, no_id_error: str) -> str | None:
         reached = row["lb_synced_at"] is not None
-        lid = _lid(row["lb_entry_id"])
+        lid = entry_lid(row["lb_entry_id"])
         if reached and lid is None:
             return no_id_error
         if row["lb_sync_state"] == "deleted":
@@ -177,7 +181,7 @@ class Sync:
         return None
 
     def diary_changed(self) -> None:
-        if not self.enabled or self.sandbox:
+        if not self.available:
             return
         try:
             report = self.run()

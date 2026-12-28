@@ -34,7 +34,7 @@ def _short_link(lid: str) -> str:
     return f"{_SHORT_LINK_PREFIX}{lid}"
 
 
-def _lid(lb_entry_id: str | None) -> str | None:
+def entry_lid(lb_entry_id: str | None) -> str | None:
     """The boxd.it code, which is the id Letterboxd's entry API takes."""
     lid = (lb_entry_id or "").strip().removeprefix(_SHORT_LINK_PREFIX).strip("/")
     return lid or None

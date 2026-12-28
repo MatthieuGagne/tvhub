@@ -838,7 +838,7 @@ class Hub:
         self, item_id: int, status: Literal["seen", "not_seen", "dismissed"], req: LogRequest | None = None
     ) -> dict:
         result = self.recommender.feedback(item_id, status, req)
-        if status == "seen":
+        if result.get("diary_entry_id") is not None:
             self._diary_changed()
         return result
 
