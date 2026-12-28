@@ -34,6 +34,8 @@ def test_build_writes_crowd_and_content_and_activates(tmp_path):
         report = build(conn, tmdb, FakeEmbedder(), zip_path, "2026-12-27T00:00:00+00:00", min_ratings=10, k=1, lam=1.0)
         assert art.active_version(conn) == report.version
         assert report.crowd_films == 4 and report.content_films == 5
+        again = build(conn, tmdb, FakeEmbedder(), zip_path, "2026-12-28T00:00:00+00:00", min_ratings=10, k=1, lam=1.0)
+        assert again.version == report.version
         crowd, content = art.neighbors(conn, 101)
         assert crowd[0][0] == 102
         assert content[0][0] in (102, 900)

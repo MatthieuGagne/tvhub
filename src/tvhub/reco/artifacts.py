@@ -1,4 +1,4 @@
-"""Versioned v3 artifacts in the database: packed neighbour lists and film embeddings."""
+"""v3 recommendation artifacts stored in the database: packed neighbour lists and film embeddings."""
 
 import sqlite3
 from collections.abc import Iterable
@@ -32,12 +32,6 @@ def unpack_vector(blob: bytes) -> np.ndarray:
     return np.frombuffer(blob, dtype="<f2").astype(np.float32)
 
 
-def create_version(conn: sqlite3.Connection, now: str) -> int:
-    cur = conn.execute("INSERT INTO reco_version (created_at) VALUES (?)", (now,))
-    conn.commit()
-    return int(cur.lastrowid)
-
-
 def _insert(conn: sqlite3.Connection, sql: str, width: int, rows: Iterable[tuple]) -> None:
     batch: list[tuple] = []
 
@@ -52,35 +46,87 @@ def _insert(conn: sqlite3.Connection, sql: str, width: int, rows: Iterable[tuple
         if len(batch) >= _CHUNK:
             flush()
     flush()
-    conn.commit()
 
 
-def write_neighbors(conn: sqlite3.Connection, version: int, rows: Iterable[tuple[int, bytes | None, bytes | None]]) -> None:
-    _insert(
-        conn,
-        "INSERT OR REPLACE INTO film_neighbor (tmdb_id, version, crowd, content) VALUES {rows}",
-        4,
-        ((tmdb_id, version, crowd, content) for tmdb_id, crowd, content in rows),
-    )
+def _sync(
+    conn: sqlite3.Connection,
+    table: str,
+    sql: str,
+    width: int,
+    changed: Iterable[tuple],
+    removed: list[int],
+) -> None:
+    _insert(conn, sql, width, changed)
+    for start in range(0, len(removed), _CHUNK):
+        chunk = removed[start:start + _CHUNK]
+        placeholders = ", ".join(["?"] * len(chunk))
+        conn.execute(f"DELETE FROM {table} WHERE tmdb_id IN ({placeholders})", chunk)
 
 
-def write_embeddings(conn: sqlite3.Connection, version: int, rows: Iterable[tuple[int, bytes]]) -> None:
-    _insert(
-        conn,
-        "INSERT OR REPLACE INTO film_embedding (tmdb_id, version, vector) VALUES {rows}",
-        3,
-        ((tmdb_id, version, vector) for tmdb_id, vector in rows),
-    )
-
-
-def activate(conn: sqlite3.Connection, version: int) -> None:
+def _new_version(conn: sqlite3.Connection, now: str) -> int:
+    cur = conn.execute("INSERT INTO reco_version (created_at) VALUES (?)", (now,))
+    version = int(cur.lastrowid)
     conn.execute(
         "INSERT INTO reco_active (id, version) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET version = excluded.version",
         (version,),
     )
-    conn.execute("DELETE FROM film_neighbor WHERE version != ?", (version,))
-    conn.execute("DELETE FROM film_embedding WHERE version != ?", (version,))
+    return version
+
+
+def apply(
+    conn: sqlite3.Connection,
+    neighbors: Iterable[tuple[int, bytes | None, bytes | None]],
+    embeddings: Iterable[tuple[int, bytes]],
+    now: str,
+) -> int:
+    """Write only changed rows and bump the active version when anything changed.
+
+    One transaction, so readers see the old complete set until the commit.
+    """
     conn.commit()
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        new_neighbors = {int(i): (crowd, content) for i, crowd, content in neighbors}
+        new_embeddings = {int(i): vector for i, vector in embeddings}
+        old_neighbors = {
+            int(r[0]): (r[1], r[2])
+            for r in conn.execute("SELECT tmdb_id, crowd, content FROM film_neighbor").fetchall()
+        }
+        old_embeddings = {
+            int(r[0]): r[1]
+            for r in conn.execute("SELECT tmdb_id, vector FROM film_embedding").fetchall()
+        }
+
+        changed_neighbors = [
+            (i, crowd, content)
+            for i, (crowd, content) in new_neighbors.items()
+            if old_neighbors.get(i) != (crowd, content)
+        ]
+        changed_embeddings = [
+            (i, vector) for i, vector in new_embeddings.items() if old_embeddings.get(i) != vector
+        ]
+        removed_neighbors = sorted(old_neighbors.keys() - new_neighbors.keys())
+        removed_embeddings = sorted(old_embeddings.keys() - new_embeddings.keys())
+        changed = bool(changed_neighbors or changed_embeddings or removed_neighbors or removed_embeddings)
+        current = active_version(conn)
+        version = _new_version(conn, now) if changed or current is None else current
+        _sync(
+            conn,
+            "film_neighbor",
+            "INSERT OR REPLACE INTO film_neighbor (tmdb_id, crowd, content) VALUES {rows}",
+            3,
+            changed_neighbors,
+            removed_neighbors,
+        )
+        _sync(
+            conn,
+            "film_embedding",
+            "INSERT OR REPLACE INTO film_embedding (tmdb_id, vector) VALUES {rows}",
+            2,
+            changed_embeddings,
+            removed_embeddings,
+        )
+        return version
 
 
 def active_version(conn: sqlite3.Connection) -> int | None:
@@ -89,44 +135,35 @@ def active_version(conn: sqlite3.Connection) -> int | None:
 
 
 def crowd_catalog(conn: sqlite3.Connection) -> list[int]:
-    """Films with crowd neighbours in the active version, sorted: the frozen MovieLens catalog."""
+    """Films with crowd neighbours, sorted: the frozen MovieLens catalog."""
     rows = conn.execute(
-        "SELECT n.tmdb_id FROM film_neighbor n JOIN reco_active a ON a.version = n.version "
-        "WHERE n.crowd IS NOT NULL ORDER BY n.tmdb_id"
+        "SELECT tmdb_id FROM film_neighbor WHERE crowd IS NOT NULL ORDER BY tmdb_id"
     ).fetchall()
     return [r[0] for r in rows]
 
 
 def neighbors(conn: sqlite3.Connection, tmdb_id: int) -> tuple[list[tuple[int, float]], list[tuple[int, float]]] | None:
-    row = conn.execute(
-        "SELECT n.crowd, n.content FROM film_neighbor n JOIN reco_active a ON a.version = n.version "
-        "WHERE n.tmdb_id = ?",
-        (tmdb_id,),
-    ).fetchone()
+    row = conn.execute("SELECT crowd, content FROM film_neighbor WHERE tmdb_id = ?", (tmdb_id,)).fetchone()
     if row is None:
         return None
     return unpack_neighbors(row[0]), unpack_neighbors(row[1])
 
 
-def put_content_neighbors(
-    conn: sqlite3.Connection, version: int, tmdb_id: int, content: bytes, vector: bytes
-) -> None:
+def put_content_neighbors(conn: sqlite3.Connection, tmdb_id: int, content: bytes, vector: bytes) -> None:
     conn.execute(
-        "INSERT INTO film_neighbor (tmdb_id, version, crowd, content) VALUES (?, ?, NULL, ?) "
-        "ON CONFLICT(tmdb_id, version) DO UPDATE SET content = excluded.content",
-        (tmdb_id, version, content),
+        "INSERT INTO film_neighbor (tmdb_id, crowd, content) VALUES (?, NULL, ?) "
+        "ON CONFLICT(tmdb_id) DO UPDATE SET content = excluded.content",
+        (tmdb_id, content),
     )
     conn.execute(
-        "INSERT OR REPLACE INTO film_embedding (tmdb_id, version, vector) VALUES (?, ?, ?)",
-        (tmdb_id, version, vector),
+        "INSERT OR REPLACE INTO film_embedding (tmdb_id, vector) VALUES (?, ?)",
+        (tmdb_id, vector),
     )
     conn.commit()
 
 
 def all_embeddings(conn: sqlite3.Connection) -> tuple[np.ndarray, np.ndarray]:
-    rows = conn.execute(
-        "SELECT e.tmdb_id, e.vector FROM film_embedding e JOIN reco_active a ON a.version = e.version"
-    ).fetchall()
+    rows = conn.execute("SELECT tmdb_id, vector FROM film_embedding").fetchall()
     ids = np.array([r[0] for r in rows], dtype=np.int64)
     matrix = np.frombuffer(b"".join(r[1] for r in rows), dtype="<f2").reshape(-1, DIMS).astype(np.float32)
     return ids, matrix

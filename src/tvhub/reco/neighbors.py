@@ -47,7 +47,7 @@ class Neighbors:
     def _for_film(self, conn: sqlite3.Connection, tmdb_id: int) -> NeighborSet:
         row = conn.execute(
             "SELECT a.version, n.crowd, n.content FROM reco_active a "
-            "LEFT JOIN film_neighbor n ON n.version = a.version AND n.tmdb_id = ? "
+            "LEFT JOIN film_neighbor n ON n.tmdb_id = ? "
             "WHERE a.id = 1",
             (tmdb_id,),
         ).fetchone()
@@ -110,7 +110,7 @@ class Neighbors:
                 idx, score = top_k_cosine(vector, matrix, NEIGHBOR_K, exclude_self=False)
                 neighbor_ids = ids[idx[0]]
                 art.put_content_neighbors(
-                    conn, version, tmdb_id, art.pack_neighbors(neighbor_ids, score[0]), art.pack_vector(vector[0])
+                    conn, tmdb_id, art.pack_neighbors(neighbor_ids, score[0]), art.pack_vector(vector[0])
                 )
             # Keep the cache in step with the stored vector instead of re-reading every embedding.
             self._matrix = (version, np.append(all_ids[keep], tmdb_id), np.vstack([matrix, vector]))

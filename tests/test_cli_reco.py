@@ -22,10 +22,13 @@ def _setup(tmp_path, refills, *, build=True):
             library.put_tmdb_meta(conn, metas, "2026-12-27T00:00:00+00:00")
             if build:
                 # Films 30-39 have metadata but no crowd neighbours: outside the eval catalog.
-                version = artifacts.create_version(conn, "2026-12-27T00:00:00+00:00")
                 blob = artifacts.pack_neighbors(np.array([1]), np.array([1.0]))
-                artifacts.write_neighbors(conn, version, [(t, blob if t < 30 else None, None) for t in range(1, 40)])
-                artifacts.activate(conn, version)
+                artifacts.apply(
+                    conn,
+                    [(t, blob if t < 30 else None, None) for t in range(1, 40)],
+                    [],
+                    "2026-12-27T00:00:00+00:00",
+                )
             for ids in refills:
                 library.log_refill(conn, "2026-12-27T00:00:00+00:00", ids)
     finally:
@@ -58,3 +61,37 @@ def test_reco_eval_needs_an_active_version(tmp_path):
 def test_reco_eval_pool_overlap_needs_two_refills(tmp_path, capsys):
     main(["--config", str(_setup(tmp_path, [[1, 2]])), "reco", "eval"])
     assert "pool overlap  n/a (1 refill(s) logged, need 2)" in capsys.readouterr().out
+
+
+def test_reco_build_defaults_to_sandbox_and_accepts_live(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from tvhub import wiring
+    from tvhub.reco.build import BuildReport
+
+    seen = []
+
+    class FakeDatabase:
+        @contextmanager
+        def connect(self):
+            yield object()
+
+    def fake_database(config, *, sandbox):
+        seen.append(sandbox)
+        return FakeDatabase()
+
+    monkeypatch.setattr(wiring, "database", fake_database)
+    monkeypatch.setattr(wiring, "tmdb", lambda config: object())
+    monkeypatch.setattr("tvhub.reco.build.build", lambda *a, **k: BuildReport(1, 0, 0, 0))
+    monkeypatch.setattr("tvhub.reco.embed.FastEmbedder", lambda: object())
+    cfg = _setup(tmp_path, [], build=False)
+    movielens = tmp_path / "ml.zip"
+    movielens.write_bytes(b"")
+    main(["--config", str(cfg), "reco", "build", "--movielens", str(movielens)])
+    main(["--config", str(cfg), "reco", "build", "--movielens", str(movielens), "--live"])
+    assert seen == [True, False]
+
+
+def test_reco_build_rejects_live_with_sandbox(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        main(["--config", str(_setup(tmp_path, [], build=False)), "reco", "build", "--sandbox", "--live"])
+    assert "--live and --sandbox cannot be combined" in capsys.readouterr().err

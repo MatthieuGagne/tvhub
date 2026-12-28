@@ -1,4 +1,7 @@
+import sqlite3
+
 import numpy as np
+import pytest
 
 from tvhub import db, library
 from tvhub.library import FilmMeta
@@ -19,20 +22,62 @@ def test_vector_round_trip():
     assert np.allclose(art.unpack_vector(art.pack_vector(v)), v, atol=1e-3)
 
 
-def test_activate_switches_and_prunes(tmp_path):
+def test_apply_updates_only_on_change_and_deletes_removed(tmp_path):
     conn = db.connect(tmp_path / "a.db")
     try:
-        v1 = art.create_version(conn, "2026-12-01T00:00:00+00:00")
-        art.write_neighbors(conn, v1, [(1, art.pack_neighbors(np.array([2]), np.array([0.5])), None)])
-        art.activate(conn, v1)
-        v2 = art.create_version(conn, "2026-12-08T00:00:00+00:00")
-        art.write_neighbors(conn, v2, [(1, art.pack_neighbors(np.array([3]), np.array([0.7])), None)])
-        assert art.neighbors(conn, 1)[0][0][0] == 2  # v1 still active while v2 is written
-        art.activate(conn, v2)
+        v1 = art.apply(
+            conn,
+            [(1, art.pack_neighbors(np.array([2]), np.array([0.5])), None)],
+            [(1, art.pack_vector(np.ones(384, dtype=np.float32)))],
+            "2026-12-01T00:00:00+00:00",
+        )
+        assert art.active_version(conn) == v1
+        assert art.neighbors(conn, 1)[0][0][0] == 2
+
+        same = art.apply(
+            conn,
+            [(1, art.pack_neighbors(np.array([2]), np.array([0.5])), None)],
+            [(1, art.pack_vector(np.ones(384, dtype=np.float32)))],
+            "2026-12-08T00:00:00+00:00",
+        )
+        assert same == v1
+
+        v2 = art.apply(
+            conn,
+            [(1, art.pack_neighbors(np.array([3]), np.array([0.7])), None)],
+            [(1, art.pack_vector(np.ones(384, dtype=np.float32)))],
+            "2026-12-08T00:00:00+00:00",
+        )
+        assert v2 != v1
         assert art.active_version(conn) == v2
         assert art.neighbors(conn, 1)[0][0][0] == 3
-        assert conn.execute("SELECT COUNT(*) FROM film_neighbor").fetchone()[0] == 1
         assert art.neighbors(conn, 99) is None
+
+        art.apply(conn, [], [], "2026-12-15T00:00:00+00:00")
+        assert art.neighbors(conn, 1) is None
+        assert conn.execute("SELECT COUNT(*) FROM film_embedding").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_apply_rolls_back_when_a_write_fails(tmp_path):
+    conn = db.connect(tmp_path / "a.db")
+    try:
+        v1 = art.apply(
+            conn,
+            [(1, art.pack_neighbors(np.array([2]), np.array([0.5])), None)],
+            [(1, art.pack_vector(np.ones(384, dtype=np.float32)))],
+            "2026-12-01T00:00:00+00:00",
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            art.apply(
+                conn,
+                [(1, art.pack_neighbors(np.array([3]), np.array([0.7])), None)],
+                [(1, None)],
+                "2026-12-08T00:00:00+00:00",
+            )
+        assert art.active_version(conn) == v1
+        assert art.neighbors(conn, 1)[0][0][0] == 2
     finally:
         conn.close()
 
@@ -40,11 +85,14 @@ def test_activate_switches_and_prunes(tmp_path):
 def test_on_demand_content_keeps_crowd(tmp_path):
     conn = db.connect(tmp_path / "a.db")
     try:
-        v = art.create_version(conn, "2026-12-01T00:00:00+00:00")
-        art.write_neighbors(conn, v, [(1, art.pack_neighbors(np.array([2]), np.array([0.5])), None)])
-        art.activate(conn, v)
+        art.apply(
+            conn,
+            [(1, art.pack_neighbors(np.array([2]), np.array([0.5])), None)],
+            [],
+            "2026-12-01T00:00:00+00:00",
+        )
         vec = art.pack_vector(np.ones(384, dtype=np.float32))
-        art.put_content_neighbors(conn, v, 1, art.pack_neighbors(np.array([4]), np.array([0.8])), vec)
+        art.put_content_neighbors(conn, 1, art.pack_neighbors(np.array([4]), np.array([0.8])), vec)
         crowd, content = art.neighbors(conn, 1)
         assert crowd[0][0] == 2 and content[0][0] == 4
         ids, matrix = art.all_embeddings(conn)

@@ -30,12 +30,14 @@ def setup(tmp_path, embedder_factory):
     for tmdb_id, kw in ((101, "zombie"), (102, "romance"), (900, "zombie")):
         tmdb.movies[tmdb_id] = make_details(tmdb_id, f"F{tmdb_id}", 2000, keywords=((1, kw),))
     conn = db.connect(path)
-    v = art.create_version(conn, "2026-12-01T00:00:00+00:00")
     vecs = FakeEmbedder().embed([film_text(make_details(i, "x", 2000, keywords=((1, kw),)))
                                  for i, kw in ((101, "zombie"), (102, "romance"))])
-    art.write_embeddings(conn, v, [(101, art.pack_vector(vecs[0])), (102, art.pack_vector(vecs[1]))])
-    art.write_neighbors(conn, v, [(101, art.pack_neighbors(np.array([555]), np.array([0.9])), None)])
-    art.activate(conn, v)
+    art.apply(
+        conn,
+        [(101, art.pack_neighbors(np.array([555]), np.array([0.9])), None)],
+        [(101, art.pack_vector(vecs[0])), (102, art.pack_vector(vecs[1]))],
+        "2026-12-01T00:00:00+00:00",
+    )
     conn.close()
     return Neighbors(sessions(path), tmdb, embedder_factory), tmdb
 
