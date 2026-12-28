@@ -20,6 +20,7 @@ from tvhub.letterboxd import Letterboxd
 from tvhub.models import LogRequest, SearchHit, StreamOffer
 from tvhub.reco import artifacts as art
 from tvhub.reco.embed import film_text
+from tvhub.reco.neighbors import Neighbors
 from tvhub.roku import Roku
 from tvhub.tmdb import TmdbMovie
 
@@ -55,7 +56,7 @@ def make_meta(tmdb_id: int, keyword: int = 1) -> library.FilmMeta:
     )
 
 
-def make_client(tmp_path: Path, *, embedder=None, justwatch=None):
+def make_client(tmp_path: Path, *, justwatch=None):
     tmdb = StubTmdb()
     fake = FakeRoku()
     hub = Hub(
@@ -67,7 +68,6 @@ def make_client(tmp_path: Path, *, embedder=None, justwatch=None):
         now=lambda: NOW,
         sleep=lambda s: None,
         tmdb=tmdb,
-        embedder=embedder,
     )
     hub.startup()
     return TestClient(create_app(hub)), hub, tmdb
@@ -258,8 +258,10 @@ def test_justwatch_failure_is_null_and_no_services_is_empty(tmp_path: Path) -> N
 
 def test_brand_new_tmdb_id_is_supported(tmp_path: Path) -> None:
     fake = FakeEmbedder()
-    client, hub, tmdb = make_client(tmp_path, embedder=lambda: fake)
+    client, hub, tmdb = make_client(tmp_path)
+    hub.neighbors = Neighbors(hub._db, tmdb, lambda: fake)
     with hub._db() as conn:
+        source = add_film(conn, 500)
         for tmdb_id in range(201, 205):
             add_film(conn, tmdb_id)
             library.put_tmdb_meta(conn, [make_meta(tmdb_id)], NOW)
@@ -276,7 +278,7 @@ def test_brand_new_tmdb_id_is_supported(tmp_path: Path) -> None:
         )
         art.activate(conn, version)
 
-    response = client.get("/api/films/tmdb/500/similar")
+    response = client.get(f"/api/films/{source}/similar")
     assert response.status_code == 200
     body = response.json()
     assert body["seen"] is False

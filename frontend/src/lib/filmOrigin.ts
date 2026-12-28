@@ -8,21 +8,24 @@ export type FilmOrigin =
   | { kind: 'results' }
   | { kind: 'nowplaying' }
   | { kind: 'toutv' }
-  | { kind: 'similar' };
+  | { kind: 'similar'; name: string };
 
-const ORIGIN_LABEL: Record<Exclude<FilmOrigin, { kind: 'playlist' }>['kind'], string> = {
+const ORIGIN_LABEL: Record<
+  Exclude<FilmOrigin, { kind: 'playlist' } | { kind: 'similar' }>['kind'],
+  string
+> = {
   diary: 'Diary',
   recommended: 'Recommended',
   results: 'Results',
   nowplaying: 'Now Playing',
   toutv: 'TOU.TV',
-  similar: 'Film',
 };
 
 /** The Back button text for a film opened from `origin`; null when there is nowhere to go back to. */
 export function originLabel(origin: FilmOrigin | null | undefined): string | null {
   if (!origin) return null;
   if (origin.kind === 'playlist') return `← ${origin.name.trim() || 'Playlist'}`;
+  if (origin.kind === 'similar') return `← ${origin.name.trim() || 'Film'}`;
   return `← ${ORIGIN_LABEL[origin.kind]}`;
 }
 

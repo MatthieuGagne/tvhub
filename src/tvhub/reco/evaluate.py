@@ -6,22 +6,20 @@ day), so the split is a seeded random k-fold over rated films rather than a rece
 
 import math
 import random
-from collections.abc import Callable, Sequence
+import sqlite3
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
+from .. import library
 from ..library import FilmMeta
 from ..taste import DiaryFilm, build_weights, normalized_fits
 from .labels import is_hit
 
 DEEP_CUT_VOTES = 2000
-
-
-@dataclass(frozen=True)
-class HistoryFilm:
-    meta: FilmMeta
-    rating: float | None
-    liked: bool
-    abandoned: bool
+N_FOLDS = 5
+NEGATIVES = 100
+K = 10
+SEED = 0
 
 
 @dataclass(frozen=True)
@@ -33,12 +31,37 @@ class Metrics:
     positives: int
 
 
-Scorer = Callable[[Sequence[HistoryFilm], Sequence[FilmMeta]], dict[int, float]]
+Scorer = Callable[[Sequence[DiaryFilm]], Callable[[Sequence[FilmMeta]], dict[int, float]]]
+
+
+def diary_films(rows: Sequence[sqlite3.Row], metas: Mapping[int, FilmMeta]) -> list[DiaryFilm]:
+    return [
+        DiaryFilm(metas[row["tmdb_id"]], row["rating"], bool(row["liked"]), abandoned=bool(row["abandoned"]))
+        for row in rows
+        if row["tmdb_id"] in metas
+    ]
+
+
+def load_history(conn: sqlite3.Connection) -> list[DiaryFilm]:
+    rows = library.rated_history(conn)
+    metas = library.get_tmdb_meta(conn, [r["tmdb_id"] for r in rows])
+    return diary_films(rows, metas)
+
+
+def load_catalog(conn: sqlite3.Connection) -> list[FilmMeta]:
+    """Negatives come from the MovieLens catalog, not tmdb_meta, which grows with every build and lookup."""
+    from . import artifacts
+
+    ids = artifacts.crowd_catalog(conn)
+    if not ids:
+        raise SystemExit("error: no active reco version; run `tvhub reco build` first")
+    metas = library.get_tmdb_meta(conn, ids)
+    return [metas[i] for i in ids if i in metas]
 
 
 def folds(
-    history: Sequence[HistoryFilm], k: int = 5, seed: int = 0
-) -> list[tuple[list[HistoryFilm], list[HistoryFilm]]]:
+    history: Sequence[DiaryFilm], k: int = N_FOLDS, seed: int = SEED
+) -> list[tuple[list[DiaryFilm], list[DiaryFilm]]]:
     """Seeded k-fold split: every film is held out exactly once, trained on the other folds."""
     order = sorted(history, key=lambda f: f.meta.tmdb_id)
     random.Random(seed).shuffle(order)
@@ -47,14 +70,14 @@ def folds(
 
 
 def evaluate(
-    history: Sequence[HistoryFilm],
+    history: Sequence[DiaryFilm],
     catalog: Sequence[FilmMeta],
     scorer: Scorer,
     *,
-    n_folds: int = 5,
-    negatives: int = 100,
-    k: int = 10,
-    seed: int = 0,
+    n_folds: int = N_FOLDS,
+    negatives: int = NEGATIVES,
+    k: int = K,
+    seed: int = SEED,
 ) -> Metrics:
     seen = {f.meta.tmdb_id for f in history}
     pool = [m for m in catalog if m.tmdb_id not in seen]
@@ -64,13 +87,14 @@ def evaluate(
     ranked: set[int] = set()
     top: set[int] = set()
     for train, holdout in folds(history, n_folds, seed):
+        score = scorer(train)
         for f in holdout:
             if not is_hit(f.rating) or f.abandoned:
                 continue
             n += 1
             sample = rng.sample(pool, min(negatives, len(pool)))
             candidates = [f.meta, *sample]
-            scores = scorer(train, candidates)
+            scores = score(candidates)
             # Ties rank the held-out film last, so a flat scorer cannot score hits by accident.
             order = sorted(candidates, key=lambda m: (-scores.get(m.tmdb_id, 0.0), m.tmdb_id == f.meta.tmdb_id))
             ranked.update(m.tmdb_id for m in candidates)
@@ -97,9 +121,11 @@ def pool_overlap(batches: Sequence[Sequence[int]]) -> float | None:
     return sum(len(set(a) & set(b)) / len(set(a) | set(b)) for a, b in pairs) / len(pairs)
 
 
-def v2_scorer(train: Sequence[HistoryFilm], candidates: Sequence[FilmMeta]) -> dict[int, float]:
+def v2_scorer(train: Sequence[DiaryFilm]) -> Callable[[Sequence[FilmMeta]], dict[int, float]]:
     """The v2 engine's code score: diary taste fit, rescaled 0–100 over the candidates."""
-    weights = build_weights(
-        [DiaryFilm(f.meta, f.rating, f.liked, abandoned=f.abandoned) for f in train]
-    )
-    return normalized_fits(list(candidates), weights)
+    weights = build_weights(train)
+
+    def score(candidates: Sequence[FilmMeta]) -> dict[int, float]:
+        return normalized_fits(list(candidates), weights)
+
+    return score

@@ -221,8 +221,7 @@
       {#key detail.film.id}
         <SimilarFilms
           filmId={detail.film.id}
-          tmdbId={detail.film.tmdb_id}
-          onopen={(open) => onopenfilm(open, { kind: 'similar' })}
+          onopen={(open) => onopenfilm(open, { kind: 'similar', name: detail.film.title })}
         />
       {/key}
     {:else if film.loading}

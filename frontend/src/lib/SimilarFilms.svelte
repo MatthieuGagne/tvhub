@@ -5,33 +5,33 @@
 
   let {
     filmId,
-    tmdbId,
     onopen,
   }: {
     filmId: number | null;
-    tmdbId: number | null;
     onopen: (open: FilmOpen) => void;
   } = $props();
 
-  let data = $state<FilmSimilar | null>(null);
+  // undefined = loading, null = failed/none, object = loaded.
+  let data = $state<FilmSimilar | null | undefined>(undefined);
+  const loading = $derived(data === undefined);
 
   // Loaded after the film page: the page renders immediately and this fills in when the request returns.
   $effect(() => {
     const id = filmId;
-    const tmdb = tmdbId;
     let cancelled = false;
-    data = null;
+    data = id === null ? null : undefined;
+    if (id === null) {
+      return () => {
+        cancelled = true;
+      };
+    }
     void (async () => {
       try {
-        const result =
-          id !== null
-            ? await api.filmSimilar(id)
-            : tmdb !== null
-              ? await api.filmSimilarByTmdb(tmdb)
-              : null;
+        const result = await api.filmSimilar(id);
         if (!cancelled) data = result;
       } catch {
         // Similar films are optional: never break the film page if the lookup fails.
+        if (!cancelled) data = null;
       }
     })();
     return () => {
@@ -39,6 +39,10 @@
     };
   });
 </script>
+
+{#if loading}
+  <div class="loading similar-loading"><span class="spinner" aria-hidden="true"></span> Finding similar films…</div>
+{/if}
 
 {#if data?.similar.length}
   <section class="similar-block similar-watch">
@@ -76,4 +80,5 @@
 
 <style>
   h2 { font-size: 1.1rem; margin: 0.75rem 0 0.25rem; }
+  .similar-loading { margin-top: 0.75rem; }
 </style>
