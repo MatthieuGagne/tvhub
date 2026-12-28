@@ -23,6 +23,7 @@ def test_gate_requires_ndcg_up_and_hit_rate_not_down():
 
 def test_ranker_scorer_returns_probabilities_in_0_1():
     history = [film(1, 5.0, kw=7), film(2, 1.0, kw=8), film(3, 5.0, kw=7), film(4, 1.0, kw=8)]
-    scorer = ranker_scorer(history, lambda _i: None, this_year=2026)
+    catalog = [meta(i, kw=7) for i in range(50, 70)]
+    scorer = ranker_scorer(history, lambda _i: None, this_year=2026, catalog=catalog)
     scores = scorer([meta(50, kw=7), meta(51, kw=8)])
     assert set(scores) == {50, 51} and all(0.0 <= v <= 1.0 for v in scores.values())

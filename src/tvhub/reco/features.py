@@ -1,6 +1,7 @@
 """Learner features and leave-one-out taste profiles."""
 
 import math
+import random
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -150,4 +151,29 @@ def training_rows_from_labelled(
             continue
         features = film_features(meta, profile, neighbors_of(meta.tmdb_id), this_year=this_year)
         rows.append((features, target, weight))
+    return rows
+
+
+def sampled_training_rows(
+    labelled: Sequence[tuple[FilmMeta, tuple[int, float]]],
+    profile_films: Sequence[DiaryFilm],
+    catalog: Sequence[FilmMeta],
+    neighbors_of: Callable[[int], tuple | None],
+    *,
+    this_year: int,
+    per_film: int = 3,
+    seed: int = 0,
+) -> list[tuple[list[float], int, float]]:
+    """Labelled rows plus sampled unseen catalog negatives (target 0, weight 1.0)."""
+    rows = training_rows_from_labelled(labelled, profile_films, neighbors_of, this_year=this_year)
+    seen = {f.meta.tmdb_id for f in profile_films} | {meta.tmdb_id for meta, _ in labelled}
+    pool = sorted((m for m in catalog if m.tmdb_id not in seen), key=lambda m: m.tmdb_id)
+    n = min(len(labelled) * per_film, len(pool))
+    if n == 0:
+        return rows
+    sampled = random.Random(seed).sample(pool, n)
+    profile = Profile.from_films(profile_films)
+    for meta in sampled:
+        features = film_features(meta, profile, neighbors_of(meta.tmdb_id), this_year=this_year)
+        rows.append((features, 0, 1.0))
     return rows

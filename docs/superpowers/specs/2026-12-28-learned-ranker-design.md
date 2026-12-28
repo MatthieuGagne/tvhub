@@ -50,9 +50,11 @@ own label never reaches its features.
 | Diary ≤ 2★ or abandoned | 0 | 1.0 |
 | Card marked Seen | 1 | 1.0 (seen_session_answer stores no rating) |
 | Card dismissed "weak fit" | 0 | 1.0 |
+| Sampled unseen catalog film (not in diary or feedback) | 0 | 1.0, 3 per labelled film, seed 0 |
 | Dismissed "already known", Maybe later, no feedback | not used | |
 
-A film appearing in the diary and in card feedback is labelled by the diary. The taste weight per film
+Sampled unseen catalog films give the classifier negatives, because diary labels are ~98% positive and without
+them the model is nearly constant. A film appearing in the diary and in card feedback is labelled by the diary. The taste weight per film
 moves from `rating − 3` to `rating − 2.5`; v2 is re-baselined in the same PR so before/after numbers compare
 like with like.
 

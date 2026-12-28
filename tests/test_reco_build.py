@@ -109,11 +109,19 @@ def test_failed_build_keeps_previous_version(tmp_path):
         conn.close()
 
 
-def test_build_trains_and_writes_ranker_model(tmp_path):
+def test_build_trains_and_writes_ranker_model(tmp_path, monkeypatch):
+    from tvhub.reco import ranker
+
+    calls = []
+    real_train = ranker.train
+    monkeypatch.setattr(ranker, "train", lambda rows: calls.append(list(rows)) or real_train(rows))
     conn, tmdb, zip_path = model_fixture(tmp_path)
     try:
         report = build(conn, tmdb, FakeEmbedder(), zip_path, "2026-12-27T00:00:00+00:00", min_ratings=10, k=3, lam=1.0)
         assert report.model is True
+        assert calls and len(calls[-1]) > 22
+        negatives = [r for r in calls[-1] if r[1:] == (0, 1.0)]
+        assert len(negatives) > 10  # diary misses plus sampled unseen catalog films
         model = art.active_model(conn)
         assert model is not None and model["version"] == report.version and model["model"]
         metrics = json.loads(model["metrics"])

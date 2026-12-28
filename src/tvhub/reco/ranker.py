@@ -7,8 +7,9 @@ import numpy as np
 
 from ..library import FilmMeta
 from ..taste import DiaryFilm
+from . import labels
 from .evaluate import Metrics
-from .features import Profile, film_features, training_rows
+from .features import Profile, film_features, sampled_training_rows
 
 PARAMS = {
     "objective": "binary",
@@ -37,8 +38,10 @@ def ranker_scorer(
     neighbors_of: Callable[[int], tuple | None],
     *,
     this_year: int,
+    catalog: Sequence[FilmMeta],
 ) -> Callable[[Sequence[FilmMeta]], dict[int, float]]:
-    rows = training_rows(films, neighbors_of, this_year=this_year)
+    labelled = [(f.meta, label) for f in films if (label := labels.diary_label(f)) is not None]
+    rows = sampled_training_rows(labelled, films, catalog, neighbors_of, this_year=this_year)
     booster = train(rows)
     profile = Profile.from_films(films)
 

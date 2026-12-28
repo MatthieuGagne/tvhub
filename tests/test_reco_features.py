@@ -1,9 +1,11 @@
 import math
 from tvhub.library import FilmMeta
+from tvhub.reco import labels
 from tvhub.reco.features import (
     FEATURE_NAMES,
     Profile,
     film_features,
+    sampled_training_rows,
     training_rows,
     training_rows_from_labelled,
 )
@@ -58,3 +60,23 @@ def test_training_rows_from_labelled_keeps_leave_one_out_and_uses_full_profile_f
     assert feedback[1:] == (0, 1.0)
     idx = {name: i for i, name in enumerate(FEATURE_NAMES)}
     assert feedback[0][idx["crowd_pos_max"]] == 0.8
+
+
+def test_sampled_training_rows_adds_deterministic_unseen_negatives():
+    films = [DiaryFilm(meta(1), 5.0, False), DiaryFilm(meta(2), 2.0, False)]
+    labelled = [(f.meta, labels.diary_label(f)) for f in films]
+    catalog = [meta(i) for i in range(1, 40)]
+    asked = []
+
+    def neighbors_of(tmdb_id):
+        asked.append(tmdb_id)
+        return ([(1, 0.5), (2, 0.3)], [(1, 0.4), (2, 0.2)])
+
+    rows = sampled_training_rows(labelled, films, catalog, neighbors_of, this_year=2026)
+    assert len(rows) == len(labelled) * (1 + 3)
+    assert all(row[1:] == (0, 1.0) for row in rows[len(labelled):])
+    sampled_ids = asked[-6:]
+    assert len(set(sampled_ids)) == 6 and not set(sampled_ids) & {1, 2}
+    asked.clear()
+    again = sampled_training_rows(labelled, films, catalog, neighbors_of, this_year=2026)
+    assert again == rows and asked[-6:] == sampled_ids

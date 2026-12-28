@@ -50,7 +50,7 @@ def _active_metrics(conn: sqlite3.Connection):
 
 def _train_and_gate(conn: sqlite3.Connection, version: int, now: str) -> bool:
     from . import evaluate, labels, ranker
-    from .features import training_rows_from_labelled
+    from .features import sampled_training_rows
 
     try:
         history = evaluate.load_history(conn)
@@ -60,7 +60,8 @@ def _train_and_gate(conn: sqlite3.Connection, version: int, now: str) -> bool:
             return False
         ids = art.crowd_catalog(conn)
         metas = library.get_tmdb_meta(conn, ids)
-        catalog = [metas[i] for i in ids if i in metas]
+        seen = {f.meta.tmdb_id for f in history} | {meta.tmdb_id for meta, _ in labelled}
+        catalog = [metas[i] for i in ids if i in metas and i not in seen]
         if not catalog:
             log.warning("ranker: empty crowd catalog for version %s; skipping model", version)
             return False
@@ -71,13 +72,17 @@ def _train_and_gate(conn: sqlite3.Connection, version: int, now: str) -> bool:
         ranker_metrics = evaluate.evaluate(
             history,
             catalog,
-            lambda train: ranker.ranker_scorer(train, neighbors_of, this_year=this_year),
+            lambda train: ranker.ranker_scorer(
+                train, neighbors_of, this_year=this_year, catalog=catalog
+            ),
         )
         passed, reason = ranker.gate(ranker_metrics, v2_metrics, active)
         if not passed:
             log.warning("ranker not promoted for version %s: %s", version, reason)
             return False
-        rows = training_rows_from_labelled(labelled, history, neighbors_of, this_year=this_year)
+        rows = sampled_training_rows(
+            labelled, history, catalog, neighbors_of, this_year=this_year
+        )
         if not rows:
             log.warning("ranker: no training rows for version %s; skipping model", version)
             return False
