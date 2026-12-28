@@ -279,6 +279,7 @@ MOOD_PARSE = {
     "anchors": [], "genres": ["horror"], "keywords": [], "era": None,
     "vibe": "scary",
 }
+MOOD_PROPOSE = {"proposals": []}
 MOOD_RANK = {"ranking": {"gem": [{"id": 101, "reason": "fits your mood"}]}}
 
 
@@ -295,7 +296,7 @@ def mood_engine(tmp_path, responses=None):
     tmdb.movies[101] = replace(tmdb.movies[101], genres=("Horror",))
     tmdb.recs[1] = [alpha]
     tmdb.discover_results = [alpha]
-    llm = FakeLLM(responses or [MOOD_PARSE, MOOD_RANK])
+    llm = FakeLLM(responses or [MOOD_PARSE, MOOD_PROPOSE, MOOD_RANK])
     engine, tmdb, jw = make_engine(tmp_path, llm, tmdb=tmdb)
     seed_film(tmp_path, 1, "Seed", 1990)
     return engine, tmdb, jw, llm
@@ -313,7 +314,9 @@ def test_set_mood_builds_mood_batch_and_pool(tmp_path):
 
 
 def test_clear_mood_returns_to_normal_pool(tmp_path):
-    engine, tmdb, jw, llm = mood_engine(tmp_path, NORMAL_RESPONSES + [MOOD_PARSE, MOOD_RANK])
+    engine, tmdb, jw, llm = mood_engine(
+        tmp_path, NORMAL_RESPONSES + [MOOD_PARSE, MOOD_PROPOSE, MOOD_RANK]
+    )
     engine.refresh()  # normal batch and pool
     normal_title = engine.latest()["items"][0]["title"]
     beta = add_movie(tmdb, 102, "Beta", 2001, votes=600, avg=8.5)
@@ -366,6 +369,30 @@ def test_feedback_for_stale_mood_batch_does_not_clear_current_mood(tmp_path):
     result = engine.latest()
     assert result["mood"] is not None
     assert result["mood"]["prompt"] == "classic westerns"
+
+
+def test_mood_refill_includes_llm_proposals_and_feeds_prompt(tmp_path):
+    propose = {"proposals": [{"title": "Proposed", "year": 2002, "reason": "moody"}]}
+    rank = {"ranking": {"gem": [{"id": 151, "reason": "fits your mood"}]}}
+    engine, tmdb, jw, llm = mood_engine(
+        tmp_path, [MOOD_PARSE, propose, rank]
+    )
+    proposed = add_movie(tmdb, 151, "Proposed", 2002, votes=600, avg=8.5)
+    tmdb.movies[151] = replace(tmdb.movies[151], genres=("Horror",))
+    tmdb.search_results["Proposed"] = [proposed]
+    tmdb.discover_results = []
+    engine.justwatch.hits["proposed"] = (
+        SearchHit("Proposed", 2002, None, 151, "tm-151"), (TUBI,)
+    )
+    engine.set_mood("scary horror", once=False)
+    engine.run_mood()
+    result = engine.latest()
+    assert result["mood"]["status"] == "ok"
+    assert [i["title"] for i in result["items"]] == ["Proposed"]
+    assert result["items"][0]["source"] == "llm"
+    proposal_call = llm.calls[1][1]
+    assert "scary horror" in proposal_call
+    assert "Taste profile:" not in proposal_call
 
 
 def batch_stats(result: dict) -> dict:

@@ -960,19 +960,96 @@ class RecommendationEngine:
             lines.append(self.config.taste_summary)
         return "\n".join(lines)
 
-    def _propose(self, profile: str) -> list[tuple[str, int | None, str]]:
+    def _propose(self, profile: str, *, mood: str | None = None) -> list[tuple[str, int | None, str]]:
         system = (
             "You are a film recommendation engine. Reply with one JSON object only. "
             "Suggest feature films only (not TV series, miniseries, specials, concert films or documentaries). "
             "Include some bold, surprising deep cuts as well as strong fits."
         )
-        user = (
-            f"Taste profile:\n{profile}\n\n"
-            "Propose about 40 feature films across the New (recent), Gem (lesser-known) "
-            "and Classic (famous older) slots. Include bold, surprising deep cuts.\n"
-            "Reply as {\"proposals\":[{\"title\":str,\"year\":int,\"reason\":str}]}."
-        )
+        if mood is not None:
+            user = (
+                f"{mood}\n\n"
+                "Propose about 40 feature films that fit this mood. "
+                "Include bold, surprising deep cuts.\n"
+                "Reply as {\"proposals\":[{\"title\":str,\"year\":int,\"reason\":str}]}."
+            )
+        else:
+            user = (
+                f"Taste profile:\n{profile}\n\n"
+                "Propose about 40 feature films across the New (recent), Gem (lesser-known) "
+                "and Classic (famous older) slots. Include bold, surprising deep cuts.\n"
+                "Reply as {\"proposals\":[{\"title\":str,\"year\":int,\"reason\":str}]}."
+            )
         return parse_proposals(self.llm.complete_json(system, user))
+
+    @staticmethod
+    def _mood_description(prompt: str, query: MoodQuery) -> str:
+        lines = [f"Mood: {prompt}"]
+        if query.anchors:
+            lines.append(f"Anchors: {', '.join(query.anchors)}")
+        if query.genres:
+            lines.append(f"Genres: {', '.join(query.genres)}")
+        if query.era is not None:
+            lo, hi = query.era
+            lines.append(f"Era: {lo if lo is not None else '...'}–{hi if hi is not None else '...'}")
+        if query.keywords:
+            lines.append(f"Keywords: {', '.join(name for _, name in query.keywords)}")
+        if query.vibe:
+            lines.append(f"Vibe: {query.vibe}")
+        if query.popularity:
+            lines.append(f"Popularity: {query.popularity}")
+        if query.runtime_max is not None:
+            lines.append(f"Max runtime: {query.runtime_max} min")
+        if query.countries:
+            lines.append(f"Countries: {', '.join(query.countries)}")
+        return "\n".join(lines)
+
+    def _resolve_proposals(
+        self,
+        proposals: Sequence[tuple[str, int | None, str]],
+        drops: Counter[str],
+        excluded_tmdb: set[int],
+        excluded_titles: set[str],
+    ) -> list[tuple[int, TmdbMovie]]:
+        """Resolve proposed titles through TMDB search, caching misses and counting drops."""
+        miss_now = self.now()
+        miss_fresh_after = library.fresh_after(miss_now, TMDB_MISS_MAX_AGE)
+        resolved: list[tuple[int, TmdbMovie]] = []
+        proposed_ids: set[int] = set()
+        with self._db() as conn:
+            for title, year, _reason in proposals:
+                key = f"search:{title}:{year}"
+                if library.get_tmdb_miss(conn, key, miss_fresh_after):
+                    drops["unresolved"] += 1
+                    continue
+                try:
+                    hits = self.tmdb.search(title, None)
+                except TmdbError as e:
+                    log.warning("TMDB search %r skipped: %s", title, e)
+                    drops["unresolved"] += 1
+                    continue
+                match = None
+                for hit in hits:
+                    if not titles_match(hit.title, title):
+                        continue
+                    if year is not None and hit.year is not None and abs(hit.year - year) > 1:
+                        continue
+                    match = hit
+                    break
+                if match is None:
+                    library.put_tmdb_miss(conn, key, miss_now)
+                    conn.commit()
+                    drops["unresolved"] += 1
+                    continue
+                if match.tmdb_id in excluded_tmdb or plain(match.title) in excluded_titles:
+                    drops["excluded"] += 1
+                    continue
+                if match.tmdb_id in proposed_ids:
+                    drops["duplicate"] += 1
+                    continue
+                proposed_ids.add(match.tmdb_id)
+                resolved.append((match.tmdb_id, match))
+        return resolved
 
     def _rank(
         self,
@@ -1085,43 +1162,9 @@ class RecommendationEngine:
             log.warning("DeepSeek proposals unavailable: %s", e)
             degraded = True
 
-        miss_now = self.now()
-        miss_fresh_after = library.fresh_after(miss_now, TMDB_MISS_MAX_AGE)
-        resolved_proposals: list[tuple[int, TmdbMovie]] = []
-        proposed_ids: set[int] = set()
-        with self._db() as conn:
-            for title, year, _reason in proposals:
-                key = f"search:{title}:{year}"
-                if library.get_tmdb_miss(conn, key, miss_fresh_after):
-                    drops["unresolved"] += 1
-                    continue
-                try:
-                    hits = self.tmdb.search(title, None)
-                except TmdbError as e:
-                    log.warning("TMDB search %r skipped: %s", title, e)
-                    drops["unresolved"] += 1
-                    continue
-                match = None
-                for hit in hits:
-                    if not titles_match(hit.title, title):
-                        continue
-                    if year is not None and hit.year is not None and abs(hit.year - year) > 1:
-                        continue
-                    match = hit
-                    break
-                if match is None:
-                    library.put_tmdb_miss(conn, key, miss_now)
-                    conn.commit()
-                    drops["unresolved"] += 1
-                    continue
-                if match.tmdb_id in excluded_tmdb or plain(match.title) in excluded_titles:
-                    drops["excluded"] += 1
-                    continue
-                if match.tmdb_id in proposed_ids:
-                    drops["duplicate"] += 1
-                    continue
-                proposed_ids.add(match.tmdb_id)
-                resolved_proposals.append((match.tmdb_id, match))
+        resolved_proposals = self._resolve_proposals(
+            proposals, drops, excluded_tmdb, excluded_titles
+        )
 
         metas = self._fill_meta(
             list(gathered_movies) + [tmdb_id for tmdb_id, _ in resolved_proposals]
@@ -1343,9 +1386,23 @@ class RecommendationEngine:
                     continue
                 gathered_movies.setdefault(tmdb_id, TmdbMovie(tmdb_id, "", None))
 
-        metas = self._fill_meta(list(gathered_movies))
+        degraded = False
+        proposals: list[tuple[str, int | None, str]] = []
+        try:
+            proposals = self._propose(
+                "", mood=self._mood_description(prompt, query)
+            )
+        except DeepSeekError as e:
+            log.warning("DeepSeek proposals unavailable: %s", e)
+            degraded = True
+        resolved_proposals = self._resolve_proposals(
+            proposals, drops, excluded_tmdb, excluded_titles
+        )
+        resolved_movies = {tmdb_id: movie for tmdb_id, movie in resolved_proposals}
+        all_ids = list(dict.fromkeys([*gathered_movies, *resolved_movies]))
+        metas = self._fill_meta(all_ids)
         mood_metas = {
-            tmdb_id: metas[tmdb_id] for tmdb_id in gathered_movies if tmdb_id in metas
+            tmdb_id: metas[tmdb_id] for tmdb_id in all_ids if tmdb_id in metas
         }
         chosen_loose: frozenset[str] | None = None
         loosened: list[str] = []
@@ -1360,29 +1417,30 @@ class RecommendationEngine:
             raise ValueError("nothing available for that mood")
 
         candidates: dict[int, Candidate] = {}
-        for tmdb_id, movie in gathered_movies.items():
+        for tmdb_id in all_ids:
             meta = mood_metas.get(tmdb_id)
             if meta is None:
                 drops["unresolved"] += 1
                 continue
+            movie = gathered_movies.get(tmdb_id) or resolved_movies[tmdb_id]
             if not filters_ok(meta, query, chosen_loose):
                 continue
             slot = classify(meta, today, self.config)
             if slot is None:
                 drops["below_floor"] += 1
                 continue
+            source: Source = "both" if tmdb_id in gathered_movies else "llm"
             candidates[tmdb_id] = Candidate(
                 tmdb_id,
                 movie.title,
                 movie.year if movie.year is not None else _year(meta.release_date),
                 meta,
                 slot,
-                "tmdb",
+                source,
                 0.0,
                 "",
             )
 
-        degraded = False
         if candidates:
             scorer = self._ranker(diary_films)
             if scorer is not None:
