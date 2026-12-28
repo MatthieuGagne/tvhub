@@ -48,15 +48,33 @@ def load_history(conn: sqlite3.Connection) -> list[DiaryFilm]:
     return diary_films(rows, metas)
 
 
-def load_catalog(conn: sqlite3.Connection) -> list[FilmMeta]:
-    """Negatives come from the MovieLens catalog, not tmdb_meta, which grows with every build and lookup."""
+def evaluation_catalog(
+    conn: sqlite3.Connection, history: Sequence[DiaryFilm], labelled: Sequence[tuple[FilmMeta, tuple[int, float]]], *, require_version: bool = True
+) -> list[FilmMeta]:
+    """MovieLens-catalog films not in the labelled history: the eval/negative-sampling pool."""
     from . import artifacts
 
     ids = artifacts.crowd_catalog(conn)
-    if not ids:
+    if not ids and require_version:
         raise SystemExit("error: no active reco version; run `tvhub reco build` first")
     metas = library.get_tmdb_meta(conn, ids)
-    return [metas[i] for i in ids if i in metas]
+    seen = {f.meta.tmdb_id for f in history} | {meta.tmdb_id for meta, _ in labelled}
+    return [metas[i] for i in ids if i in metas and i not in seen]
+
+
+def evaluate_ranker(
+    conn: sqlite3.Connection, history: Sequence[DiaryFilm], catalog: Sequence[FilmMeta], *, this_year: int
+) -> Metrics:
+    """Ranker metrics on the same folds and catalog as the v2 baseline."""
+    from . import artifacts, ranker
+
+    return evaluate(
+        history,
+        catalog,
+        lambda train: ranker.ranker_scorer(
+            train, lambda i: artifacts.neighbors(conn, i), this_year=this_year, catalog=catalog
+        ),
+    )
 
 
 def folds(

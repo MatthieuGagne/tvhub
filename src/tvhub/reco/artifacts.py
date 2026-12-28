@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 import numpy as np
 
@@ -149,6 +149,17 @@ def active_model(conn: sqlite3.Connection) -> sqlite3.Row | None:
     ).fetchone()
 
 
+def latest_model_version(conn: sqlite3.Connection) -> int | None:
+    """Active model version without fetching the model text."""
+    row = conn.execute("SELECT version FROM ranker_model ORDER BY version DESC LIMIT 1").fetchone()
+    return int(row[0]) if row else None
+
+
+def model_text(conn: sqlite3.Connection, version: int) -> str | None:
+    row = conn.execute("SELECT model FROM ranker_model WHERE version = ?", (version,)).fetchone()
+    return row["model"] if row else None
+
+
 def crowd_catalog(conn: sqlite3.Connection) -> list[int]:
     """Films with crowd neighbours, sorted: the frozen MovieLens catalog."""
     rows = conn.execute(
@@ -162,6 +173,23 @@ def neighbors(conn: sqlite3.Connection, tmdb_id: int) -> tuple[list[tuple[int, f
     if row is None:
         return None
     return unpack_neighbors(row[0]), unpack_neighbors(row[1])
+
+
+def neighbors_many(
+    conn: sqlite3.Connection, ids: Sequence[int]
+) -> dict[int, tuple[list[tuple[int, float]], list[tuple[int, float]]]]:
+    """Neighbours for many films in chunked IN queries (one round trip per chunk, not per film)."""
+    wanted = list(dict.fromkeys(ids))
+    out: dict[int, tuple[list[tuple[int, float]], list[tuple[int, float]]]] = {}
+    for start in range(0, len(wanted), _CHUNK):
+        chunk = wanted[start:start + _CHUNK]
+        placeholders = ", ".join("?" * len(chunk))
+        rows = conn.execute(
+            f"SELECT tmdb_id, crowd, content FROM film_neighbor WHERE tmdb_id IN ({placeholders})", chunk
+        ).fetchall()
+        for row in rows:
+            out[row[0]] = (unpack_neighbors(row[1]), unpack_neighbors(row[2]))
+    return out
 
 
 def put_content_neighbors(conn: sqlite3.Connection, tmdb_id: int, content: bytes, vector: bytes) -> None:

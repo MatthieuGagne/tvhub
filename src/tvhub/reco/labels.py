@@ -16,7 +16,7 @@ def diary_label(f: DiaryFilm) -> tuple[int, float] | None:
         return (1, 1.5) if f.liked else None
     if f.liked or f.rating >= 4.5:
         return (1, 1.5)
-    if f.rating >= 3.0:
+    if is_hit(f.rating):
         return (1, 1.0)
     if f.rating == 2.5:
         return (0, 0.5)

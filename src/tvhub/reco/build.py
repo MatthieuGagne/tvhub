@@ -4,7 +4,7 @@ import json
 import logging
 import sqlite3
 from dataclasses import asdict, dataclass, fields
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
@@ -31,13 +31,6 @@ class BuildReport:
     model: bool = False
 
 
-def _year(now: str) -> int:
-    try:
-        return datetime.fromisoformat(now).year
-    except ValueError:
-        return date.today().year
-
-
 def _active_metrics(conn: sqlite3.Connection):
     from . import evaluate
 
@@ -50,7 +43,7 @@ def _active_metrics(conn: sqlite3.Connection):
 
 def _train_and_gate(conn: sqlite3.Connection, version: int, now: str) -> bool:
     from . import evaluate, labels, ranker
-    from .features import sampled_training_rows
+    from .features import sampled_training_rows, year_from_timestamp
 
     try:
         history = evaluate.load_history(conn)
@@ -58,24 +51,15 @@ def _train_and_gate(conn: sqlite3.Connection, version: int, now: str) -> bool:
         if not history or not labelled:
             log.info("ranker: no training history for version %s; skipping model", version)
             return False
-        ids = art.crowd_catalog(conn)
-        metas = library.get_tmdb_meta(conn, ids)
-        seen = {f.meta.tmdb_id for f in history} | {meta.tmdb_id for meta, _ in labelled}
-        catalog = [metas[i] for i in ids if i in metas and i not in seen]
+        catalog = evaluate.evaluation_catalog(conn, history, labelled, require_version=False)
         if not catalog:
             log.warning("ranker: empty crowd catalog for version %s; skipping model", version)
             return False
-        this_year = _year(now)
+        this_year = year_from_timestamp(now)
         neighbors_of = lambda i: art.neighbors(conn, i)
         active = _active_metrics(conn)
         v2_metrics = evaluate.evaluate(history, catalog, evaluate.v2_scorer)
-        ranker_metrics = evaluate.evaluate(
-            history,
-            catalog,
-            lambda train: ranker.ranker_scorer(
-                train, neighbors_of, this_year=this_year, catalog=catalog
-            ),
-        )
+        ranker_metrics = evaluate.evaluate_ranker(conn, history, catalog, this_year=this_year)
         passed, reason = ranker.gate(ranker_metrics, v2_metrics, active)
         if not passed:
             log.warning("ranker not promoted for version %s: %s", version, reason)
