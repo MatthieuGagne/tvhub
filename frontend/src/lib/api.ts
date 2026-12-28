@@ -115,7 +115,20 @@ export type CurrentSessions = { open: OpenSession | null; continue_watching: Ses
 
 export type TvState = 'connected' | 'unreachable' | 'control_disabled' | 'remote';
 export type PostLaunch = { key: string; settle_s: number; attempts: number; retry_s: number };
-export type EcpAction = { channel_id: string; params: Record<string, string> | null; post_launch: PostLaunch | null };
+export type EcpAction = {
+  channel_id: string;
+  params: Record<string, string> | null;
+  post_launch: PostLaunch | null;
+  verify_delay_s?: number | null;
+  channel_timeout_s?: number;
+  channel_poll_s?: number;
+  player_poll_s?: number;
+};
+export type LaunchResult = {
+  plan: Plan;
+  session_id: number | null;
+  action: EcpAction | null;
+};
 export type RemoteContext = { subscribed_channels: string[] };
 export type LogBody = {
   watched_date: string;
@@ -360,7 +373,7 @@ export const api = {
     return call<SearchResult>('GET', `/api/search?${p}`);
   },
   play: (filmId: number, plan: Plan) =>
-    call<{ session_id: number; plan: Plan; action?: EcpAction }>('POST', `/api/films/${filmId}/play`, {
+    call<LaunchResult>('POST', `/api/films/${filmId}/play`, {
       service_id: plan.service_id,
       kind: plan.kind,
     }),
@@ -435,17 +448,14 @@ export const api = {
   },
   toutvRefresh: () => call<TouTvTitle[]>('POST', '/api/toutv/refresh'),
   toutvLaunch: (kind: TouTvKind, slug: string) =>
-    call<{ slug: string; kind: TouTvKind; action?: EcpAction }>(
-      'POST',
-      `/api/toutv/titles/${kind}/${encodeURIComponent(slug)}/launch`,
-    ),
+    call<LaunchResult>('POST', `/api/toutv/titles/${kind}/${encodeURIComponent(slug)}/launch`),
   youtubeSearch: (q: string, cursor?: string | null) => {
     const p = new URLSearchParams({ q });
     if (cursor) p.set('cursor', cursor);
     return call<Page<YouTubeVideo>>('GET', `/api/youtube/search?${p}`);
   },
   youtubeLaunch: (videoId: string) =>
-    call<{ video_id: string; action?: EcpAction }>('POST', `/api/youtube/videos/${encodeURIComponent(videoId)}/launch`),
+    call<LaunchResult>('POST', `/api/youtube/videos/${encodeURIComponent(videoId)}/launch`),
   devices: () => call<DeviceRecord[]>('GET', '/api/devices'),
   upsertDevice: (mac: string, body: { name?: string | null; location?: string | null; model?: string | null }) =>
     call<DeviceRecord>('PUT', `/api/devices/${encodeURIComponent(mac).replace(/%3A/gi, ':')}`, body),

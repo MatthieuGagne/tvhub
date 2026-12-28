@@ -25,8 +25,6 @@ from .letterboxd import Letterboxd, LbdError
 from .models import (
     Link,
     LogRequest,
-    Plan,
-    PlanKind,
     RentalOffer,
     SearchHit,
     TouTvKind,
@@ -34,7 +32,7 @@ from .models import (
     dump_offers,
     load_offers,
 )
-from .playback import Playback, launch_params
+from .playback import Launch, LaunchTarget, Playback
 from .recommend import RecommendationEngine
 from .remote import Remote
 from .resolver import (
@@ -473,17 +471,8 @@ class Hub:
 
     # --- playback ------------------------------------------------------------
 
-    def play(self, film_id: int, service_id: str, kind: PlanKind) -> tuple[int, Plan]:
-        return self._playback.play(film_id, service_id, kind)
-
-    def ecp_action(self, plan: Plan) -> dict:
-        return self._playback.ecp_action(plan)
-
-    def post_launch(self, plan: Plan) -> None:
-        self._playback.post_launch(plan)
-
-    def verify_launch(self, session_id: int, plan: Plan) -> bool:
-        return self._playback.verify_launch(session_id, plan)
+    def start(self, target: LaunchTarget) -> Launch:
+        return self._playback.start(target)
 
     def record_launch_check(
         self, session_id: int, ok: bool, position_s: int | None, duration_s: int | None, link_source: str | None
@@ -938,22 +927,6 @@ class Hub:
     def refresh_toutv_titles(self) -> list[dict]:
         return self._fetch_toutv_titles()
 
-    def launch_toutv(self, kind: TouTvKind, slug: str) -> dict:
-        with self._db() as conn:
-            title = library.get_toutv_title(conn, kind, slug)
-        if title is None:
-            raise NotFound(f"TOU.TV title {slug!r}")
-        channel_id = rule_for("toutv").channel_id
-        if channel_id is None:
-            raise Conflict("TOU.TV has no Roku channel id")
-        media_type = "movie" if title["kind"] == "film" else "series"
-        params = {"contentId": title["slug"], "mediaType": media_type}
-        result = {"slug": title["slug"], "kind": title["kind"]}
-        if self.remote:
-            return {**result, "action": {"channel_id": channel_id, "params": params, "post_launch": None}}
-        self.roku().launch(channel_id, params)
-        return result
-
     def youtube_search(self, query: str, cursor: str | None = None, limit: int = 30) -> dict:
         query = query.strip()
         if not query:
@@ -965,29 +938,6 @@ class Hub:
             "next": next_token,
             "total": None,
         }
-
-    def launch_youtube(self, video_id: str) -> dict:
-        video_id = video_id.strip()
-        if not video_id:
-            raise ValueError("video_id is empty")
-        rule = rule_for("youtube")
-        channel_id = rule.channel_id
-        if channel_id is None:
-            raise Conflict("YouTube has no Roku channel id")
-        plan = Plan(
-            service_id="youtube",
-            service_name="YouTube",
-            kind="deep_link",
-            channel_id=channel_id,
-            content_id=video_id,
-            media_type="movie",
-            post_launch_key=rule.post_launch_key,
-            link_source=None,
-        )
-        if self.remote:
-            return {"video_id": video_id, "action": self.ecp_action(plan)}
-        self.roku().launch(channel_id, launch_params(plan))
-        return {"video_id": video_id, "plan": plan}
 
     def devices(self) -> list[dict]:
         with self._db() as conn:

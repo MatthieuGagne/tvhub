@@ -1,6 +1,6 @@
 import {
   api,
-  type EcpAction,
+  type LaunchResult,
   type NowPlaying,
   type Plan,
   type RemoteApp,
@@ -10,7 +10,7 @@ import {
 } from './api';
 import { deviceByMac, forgetDevice, rememberDevice, upsertDevice, type Device } from './devices';
 import { discover, type FoundTv } from './discovery';
-import { runAction, verify } from './launch';
+import { runLaunch } from './launch';
 import { zeroconfMdns } from './mdns';
 import { nativeHttp } from './nativeHttp';
 import { isNative } from './platform';
@@ -77,31 +77,31 @@ async function withTv<T>(fn: (r: RokuClient) => Promise<T>): Promise<T> {
 const iconCache = new Map<string, Promise<string>>();
 
 async function browserPlay(filmId: number, plan: Plan, onSession: (s: Session) => void): Promise<void> {
-  const { session_id } = await api.play(filmId, plan);
-  let session = await api.session(session_id);
+  const res = await api.play(filmId, plan);
+  if (res.session_id == null) return;
+  let session = await api.session(res.session_id);
   onSession(session);
   while (session.launch_check === 'pending') {
     await sleep(POLL_MS);
-    session = await api.session(session_id);
+    session = await api.session(res.session_id);
     onSession(session);
   }
 }
 
-async function nativePlay(
-  filmId: number,
-  plan: Plan,
-  onSession: (s: Session) => void,
-): Promise<void> {
-  const res = await api.play(filmId, plan); // session is recorded server-side first
-  onSession(await api.session(res.session_id));
-  const action = res.action;
-  if (!action) return; // direct-mode backend already launched
+async function nativeLaunch(res: LaunchResult, onSession?: (s: Session) => void): Promise<void> {
+  if (res.session_id != null && onSession) onSession(await api.session(res.session_id));
+  if (!res.action) return; // direct-mode backend already launched
   let check = { ok: false, position_s: null as number | null, duration_s: null as number | null };
   try {
-    await withTv((r) => runAction(r, action as EcpAction, sleep));
-    check = await withTv((r) => verify(r, action.channel_id, sleep));
+    check = (await withTv((r) => runLaunch(r, res, sleep))) ?? check;
   } finally {
-    onSession(await api.launchCheck(res.session_id, { ...check, link_source: res.plan.link_source ?? null }));
+    if (res.session_id != null) {
+      const updated = await api.launchCheck(res.session_id, {
+        ...check,
+        link_source: res.plan.link_source ?? null,
+      });
+      onSession?.(updated);
+    }
   }
 }
 
@@ -191,7 +191,9 @@ export const tv = {
   },
 
   play(filmId: number, plan: Plan, onSession: (s: Session) => void): Promise<void> {
-    return isNative() ? nativePlay(filmId, plan, onSession) : browserPlay(filmId, plan, onSession);
+    if (!isNative()) return browserPlay(filmId, plan, onSession);
+    // session is recorded server-side first
+    return api.play(filmId, plan).then((res) => nativeLaunch(res, onSession));
   },
 
   async toutvLaunch(kind: TouTvKind, slug: string): Promise<void> {
@@ -199,8 +201,7 @@ export const tv = {
       await api.toutvLaunch(kind, slug);
       return;
     }
-    const res = await api.toutvLaunch(kind, slug);
-    if (res.action) await withTv((c) => runAction(c, res.action as EcpAction, sleep));
+    await nativeLaunch(await api.toutvLaunch(kind, slug));
   },
 
   async youtubeLaunch(videoId: string): Promise<void> {
@@ -208,8 +209,7 @@ export const tv = {
       await api.youtubeLaunch(videoId);
       return;
     }
-    const res = await api.youtubeLaunch(videoId);
-    if (res.action) await withTv((c) => runAction(c, res.action as EcpAction, sleep));
+    await nativeLaunch(await api.youtubeLaunch(videoId));
   },
 
   find(): Promise<FoundTv[]> {

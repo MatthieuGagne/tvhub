@@ -16,6 +16,7 @@ from tvhub.playback import (
     POST_LAUNCH_PLAYER_POLL_S,
     POST_LAUNCH_POLL_INTERVAL_S,
     VERIFY_DELAY_S,
+    FilmTarget,
     press_post_launch_key,
 )
 from tvhub.justwatch import JustWatchDetails
@@ -88,6 +89,12 @@ def env(tmp_path: Path):
 def film_id(hub: Hub) -> int:
     seed_slug(hub)
     return hub.film_detail(TMDB_REF)["film"]["id"]
+
+
+def start_session(hub: Hub, film_id: int, service_id: str = "tubi", kind: str = "open") -> int:
+    launch = hub.start(FilmTarget(film_id, service_id, kind))
+    assert launch.session_id is not None
+    return launch.session_id
 
 
 def film_offer_row(hub: Hub):
@@ -382,10 +389,11 @@ def test_play_deep_link_launches_and_creates_session(env) -> None:
     hub, fake, _, sleeps = env
     fid = film_id(hub)
     fake.calls.clear()
-    session_id, plan = hub.play(fid, "tubi", "deep_link")
+    launch = hub.start(FilmTarget(fid, "tubi", "deep_link"))
+    assert launch.session_id is not None
     assert fake.calls == [("POST", "/launch/41468?contentId=675222&mediaType=movie")]
     assert sleeps == []
-    s = hub.session(session_id)
+    s = hub.session(launch.session_id)
     assert (s["status"], s["launch_check"], s["plan"], s["film_id"]) == ("playing", "pending", "deep_link", fid)
 
 
@@ -393,7 +401,7 @@ def test_play_open_has_no_keypress(env) -> None:
     hub, fake, *_ = env
     fid = film_id(hub)
     fake.calls.clear()
-    hub.play(fid, "tubi", "open")
+    hub.start(FilmTarget(fid, "tubi", "open"))
     assert fake.calls == [("POST", "/launch/41468")]
 
 
@@ -406,7 +414,7 @@ def test_play_appletv_opens_channel_without_content_id(tmp_path: Path) -> None:
     hub.startup()
     fid = film_id(hub)
     fake.calls.clear()
-    hub.play(fid, "appletv", "open")
+    hub.start(FilmTarget(fid, "appletv", "open"))
     assert fake.calls == [("POST", "/launch/551012")]
 
 
@@ -424,14 +432,14 @@ def test_play_disney_deep_link_repeats_select_while_player_stays_closed(tmp_path
     hub.startup()
     fid = film_id(hub)
     fake.calls.clear()
-    _, plan = hub.play(fid, "disney", "deep_link")
-    hub.post_launch(plan)
-    launch = ("POST", "/launch/291097?contentId=328b0ec7-6e50-4ead-aa7f-c8bb92e6f08a&mediaType=movie")
+    launch = hub.start(FilmTarget(fid, "disney", "deep_link"))
+    launch.finish()
+    launch_call = ("POST", "/launch/291097?contentId=328b0ec7-6e50-4ead-aa7f-c8bb92e6f08a&mediaType=movie")
     rule = rule_for("disney")
     # The fake player never opens, so every attempt presses Select once more after its full watch window.
-    assert [c for c in fake.calls if c[0] == "POST"] == [launch] + [("POST", "/keypress/Select")] * rule.post_launch_attempts
+    assert [c for c in fake.calls if c[0] == "POST"] == [launch_call] + [("POST", "/keypress/Select")] * rule.post_launch_attempts
     assert sleeps[0] == rule.post_launch_settle_s
-    assert len(sleeps) == 1 + rule.post_launch_attempts * round(rule.post_launch_retry_s / POST_LAUNCH_PLAYER_POLL_S)
+    assert len(sleeps) == 2 + rule.post_launch_attempts * round(rule.post_launch_retry_s / POST_LAUNCH_PLAYER_POLL_S)
 
 
 def test_play_shudder_deep_link_launches_film_directly(tmp_path: Path) -> None:
@@ -449,10 +457,10 @@ def test_play_shudder_deep_link_launches_film_directly(tmp_path: Path) -> None:
         ("shudder", "deep_link", "826433")
     ]
     fake.calls.clear()
-    session_id, plan = hub.play(fid, "shudder", "deep_link")
-    assert plan.kind == "deep_link"
+    launch = hub.start(FilmTarget(fid, "shudder", "deep_link"))
+    assert launch.plan.kind == "deep_link"
     assert fake.calls == [("POST", "/launch/59997?contentId=826433&mediaType=movie")]
-    s = hub.session(session_id)
+    s = hub.session(launch.session_id)
     assert (s["status"], s["launch_check"], s["plan"], s["film_id"]) == ("playing", "pending", "deep_link", fid)
 
 
@@ -488,7 +496,7 @@ def test_play_pluto_deep_link_uses_looked_up_content_id(tmp_path: Path) -> None:
         ("pluto", "deep_link", "645d0a1691275e001a8283d7")
     ]
     fake.calls.clear()
-    hub.play(fid, "pluto", "deep_link")
+    hub.start(FilmTarget(fid, "pluto", "deep_link"))
     assert fake.calls == [("POST", "/launch/252585?contentId=645d0a1691275e001a8283d7&mediaType=movie")]
 
 
@@ -514,48 +522,48 @@ def test_play_tv5_launches_without_content_id(tmp_path: Path) -> None:
     hub.startup()
     fid = film_id(hub)
     fake.calls.clear()
-    hub.play(fid, "tv5", "open")
+    hub.start(FilmTarget(fid, "tv5", "open"))
     assert fake.calls == [("POST", "/launch/712085")]
 
 
 def test_play_rejects_unknown_film_and_unplayable_service(env) -> None:
     hub, *_ = env
     with pytest.raises(NotFound):
-        hub.play(999, "tubi", "open")
+        hub.start(FilmTarget(999, "tubi", "open"))
     with pytest.raises(Conflict):
-        hub.play(film_id(hub), "netflix", "open")
+        hub.start(FilmTarget(film_id(hub), "netflix", "open"))
 
 
 def test_verify_launch_success_records_progress(env) -> None:
     hub, fake, _, sleeps = env
-    session_id, plan = hub.play(film_id(hub), "tubi", "deep_link")
+    launch = hub.start(FilmTarget(film_id(hub), "tubi", "deep_link"))
     fake.state, fake.position_ms, fake.duration_ms = "play", 5_000, 5_760_000
-    assert hub.verify_launch(session_id, plan) is True
+    assert launch.finish() is True
     assert sleeps[-1] == VERIFY_DELAY_S
-    s = hub.session(session_id)
+    s = hub.session(launch.session_id)
     assert (s["launch_check"], s["last_position_s"], s["duration_s"]) == ("ok", 5, 5760)
 
 
 def test_verify_launch_failure_when_tv_left_the_app(env) -> None:
     hub, fake, *_ = env
-    session_id, plan = hub.play(film_id(hub), "tubi", "deep_link")
+    launch = hub.start(FilmTarget(film_id(hub), "tubi", "deep_link"))
     fake.active = None
-    assert hub.verify_launch(session_id, plan) is False
-    assert hub.session(session_id)["launch_check"] == "failed"
+    assert launch.finish() is False
+    assert hub.session(launch.session_id)["launch_check"] == "failed"
 
 
 def test_verify_launch_failure_when_tv_unreachable(env) -> None:
     hub, fake, *_ = env
-    session_id, plan = hub.play(film_id(hub), "tubi", "deep_link")
+    launch = hub.start(FilmTarget(film_id(hub), "tubi", "deep_link"))
     fake.down = True
-    assert hub.verify_launch(session_id, plan) is False
-    assert hub.session(session_id)["launch_check"] == "failed"
+    assert launch.finish() is False
+    assert hub.session(launch.session_id)["launch_check"] == "failed"
 
 
 def test_close_session(env) -> None:
     hub, *_ = env
     assert hub.current_sessions()["open"] is None
-    session_id, _ = hub.play(film_id(hub), "tubi", "open")
+    session_id = start_session(hub, film_id(hub))
     assert hub.current_sessions()["open"]["id"] == session_id
     assert hub.close(session_id, "unfinished")["status"] == "unfinished"
     assert hub.current_sessions()["open"] is None
@@ -568,7 +576,7 @@ def test_close_session(env) -> None:
 def test_current_sessions_open_and_continue_watching(env) -> None:
     hub, *_ = env
     assert hub.current_sessions() == {"open": None, "continue_watching": []}
-    session_id, _ = hub.play(film_id(hub), "tubi", "open")
+    session_id = start_session(hub, film_id(hub))
     current = hub.current_sessions()
     assert current["continue_watching"] == []
     assert (current["open"]["id"], current["open"]["year"], current["open"]["channel_id"]) == (session_id, 1968, "41468")
@@ -583,7 +591,7 @@ def test_current_sessions_open_and_continue_watching(env) -> None:
 def test_current_sessions_open_carries_library_state(env) -> None:
     hub, *_ = env
     fid = film_id(hub)
-    hub.play(fid, "tubi", "open")
+    hub.start(FilmTarget(fid, "tubi", "open"))
     assert hub.current_sessions()["open"]["library"] == {"my_entry": None, "playlists": []}
     with hub.database.connect() as conn:
         library.add_diary_entry(
@@ -621,7 +629,7 @@ def test_current_sessions_keeps_only_two_continue_watching(env) -> None:
 def test_attach_creates_open_session_and_closes_previous(env) -> None:
     hub, fake, *_ = env
     fid = film_id(hub)
-    earlier, _ = hub.play(fid, "tubi", "open")
+    earlier = start_session(hub, fid)
     fake.calls.clear()
     session = hub.attach(fid, "13")  # Prime Video's channel
     assert (session["service_id"], session["plan"], session["launch_check"], session["status"]) == (
@@ -647,7 +655,7 @@ def test_attach_rejects_unknown_film_and_links_known_channel(env) -> None:
 
 def test_record_progress(env) -> None:
     hub, *_ = env
-    session_id, _ = hub.play(film_id(hub), "tubi", "open")
+    session_id = start_session(hub, film_id(hub))
     s = hub.record_progress(session_id, 600, 5400)
     assert (s["last_position_s"], s["duration_s"]) == (600, 5400)
     with pytest.raises(NotFound):
@@ -660,7 +668,7 @@ def test_record_progress(env) -> None:
 def test_log_saves_to_diary_and_finishes_session(env) -> None:
     hub, _, runner, _ = env
     fid = film_id(hub)
-    session_id, _ = hub.play(fid, "tubi", "open")
+    session_id = start_session(hub, fid)
     calls_before = len(runner.calls)
     result = hub.log(session_id, LogRequest(date(2026, 12, 16), rating=4.0, liked=True))
     assert result["lb_sync_state"] == "pending"
@@ -680,9 +688,9 @@ def test_log_closes_earlier_unfinished_sessions(env) -> None:
     hub, *_ = env
     fid = film_id(hub)
     # A film left unfinished, then played again and finished.
-    earlier, _ = hub.play(fid, "tubi", "open")
+    earlier = start_session(hub, fid)
     hub.close(earlier, "unfinished")
-    later, _ = hub.play(fid, "tubi", "open")
+    later = start_session(hub, fid)
     result = hub.log(later, LogRequest(date(2026, 12, 16)))
     assert hub.session(earlier)["status"] == "finished"
     assert hub.session(earlier)["diary_entry_id"] is None  # one entry, only on the logged session
@@ -694,8 +702,8 @@ def test_log_closes_earlier_unfinished_sessions(env) -> None:
 def test_log_finishes_other_playing_session_of_the_same_film(env) -> None:
     hub, *_ = env
     fid = film_id(hub)
-    target, _ = hub.play(fid, "tubi", "open")
-    other, _ = hub.play(fid, "tubi", "open")
+    target = start_session(hub, fid)
+    other = start_session(hub, fid)
     hub.log(target, LogRequest(date(2026, 12, 16)))
     assert hub.session(other)["status"] == "finished"
     assert hub.session(other)["diary_entry_id"] is None
@@ -703,7 +711,7 @@ def test_log_finishes_other_playing_session_of_the_same_film(env) -> None:
 
 def test_sync_letterboxd_reports_failures_then_posts(env) -> None:
     hub, _, runner, _ = env
-    session_id, _ = hub.play(film_id(hub), "tubi", "open")
+    session_id = start_session(hub, film_id(hub))
     runner.fail_log = True
     hub.log(session_id, LogRequest(date(2026, 12, 16), rating=3.5))
     report = hub.sync_letterboxd()
@@ -723,7 +731,7 @@ def test_startup_does_not_raise_when_pending_post_fails(tmp_path: Path) -> None:
         roku=lambda: Roku("x", transport=fake.transport), sleep=lambda s: None, letterboxd_sync=True,
     )
     hub.startup()
-    session_id, _ = hub.play(film_id(hub), "tubi", "open")
+    session_id = start_session(hub, film_id(hub))
     runner.fail_log = True
     hub.log(session_id, LogRequest(date(2026, 12, 16)))
     hub.startup()  # must log a warning, not raise
@@ -740,11 +748,12 @@ def test_play_returns_before_prime_post_launch_steps(tmp_path: Path) -> None:
     hub.startup()
     fid = film_id(hub)
     fake.calls.clear()
-    session_id, plan = hub.play(fid, "prime", "deep_link")
+    launch = hub.start(FilmTarget(fid, "prime", "deep_link"))
+    assert launch.finish is not None
     assert fake.calls == [("POST", f"/launch/13?contentId={PRIME_GTI}&mediaType=movie")]
     assert sleeps == []
-    assert hub.session(session_id)["launch_check"] == "pending"
-    hub.post_launch(plan)
+    assert hub.session(launch.session_id)["launch_check"] == "pending"
+    launch.finish()
     assert f"/keypress/{rule_for('prime').post_launch_key}" in [path for _, path in fake.calls]
 
 
@@ -764,8 +773,8 @@ def test_play_prime_presses_post_launch_key(tmp_path: Path) -> None:
     hub.startup()
     fid = film_id(hub)
     fake.calls.clear()
-    _, plan = hub.play(fid, "prime", "deep_link")
-    hub.post_launch(plan)
+    launch = hub.start(FilmTarget(fid, "prime", "deep_link"))
+    launch.finish()
     rule = rule_for("prime")
     assert fake.calls == [
         ("POST", f"/launch/13?contentId={PRIME_GTI}&mediaType=movie"),
@@ -773,8 +782,10 @@ def test_play_prime_presses_post_launch_key(tmp_path: Path) -> None:
         ("GET", "/query/media-player"),
         ("POST", f"/keypress/{rule.post_launch_key}"),
         ("GET", "/query/media-player"),
+        ("GET", "/query/active-app"),
+        ("GET", "/query/media-player"),
     ]
-    assert sleeps == [rule.post_launch_settle_s, POST_LAUNCH_PLAYER_POLL_S]
+    assert sleeps == [rule.post_launch_settle_s, POST_LAUNCH_PLAYER_POLL_S, VERIFY_DELAY_S]
 
 
 def test_play_prime_skips_key_when_player_already_playing(env) -> None:
@@ -782,15 +793,17 @@ def test_play_prime_skips_key_when_player_already_playing(env) -> None:
     fid = film_id(hub)
     fake.state = "play"
     fake.calls.clear()
-    _, plan = hub.play(fid, "prime", "deep_link")
-    hub.post_launch(plan)
+    launch = hub.start(FilmTarget(fid, "prime", "deep_link"))
+    launch.finish()
     rule = rule_for("prime")
     assert fake.calls == [
         ("POST", f"/launch/13?contentId={PRIME_GTI}&mediaType=movie"),
         ("GET", "/query/active-app"),
         ("GET", "/query/media-player"),
+        ("GET", "/query/active-app"),
+        ("GET", "/query/media-player"),
     ]
-    assert sleeps == [rule.post_launch_settle_s]
+    assert sleeps == [rule.post_launch_settle_s, VERIFY_DELAY_S]
 
 
 def test_play_prime_waits_for_channel_then_settles_before_key(tmp_path: Path) -> None:
@@ -814,10 +827,10 @@ def test_play_prime_waits_for_channel_then_settles_before_key(tmp_path: Path) ->
     hub.startup()
     fid = film_id(hub)
     fake.calls.clear()
-    _, plan = hub.play(fid, "prime", "deep_link")
-    hub.post_launch(plan)
+    launch = hub.start(FilmTarget(fid, "prime", "deep_link"))
+    launch.finish()
     rule = rule_for("prime")
-    assert sleeps == [0.5, 0.5, rule.post_launch_settle_s, POST_LAUNCH_PLAYER_POLL_S]
+    assert sleeps == [0.5, 0.5, rule.post_launch_settle_s, POST_LAUNCH_PLAYER_POLL_S, VERIFY_DELAY_S]
     assert fake.calls == [
         ("POST", f"/launch/13?contentId={PRIME_GTI}&mediaType=movie"),
         ("GET", "/query/active-app"),
@@ -825,6 +838,8 @@ def test_play_prime_waits_for_channel_then_settles_before_key(tmp_path: Path) ->
         ("GET", "/query/active-app"),
         ("GET", "/query/media-player"),
         ("POST", "/keypress/Select"),
+        ("GET", "/query/media-player"),
+        ("GET", "/query/active-app"),
         ("GET", "/query/media-player"),
     ]
 
@@ -845,12 +860,12 @@ def test_play_prime_stops_pressing_key_once_player_opens(tmp_path: Path) -> None
     hub.startup()
     fid = film_id(hub)
     fake.calls.clear()
-    _, plan = hub.play(fid, "prime", "deep_link")
-    hub.post_launch(plan)
+    launch = hub.start(FilmTarget(fid, "prime", "deep_link"))
+    launch.finish()
     rule = rule_for("prime")
     assert [path for _, path in fake.calls].count(f"/keypress/{rule.post_launch_key}") == 1
-    assert [path for _, path in fake.calls].count("/query/media-player") == 4
-    assert sleeps == [rule.post_launch_settle_s] + [POST_LAUNCH_PLAYER_POLL_S] * 3
+    assert [path for _, path in fake.calls].count("/query/media-player") == 5
+    assert sleeps == [rule.post_launch_settle_s] + [POST_LAUNCH_PLAYER_POLL_S] * 3 + [VERIFY_DELAY_S]
 
 
 def test_play_prime_presses_again_when_polls_stay_close(tmp_path: Path) -> None:
@@ -871,11 +886,11 @@ def test_play_prime_presses_again_when_polls_stay_close(tmp_path: Path) -> None:
     hub.startup()
     fid = film_id(hub)
     fake.calls.clear()
-    _, plan = hub.play(fid, "prime", "deep_link")
-    hub.post_launch(plan)
+    launch = hub.start(FilmTarget(fid, "prime", "deep_link"))
+    launch.finish()
     assert [path for _, path in fake.calls].count(f"/keypress/{rule.post_launch_key}") == 2
-    assert [path for _, path in fake.calls].count("/query/media-player") == polls_per_attempt + 4
-    assert sleeps == [rule.post_launch_settle_s] + [POST_LAUNCH_PLAYER_POLL_S] * (polls_per_attempt + 3)
+    assert [path for _, path in fake.calls].count("/query/media-player") == polls_per_attempt + 5
+    assert sleeps == [rule.post_launch_settle_s] + [POST_LAUNCH_PLAYER_POLL_S] * (polls_per_attempt + 3) + [VERIFY_DELAY_S]
 
 
 def test_play_prime_stops_pressing_key_at_max_attempts(tmp_path: Path) -> None:
@@ -888,14 +903,14 @@ def test_play_prime_stops_pressing_key_at_max_attempts(tmp_path: Path) -> None:
     hub.startup()
     fid = film_id(hub)
     fake.calls.clear()
-    _, plan = hub.play(fid, "prime", "deep_link")
-    hub.post_launch(plan)
+    launch = hub.start(FilmTarget(fid, "prime", "deep_link"))
+    launch.finish()
     rule = rule_for("prime")
     assert rule.post_launch_attempts == 3
     polls = round(rule.post_launch_retry_s / POST_LAUNCH_PLAYER_POLL_S)
     assert [path for _, path in fake.calls].count(f"/keypress/{rule.post_launch_key}") == 3
-    assert [path for _, path in fake.calls].count("/query/media-player") == polls * 3 + 1
-    assert sleeps == [rule.post_launch_settle_s] + [POST_LAUNCH_PLAYER_POLL_S] * polls * 3
+    assert [path for _, path in fake.calls].count("/query/media-player") == polls * 3 + 2
+    assert sleeps == [rule.post_launch_settle_s] + [POST_LAUNCH_PLAYER_POLL_S] * polls * 3 + [VERIFY_DELAY_S]
 
 
 def test_one_post_launch_attempt_presses_key_once(tmp_path: Path) -> None:
@@ -926,8 +941,8 @@ def test_transient_media_player_error_does_not_stop_retries(tmp_path: Path, capl
     fid = film_id(hub)
     fake.calls.clear()
     with caplog.at_level("WARNING", logger="tvhub.core"):
-        _, plan = hub.play(fid, "prime", "deep_link")
-        hub.post_launch(plan)
+        launch = hub.start(FilmTarget(fid, "prime", "deep_link"))
+        launch.finish()
     rule = rule_for("prime")
     assert [path for _, path in fake.calls].count(f"/keypress/{rule.post_launch_key}") == rule.post_launch_attempts
     warnings = [r for r in caplog.records if "media-player query failed" in r.getMessage()]
@@ -948,25 +963,26 @@ def test_play_prime_skips_key_when_channel_never_activates(tmp_path: Path, caplo
     fid = film_id(hub)
     fake.calls.clear()
     with caplog.at_level("WARNING", logger="tvhub.core"):
-        session_id, plan = hub.play(fid, "prime", "deep_link")
-        hub.post_launch(plan)
+        launch = hub.start(FilmTarget(fid, "prime", "deep_link"))
+        launch.finish()
     assert not any(path.startswith("/keypress/") for _, path in fake.calls)
     assert [path for _, path in fake.calls].count("/query/active-app") == round(
         POST_LAUNCH_CHANNEL_TIMEOUT_S / POST_LAUNCH_POLL_INTERVAL_S
-    ) + 1
+    ) + 2
     assert sleeps == [POST_LAUNCH_POLL_INTERVAL_S] * round(
         POST_LAUNCH_CHANNEL_TIMEOUT_S / POST_LAUNCH_POLL_INTERVAL_S
-    )
-    assert hub.session(session_id)["status"] == "playing"
+    ) + [VERIFY_DELAY_S]
+    assert hub.session(launch.session_id)["status"] == "playing"
     assert "skipping key Select" in caplog.text
 
 
 def test_verify_launch_accepts_none_duration(env) -> None:
     hub, fake, _, sleeps = env
-    session_id, plan = hub.play(film_id(hub), "prime", "deep_link")
+    launch = hub.start(FilmTarget(film_id(hub), "prime", "deep_link"))
     fake.state, fake.position_ms, fake.duration_ms = "play", 5_000, None
-    assert hub.verify_launch(session_id, plan) is True
-    s = hub.session(session_id)
+    assert launch.finish() is True
+    assert sleeps[-1] == VERIFY_DELAY_S
+    s = hub.session(launch.session_id)
     assert (s["launch_check"], s["last_position_s"], s["duration_s"]) == ("ok", 5, None)
 
 
@@ -1101,7 +1117,7 @@ def forget_backdrop(hub: Hub) -> None:
 def test_film_details_store_backdrop(tmp_path: Path) -> None:
     hub = tmdb_hub(tmp_path)
     with_backdrop(hub)
-    hub.play(film_id(hub), "tubi", "open")
+    hub.start(FilmTarget(film_id(hub), "tubi", "open"))
     hub.tmdb.calls.clear()
     assert hub.current_sessions()["open"]["backdrop_url"] == TMDB_BACKDROP
     assert hub.tmdb.calls == []
@@ -1110,7 +1126,7 @@ def test_film_details_store_backdrop(tmp_path: Path) -> None:
 def test_current_sessions_fetches_missing_backdrop_once(tmp_path: Path) -> None:
     hub = tmdb_hub(tmp_path)
     with_backdrop(hub)
-    hub.play(film_id(hub), "tubi", "open")
+    hub.start(FilmTarget(film_id(hub), "tubi", "open"))
     forget_backdrop(hub)
     hub.tmdb.calls.clear()
     assert hub.current_sessions()["open"]["backdrop_url"] == TMDB_BACKDROP
@@ -1120,7 +1136,7 @@ def test_current_sessions_fetches_missing_backdrop_once(tmp_path: Path) -> None:
 
 def test_current_sessions_remembers_film_without_backdrop(tmp_path: Path) -> None:
     hub = tmdb_hub(tmp_path)  # the stub film has a poster and no backdrop
-    hub.play(film_id(hub), "tubi", "open")
+    hub.start(FilmTarget(film_id(hub), "tubi", "open"))
     forget_backdrop(hub)
     hub.tmdb.calls.clear()
     assert hub.current_sessions()["open"]["backdrop_url"] is None
@@ -1131,7 +1147,7 @@ def test_current_sessions_remembers_film_without_backdrop(tmp_path: Path) -> Non
 def test_current_sessions_retries_backdrop_after_tmdb_error(tmp_path: Path) -> None:
     hub = tmdb_hub(tmp_path)
     with_backdrop(hub)
-    hub.play(film_id(hub), "tubi", "open")
+    hub.start(FilmTarget(film_id(hub), "tubi", "open"))
     forget_backdrop(hub)
     hub.tmdb.fail = True
     assert hub.current_sessions()["open"]["backdrop_url"] is None
@@ -1142,7 +1158,7 @@ def test_current_sessions_retries_backdrop_after_tmdb_error(tmp_path: Path) -> N
 def test_current_sessions_remembers_film_unknown_to_tmdb(tmp_path: Path) -> None:
     hub = tmdb_hub(tmp_path)
     with_backdrop(hub)
-    hub.play(film_id(hub), "tubi", "open")
+    hub.start(FilmTarget(film_id(hub), "tubi", "open"))
     forget_backdrop(hub)
     del hub.tmdb.movies[SEED_TMDB]  # TMDB 404: not found
     hub.tmdb.calls.clear()

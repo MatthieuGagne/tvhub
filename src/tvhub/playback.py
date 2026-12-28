@@ -3,11 +3,12 @@
 import logging
 import math
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from typing import Any
 
 from . import library
 from .errors import Conflict, NotFound
-from .models import Plan, PlanKind
+from .models import Plan, PlanKind, TouTvKind
 from .resolver import plan_for, rule_for
 from .roku import Roku, RokuError
 
@@ -18,6 +19,35 @@ POST_LAUNCH_POLL_INTERVAL_S = 0.5
 POST_LAUNCH_CHANNEL_TIMEOUT_S = 15.0
 POST_LAUNCH_PLAYER_POLL_S = 1.0
 PLAYING_STATES = {"play", "pause", "buffer"}
+
+
+@dataclass(frozen=True)
+class FilmTarget:
+    film_id: int
+    service_id: str
+    kind: PlanKind
+
+
+@dataclass(frozen=True)
+class TouTvTarget:
+    kind: TouTvKind
+    slug: str
+
+
+@dataclass(frozen=True)
+class YouTubeTarget:
+    video_id: str
+
+
+LaunchTarget = FilmTarget | TouTvTarget | YouTubeTarget
+
+
+@dataclass
+class Launch:
+    plan: Plan
+    session_id: int | None
+    action: dict[str, Any] | None
+    finish: Callable[[], bool | None] | None = None
 
 
 def wait_for_channel(roku: Roku, channel_id: str, *, sleep: Callable[[float], None]) -> bool:
@@ -69,6 +99,22 @@ def launch_params(plan: Plan) -> dict[str, str] | None:
     return {"contentId": plan.content_id or "", "mediaType": plan.media_type or "movie"}
 
 
+def _deep_link_plan(service_id: str, content_id: str, media_type: str) -> Plan:
+    rule = rule_for(service_id)
+    if rule.channel_id is None:
+        raise Conflict(f"{rule.name} has no Roku channel id")
+    return Plan(
+        service_id=service_id,
+        service_name=rule.name,
+        kind="deep_link",
+        channel_id=rule.channel_id,
+        content_id=content_id,
+        media_type=media_type,
+        post_launch_key=rule.post_launch_key,
+        link_source=None,
+    )
+
+
 class Playback:
     """Launch a film and verify it started playing. Depends on Hub's db/roku/now/sleep."""
 
@@ -86,27 +132,71 @@ class Playback:
         self.sleep = sleep
         self.remote = remote
 
-    def play(self, film_id: int, service_id: str, kind: PlanKind) -> tuple[int, Plan]:
-        with self.db() as conn:
-            if library.get_film(conn, film_id) is None:
-                raise NotFound(f"film {film_id}")
-            service = library.get_service(conn, service_id)
-            if service is None or not service.subscribed or service.channel_id is None:
-                raise Conflict(f"service {service_id!r} is not subscribed or has no Roku channel")
-            try:
-                plan = plan_for(service, library.list_links(conn, film_id), kind)
-            except ValueError as e:
-                raise Conflict(str(e)) from e
+    def _resolve(self, target: LaunchTarget) -> tuple[Plan, int | None]:
+        """The plan and the film id of the session to create (None when there is no session)."""
+        if isinstance(target, FilmTarget):
+            with self.db() as conn:
+                if library.get_film(conn, target.film_id) is None:
+                    raise NotFound(f"film {target.film_id}")
+                service = library.get_service(conn, target.service_id)
+                if service is None or not service.subscribed or service.channel_id is None:
+                    raise Conflict(
+                        f"service {target.service_id!r} is not subscribed or has no Roku channel"
+                    )
+                try:
+                    plan = plan_for(service, library.list_links(conn, target.film_id), target.kind)
+                except ValueError as e:
+                    raise Conflict(str(e)) from e
+            return plan, target.film_id
+
+        if isinstance(target, TouTvTarget):
+            with self.db() as conn:
+                title = library.get_toutv_title(conn, target.kind, target.slug)
+                if title is None:
+                    raise NotFound(f"TOU.TV title {target.slug!r}")
+                plan = _deep_link_plan(
+                    "toutv", title["slug"], "movie" if target.kind == "film" else "series"
+                )
+                film_id = None
+                if target.kind == "film":
+                    film_id = library.find_or_create_film(
+                        conn, title=title["title"], year=title["year"],
+                        tmdb_id=title["tmdb_id"], poster_url=title["poster_url"],
+                    )
+            return plan, film_id
+
+        video_id = target.video_id.strip()
+        if not video_id:
+            raise ValueError("video_id is empty")
+        return _deep_link_plan("youtube", video_id, "movie"), None
+
+    def start(self, target: LaunchTarget) -> Launch:
+        plan, film_id = self._resolve(target)
         if not self.remote:
             self.roku().launch(plan.channel_id, launch_params(plan))
-        with self.db() as conn:
-            session_id = library.create_session(
-                conn, film_id, service_id, plan.kind, self.now(), channel_id=plan.channel_id
+        session_id = None
+        if film_id is not None:
+            with self.db() as conn:
+                session_id = library.create_session(
+                    conn, film_id, plan.service_id, plan.kind, self.now(), channel_id=plan.channel_id
+                )
+        if self.remote:
+            return Launch(
+                plan=plan,
+                session_id=session_id,
+                action=self.ecp_action(plan, verify=session_id is not None),
             )
-        return session_id, plan
 
-    def ecp_action(self, plan: Plan) -> dict:
-        """What the phone sends to the Roku for `plan` in remote mode."""
+        def finish() -> bool | None:
+            self.post_launch(plan)
+            if session_id is None:
+                return None
+            return self.verify_launch(session_id, plan)
+
+        return Launch(plan=plan, session_id=session_id, action=None, finish=finish)
+
+    def ecp_action(self, plan: Plan, *, verify: bool) -> dict:
+        """What the phone sends to the Roku for `plan`, with every timing the phone needs."""
         post = None
         if plan.post_launch_key:
             rule = rule_for(plan.service_id)
@@ -114,7 +204,15 @@ class Playback:
                 "key": plan.post_launch_key, "settle_s": rule.post_launch_settle_s,
                 "attempts": rule.post_launch_attempts, "retry_s": rule.post_launch_retry_s,
             }
-        return {"channel_id": plan.channel_id, "params": launch_params(plan), "post_launch": post}
+        return {
+            "channel_id": plan.channel_id,
+            "params": launch_params(plan),
+            "post_launch": post,
+            "verify_delay_s": VERIFY_DELAY_S if verify else None,
+            "channel_timeout_s": POST_LAUNCH_CHANNEL_TIMEOUT_S,
+            "channel_poll_s": POST_LAUNCH_POLL_INTERVAL_S,
+            "player_poll_s": POST_LAUNCH_PLAYER_POLL_S,
+        }
 
     def post_launch(self, plan: Plan) -> None:
         """Wait for the launched channel and press its post-launch key; safe to run in the background."""

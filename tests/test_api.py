@@ -15,6 +15,7 @@ from tvhub.core import Hub
 from tvhub.justwatch import JustWatchError, JustWatchMatch
 from tvhub.letterboxd import Letterboxd, LbdMissing
 from tvhub.models import LogRequest, SearchHit, StreamOffer, TouTvTitle
+from tvhub.playback import FilmTarget
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
 from tvhub.tmdb import TmdbDetails, TmdbMovie
@@ -89,6 +90,8 @@ def test_play_runs_verification_then_log(setup) -> None:
     fake.state = "play"
     r = client.post(f"/api/films/{fid}/play", json={"service_id": "tubi", "kind": "deep_link"})
     assert r.status_code == 200
+    assert set(r.json()) == {"plan", "session_id", "action"}
+    assert r.json()["action"] is None
     session_id = r.json()["session_id"]
     assert client.get(f"/api/sessions/{session_id}").json()["launch_check"] == "ok"
     assert client.get("/api/sessions/current").json()["open"]["id"] == session_id
@@ -414,10 +417,10 @@ def test_film_detail_stores_toutv_deep_link_and_play_creates_session(tmp_path: P
     assert plans["toutv"]["media_type"] == "movie"
     # play() goes through the deep link and creates a session
     film_id = r.json()["film"]["id"]
-    sid, plan = hub.play(film_id, "toutv", "deep_link")
-    assert plan.content_id == "night-of-the-living-dead"
+    launch = hub.start(FilmTarget(film_id, "toutv", "deep_link"))
+    assert launch.plan.content_id == "night-of-the-living-dead"
     with hub.database.connect() as conn:
-        session = library.get_session(conn, sid)
+        session = library.get_session(conn, launch.session_id)
     assert session["service_id"] == "toutv" and session["film_id"] == film_id
 
 
@@ -1004,7 +1007,10 @@ def test_toutv_launch_sends_film_as_movie(tmp_path: Path) -> None:
     fake.calls.clear()
     r = client.post(f"/api/toutv/titles/film/{TOUTV_FILMS[0].slug}/launch")
     assert r.status_code == 200
-    assert fake.calls == [
+    body = r.json()
+    assert body["session_id"] is not None
+    assert body["plan"]["content_id"] == TOUTV_FILMS[0].slug
+    assert [c for c in fake.calls if c[0] == "POST"] == [
         ("POST", "/launch/634176?contentId=calamity-une-enfance-de-martha-jane-cannary&mediaType=movie"),
     ]
 
@@ -1015,6 +1021,9 @@ def test_toutv_launch_sends_series_as_series(tmp_path: Path) -> None:
     fake.calls.clear()
     r = client.post(f"/api/toutv/titles/serie/{TOUTV_SERIES[0].slug}/launch")
     assert r.status_code == 200
+    body = r.json()
+    assert body["session_id"] is None
+    assert body["plan"]["content_id"] == "antigang"
     assert fake.calls == [
         ("POST", "/launch/634176?contentId=antigang&mediaType=series"),
     ]
@@ -1039,7 +1048,7 @@ def test_toutv_launch_same_slug_dispatches_by_kind(tmp_path: Path) -> None:
     fake.calls.clear()
     assert client.post("/api/toutv/titles/film/shared/launch").status_code == 200
     assert client.post("/api/toutv/titles/serie/shared/launch").status_code == 200
-    assert fake.calls == [
+    assert [c for c in fake.calls if c[0] == "POST"] == [
         ("POST", "/launch/634176?contentId=shared&mediaType=movie"),
         ("POST", "/launch/634176?contentId=shared&mediaType=series"),
     ]

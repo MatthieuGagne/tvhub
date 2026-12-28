@@ -4,6 +4,7 @@ import argparse
 
 from .. import wiring
 from ..config import Config
+from ..playback import FilmTarget
 from .common import add_film_refs, add_log_options, log_request, resolve_cli_ref
 
 
@@ -40,10 +41,18 @@ def _play(config: Config, args: argparse.Namespace) -> None:
         return
     plan = plans[0]
     kind = "open" if args.open else plan["kind"]
-    session_id, used = hub.play(film["id"], plan["service_id"], kind)
-    print(f"session {session_id}: {used.kind} on {used.service_name} (contentId={used.content_id}); verifying…")
-    hub.post_launch(used)
-    ok = hub.verify_launch(session_id, used)
+    launch = hub.start(FilmTarget(film["id"], plan["service_id"], kind))
+    used = launch.plan
+    print(
+        f"session {launch.session_id}: {used.kind} on {used.service_name} "
+        f"(contentId={used.content_id})"
+    )
+    if launch.action is not None:
+        print("remote mode: the phone controls the TV; open the app to play this session")
+        return
+    assert launch.finish is not None
+    print("verifying…")
+    ok = launch.finish()
     print("playing ✓" if ok else "did not start (launch_check=failed)")
 
 

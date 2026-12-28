@@ -9,6 +9,11 @@ from stub_youtube import StubYouTube
 from tvhub.api import create_app
 from tvhub.letterboxd import Letterboxd
 from tvhub.models import YouTubeVideo
+from tvhub.playback import (
+    POST_LAUNCH_CHANNEL_TIMEOUT_S,
+    POST_LAUNCH_PLAYER_POLL_S,
+    POST_LAUNCH_POLL_INTERVAL_S,
+)
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
 
@@ -71,7 +76,10 @@ def test_youtube_launch_deep_links_837_as_movie(tmp_path: Path) -> None:
     fake.calls.clear()
     r = client.post("/api/youtube/videos/dQw4w9WgXcQ/launch")
     assert r.status_code == 200
-    assert r.json() == {"video_id": "dQw4w9WgXcQ"}
+    body = r.json()
+    assert body["session_id"] is None
+    assert body["action"] is None
+    assert body["plan"]["content_id"] == "dQw4w9WgXcQ"
     posts = [c for c in fake.calls if c[0] == "POST"]
     assert posts[0] == ("POST", "/launch/837?contentId=dQw4w9WgXcQ&mediaType=movie")
     assert posts[1:] == [("POST", "/keypress/Select")] * rule_for("youtube").post_launch_attempts
@@ -88,10 +96,15 @@ def test_youtube_launch_remote_carries_post_launch_action(tmp_path: Path) -> Non
     client = TestClient(create_app(hub))
     r = client.post("/api/youtube/videos/dQw4w9WgXcQ/launch")
     assert r.status_code == 200
+    assert r.json()["session_id"] is None
     rule = rule_for("youtube")
     action = r.json()["action"]
     assert action["channel_id"] == "837"
     assert action["params"] == {"contentId": "dQw4w9WgXcQ", "mediaType": "movie"}
+    assert action["verify_delay_s"] is None
+    assert action["channel_timeout_s"] == POST_LAUNCH_CHANNEL_TIMEOUT_S
+    assert action["channel_poll_s"] == POST_LAUNCH_POLL_INTERVAL_S
+    assert action["player_poll_s"] == POST_LAUNCH_PLAYER_POLL_S
     assert action["post_launch"] == {
         "key": rule.post_launch_key,
         "settle_s": rule.post_launch_settle_s,
