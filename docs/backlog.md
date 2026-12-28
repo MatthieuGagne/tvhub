@@ -15,6 +15,9 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #208 Give Letterboxd sync one owner | Sync state machine is 18 SQL fragments; HTTP and CLI apply different gates | L | — |
 | #210 Typed API response shapes shared with the frontend | Responses are raw rows retyped by hand in `api.ts`; drift already filed in #116 | M | — |
 | #211 Move screen navigation out of App.svelte | Hottest frontend file, untested; owns the tab-depth rule and the openFilm race | M | — |
+| #227 Attach JustWatch hint on existing TMDB row | Deferred minor from #209; decide whether resolve_tmdb should attach a missing hint | S | — |
+| #228 Backfill self-conflict fallback | Deferred minor from #209; owner_id None path reports a film against itself | S | — |
+| #229 Narrow resolve_tmdb title before find_or_create | Deferred minor from #209; runtime-safe str \| None type mismatch | S | — |
 | **Letterboxd sync correctness** ||||
 | #175 Clearing a rating or review in tvhub leaves the old one on Letterboxd | Same edit sync as #138; one API probe for how to clear a field, then a `_patch_body` fix. #162's `--clear-review` needs it | S | — |
 | #204 HTTP Letterboxd sync result drops the updated and deleted counts | The app can't report edits or deletions that reached Letterboxd | S | — |
