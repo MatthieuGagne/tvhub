@@ -16,7 +16,7 @@ vi.mock('./discovery', () => ({ discover: discoverMock }));
 const mdnsMock = vi.hoisted(() => ({ zeroconfMdns: { browse: () => () => {} } }));
 vi.mock('./mdns', () => mdnsMock);
 
-const launchMock = vi.hoisted(() => ({ runAction: vi.fn(), verify: vi.fn() }));
+const launchMock = vi.hoisted(() => ({ runLaunch: vi.fn() }));
 vi.mock('./launch', () => launchMock);
 
 const wolMock = vi.hoisted(() => ({ sendWake: vi.fn() }));
@@ -74,8 +74,7 @@ beforeEach(() => {
   httpMock.getDataUrl.mockResolvedValue('data:image/png;base64,AAA');
   wolMock.sendWake.mockResolvedValue(undefined);
   discoverMock.mockResolvedValue([]);
-  launchMock.runAction.mockResolvedValue(undefined);
-  launchMock.verify.mockResolvedValue({ ok: true, position_s: 1, duration_s: 2 });
+  launchMock.runLaunch.mockResolvedValue({ ok: true, position_s: 1, duration_s: 2 });
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -170,11 +169,12 @@ describe('tv façade (native)', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('play runs the ECP action, verifies it, and reports the result', async () => {
+  it('play runs the returned action and reports the verification result', async () => {
     setTv();
     const action = { channel_id: '41468', params: { contentId: 'abc' }, post_launch: null };
+    const resBody = { plan, session_id: 1, action };
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
-      if (url.endsWith('/api/films/7/play')) return json({ session_id: 1, plan, action });
+      if (url.endsWith('/api/films/7/play')) return json(resBody);
       if (url.endsWith('/api/sessions/1')) return json(session());
       if (url.endsWith('/api/sessions/1/launch-check')) return json(session({ launch_check: 'ok' }));
       throw new Error('unexpected ' + url);
@@ -182,9 +182,8 @@ describe('tv façade (native)', () => {
     vi.stubGlobal('fetch', fetchMock);
     const onSession = vi.fn();
     await tv.play(7, plan, onSession);
-    expect(launchMock.runAction).toHaveBeenCalledOnce();
-    expect(launchMock.runAction.mock.calls[0][1]).toEqual(action);
-    expect(launchMock.verify).toHaveBeenCalledOnce();
+    expect(launchMock.runLaunch).toHaveBeenCalledOnce();
+    expect(launchMock.runLaunch.mock.calls[0][1]).toEqual(resBody);
     const checkCall = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/launch-check'))!;
     expect(JSON.parse((checkCall[1] as RequestInit).body as string)).toEqual({
       ok: true,
@@ -205,9 +204,9 @@ describe('tv façade (native)', () => {
       throw new Error('unexpected ' + url);
     });
     vi.stubGlobal('fetch', fetchMock);
-    launchMock.runAction.mockRejectedValue(new RokuUnreachable('timeout'));
+    launchMock.runLaunch.mockRejectedValue(new RokuUnreachable('timeout'));
     await expect(tv.play(7, plan, () => {})).rejects.toBeInstanceOf(RokuUnreachable);
-    expect(launchMock.verify).not.toHaveBeenCalled();
+    expect(launchMock.runLaunch).toHaveBeenCalledOnce();
     const checkCall = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/launch-check'))!;
     expect(JSON.parse((checkCall[1] as RequestInit).body as string)).toMatchObject({ ok: false });
   });
@@ -217,22 +216,58 @@ describe('tv façade (native)', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
-        if (url.endsWith('/api/films/7/play')) return json({ session_id: 1, plan });
+        if (url.endsWith('/api/films/7/play')) return json({ plan, session_id: 1, action: null });
         if (url.endsWith('/api/sessions/1')) return json(session({ launch_check: 'ok' }));
         throw new Error('unexpected ' + url);
       }),
     );
     await tv.play(7, plan, () => {});
-    expect(launchMock.runAction).not.toHaveBeenCalled();
+    expect(launchMock.runLaunch).not.toHaveBeenCalled();
   });
 
-  it('toutvLaunch runs the returned ECP action', async () => {
+  it('toutvLaunch runs the returned action and reports no session', async () => {
     setTv();
-    const action = { channel_id: 'toutv', params: { contentId: 'slug', mediaType: 'movie' }, post_launch: null };
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ slug: 'slug', kind: 'film', action })));
+    const action = { channel_id: '634176', params: { contentId: 'slug', mediaType: 'movie' }, post_launch: null };
+    const resBody = { plan, session_id: null, action };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(resBody)));
+    launchMock.runLaunch.mockResolvedValue(null);
     await tv.toutvLaunch('film', 'slug');
-    expect(launchMock.runAction).toHaveBeenCalledOnce();
-    expect(launchMock.runAction.mock.calls[0][1]).toEqual(action);
+    expect(launchMock.runLaunch).toHaveBeenCalledOnce();
+    expect(launchMock.runLaunch.mock.calls[0][1]).toEqual(resBody);
+  });
+
+  it('toutvLaunch reports the launch check when the response has a session', async () => {
+    setTv();
+    const action = { channel_id: '634176', params: { contentId: 'slug', mediaType: 'movie' }, post_launch: null };
+    const resBody = { plan, session_id: 2, action };
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url.endsWith('/api/toutv/titles/film/slug/launch')) return json(resBody);
+      if (url.endsWith('/api/sessions/2')) return json(session({ id: 2 }));
+      if (url.endsWith('/api/sessions/2/launch-check')) return json(session({ id: 2, launch_check: 'ok' }));
+      throw new Error('unexpected ' + url);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    launchMock.runLaunch.mockResolvedValue({ ok: true, position_s: 3, duration_s: 4 });
+    await tv.toutvLaunch('film', 'slug');
+    const checkCall = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/launch-check'))!;
+    expect(JSON.parse((checkCall[1] as RequestInit).body as string)).toEqual({
+      ok: true, position_s: 3, duration_s: 4, link_source: 'auto',
+    });
+  });
+
+  it('youtubeLaunch runs the action and does not post a launch check', async () => {
+    setTv();
+    const action = { channel_id: '837', params: { contentId: 'vid', mediaType: 'movie' }, post_launch: null };
+    const resBody = { plan, session_id: null, action };
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith('/api/youtube/videos/vid/launch')) return json(resBody);
+      throw new Error('unexpected ' + url);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    launchMock.runLaunch.mockResolvedValue(null);
+    await tv.youtubeLaunch('vid');
+    expect(launchMock.runLaunch).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/launch-check'))).toBe(false);
   });
 
   it('choose upserts the device and stores its MAC in settings', () => {
