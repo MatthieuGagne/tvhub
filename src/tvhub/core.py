@@ -10,7 +10,8 @@ import time
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal
@@ -56,6 +57,10 @@ if TYPE_CHECKING:
     from .similar import Similar
 
 log = logging.getLogger(__name__)
+
+_request_defer: ContextVar[Callable[[Callable[[], None]], None] | None] = ContextVar(
+    "tvhub_request_defer", default=None
+)
 
 
 def _paged_local(items: list[dict], offset: int, total: int) -> dict:
@@ -176,6 +181,7 @@ class Hub:
         now: Callable[[], str] = utcnow,
         sleep: Callable[[float], None] = time.sleep,
         sync: Sync,
+        defer: Callable[[Callable[[], None]], None] = lambda task: task(),
     ) -> None:
         self.database = database
         self.roku_mode = settings.roku_mode
@@ -186,6 +192,7 @@ class Hub:
         self.now = now
         self.sleep = sleep
         self.sync = sync
+        self._defer = defer
         self.toutv = providers.toutv
         self.pluto = providers.pluto
         self.tmdb = providers.tmdb
@@ -239,6 +246,18 @@ class Hub:
 
     def _db(self) -> AbstractContextManager[sqlite3.Connection]:
         return self.database.connect()
+
+    @contextmanager
+    def defer_to(self, defer: Callable[[Callable[[], None]], None]):
+        token = _request_defer.set(defer)
+        try:
+            yield
+        finally:
+            _request_defer.reset(token)
+
+    def _diary_changed(self) -> None:
+        task = self.sync.diary_changed
+        (_request_defer.get() or self._defer)(task)
 
     # --- startup -------------------------------------------------------------
 
@@ -586,14 +605,18 @@ class Hub:
             entry_id = watch.record_watch(
                 conn, session["film_id"], req, watch.FromSession(session_id), self.now()
             )
-            return library.log_result(conn, entry_id)
+            result = library.log_result(conn, entry_id)
+        self._diary_changed()
+        return result
 
     def log_film(self, film_id: int, req: LogRequest) -> dict:
         with self._db() as conn:
             if library.get_film(conn, film_id) is None:
                 raise NotFound(f"film {film_id}")
             entry_id = watch.record_watch(conn, film_id, req, watch.Manual(), self.now())
-            return library.log_result(conn, entry_id)
+            result = library.log_result(conn, entry_id)
+        self._diary_changed()
+        return result
 
     def answer_seen(
         self, tmdb_id: int, status: str, *, rating: float | None = None,
@@ -630,12 +653,15 @@ class Hub:
                 playlist_id = library.local_playlist_id(conn, library.WATCHLIST)
                 library.add_playlist_entry(conn, playlist_id, film_id, now)
             library.record_session_answer(conn, film_id, status, now)
-            return {
+            result = {
                 "film_id": film_id,
                 "title": title,
                 "status": status,
                 "diary_entry_id": diary_entry_id,
             }
+        if diary_entry_id is not None:
+            self._diary_changed()
+        return result
 
     def sync_letterboxd(self) -> dict:
         report = self.sync.run()
@@ -760,6 +786,7 @@ class Hub:
             if not library.update_diary_entry(conn, entry_id, req):
                 raise NotFound(f"diary entry {entry_id}")
             row = conn.execute("SELECT * FROM diary_entry WHERE id = ?", (entry_id,)).fetchone()
+        self._diary_changed()
         return dict(row)
 
     def edit_diary(self, entry_id: int, **changes: object) -> dict:
@@ -769,12 +796,15 @@ class Hub:
             if row is None:
                 raise NotFound(f"diary entry {entry_id}")
             library.update_diary_entry(conn, entry_id, replace(library.diary_log_request(row), **changes))
-            return dict(library.get_diary_entry(conn, entry_id))
+            result = dict(library.get_diary_entry(conn, entry_id))
+        self._diary_changed()
+        return result
 
     def delete_diary(self, entry_id: int) -> None:
         with self._db() as conn:
             if not library.delete_diary_entry(conn, entry_id):
                 raise NotFound(f"diary entry {entry_id}")
+        self._diary_changed()
 
     def mark_seen(self, film_id: int) -> None:
         with self._db() as conn:
@@ -807,7 +837,10 @@ class Hub:
     def recommendation_feedback(
         self, item_id: int, status: Literal["seen", "not_seen", "dismissed"], req: LogRequest | None = None
     ) -> dict:
-        return self.recommender.feedback(item_id, status, req)
+        result = self.recommender.feedback(item_id, status, req)
+        if status == "seen":
+            self._diary_changed()
+        return result
 
     def recommendation_reason(self, item_id: int, reason: Literal["known", "mood", "weak"]) -> dict:
         return self.recommender.set_reason(item_id, reason)

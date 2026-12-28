@@ -673,8 +673,8 @@ def test_log_saves_to_diary_and_finishes_session(env) -> None:
     result = hub.log(session_id, LogRequest(date(2026, 12, 16), rating=4.0, liked=True))
     assert result["lb_sync_state"] == "pending"
     assert set(result) == {"diary_entry_id", "lb_sync_state"}
-    assert runner.calls[calls_before:] == []
-    assert hub.letterboxd_status()["counts"]["pending"] == 1
+    assert [args[0] for args in runner.calls[calls_before:]] == ["log"]
+    assert hub.letterboxd_status()["counts"]["synced"] == 1
     s = hub.session(session_id)
     assert (s["status"], s["diary_entry_id"]) == ("finished", result["diary_entry_id"])
     with hub.database.connect() as conn:
@@ -707,6 +707,13 @@ def test_log_finishes_other_playing_session_of_the_same_film(env) -> None:
     hub.log(target, LogRequest(date(2026, 12, 16)))
     assert hub.session(other)["status"] == "finished"
     assert hub.session(other)["diary_entry_id"] is None
+
+
+def test_log_film_triggers_sync_inline_by_default(env) -> None:
+    hub, _, _, _ = env
+    hub.startup()
+    hub.log_film(film_id(hub), LogRequest(date(2026, 12, 18)))
+    assert hub.letterboxd_status()["counts"]["synced"] == 1
 
 
 def test_sync_letterboxd_reports_failures_then_posts(env) -> None:
