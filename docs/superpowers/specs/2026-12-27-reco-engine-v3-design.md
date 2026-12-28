@@ -224,6 +224,19 @@ but 2–2.5★ films land at 25–32 (Rocky V ranks 1st). A 15-film seen-session
 films seen at a median rank of 5, but its two top picks were 3.5★ (Rocky II, Titanic) and the 4.5★ Creed came
 11th.
 
+### Re-baseline (2026-12-28, after #192 taste offset −2.5 and sampled negatives)
+
+On the current live diary (550–565 held-out hits, seeded 5-fold, 100 sampled unseen films):
+
+| Scorer | hit rate@10 | NDCG@10 | deep cuts |
+|---|---|---|---|
+| v2 taste fit (re-baselined) | 0.522 | 0.316 | 0.230 |
+| Learned ranker (#192, 3 sampled negatives per labelled film) | 0.747 | 0.478 | — |
+
+Pool overlap dropped to 0.642 (last 8 refills) after #190; the old 0.958 figure above predates it.
+The original baseline table is kept for history; the gate uses the re-baselined v2 numbers from the same
+run as the candidate model.
+
 ## 7. Failure handling
 
 | Failure | Behaviour |
