@@ -8,6 +8,9 @@ from .deepseek import read_dotenv
 
 RokuMode = Literal["direct", "remote"]
 
+# A film below this many TMDB votes is a deep cut, for selection quotas and offline metrics alike.
+DEEP_CUT_VOTES = 2000
+
 DEFAULT_SERVICES: tuple[str, ...] = ("tubi", "prime", "crave")
 
 DEFAULT_FAVOURITE_DIRECTORS: tuple[str, ...] = (
@@ -47,6 +50,10 @@ class RecommendConfig:
     new_window_years: int = 2
     new_min_votes: int = 50
     gem_min_votes: int = 150
+    deep_cut_votes: int = DEEP_CUT_VOTES
+    min_deep_cuts: int = 3
+    min_recent: int = 2
+    mmr_lambda: float = 0.7
     favourite_directors: tuple[str, ...] = DEFAULT_FAVOURITE_DIRECTORS
     cooldown_days: int = 30
     shown_ttl_days: int = 14
@@ -120,6 +127,10 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         new_window_years=int(rec.get("new_window_years", rec_defaults.new_window_years)),
         new_min_votes=int(rec.get("new_min_votes", rec_defaults.new_min_votes)),
         gem_min_votes=int(rec.get("gem_min_votes", rec_defaults.gem_min_votes)),
+        deep_cut_votes=int(rec.get("deep_cut_votes", rec_defaults.deep_cut_votes)),
+        min_deep_cuts=int(rec.get("min_deep_cuts", rec_defaults.min_deep_cuts)),
+        min_recent=int(rec.get("min_recent", rec_defaults.min_recent)),
+        mmr_lambda=float(rec.get("mmr_lambda", rec_defaults.mmr_lambda)),
         favourite_directors=tuple(
             str(d) for d in rec.get("favourite_directors", rec_defaults.favourite_directors)
         ),

@@ -364,11 +364,12 @@ def test_refresh_fills_slots_and_saves_score_parts(tmp_path: Path):
     result = engine.refresh()
     assert result["batch"]["status"] == "ok"
     items = result["items"]
-    assert Counter(i["slot"] for i in items) == {"new": 1, "gem": 2, "classic": 1}
-    assert [i["title"] for i in items] == ["Hidden Gem", "Second Gem", "Fresh One", "Old Classic"]
+    # Selection is relevance-ordered MMR under the quotas (3 deep cuts, 2 recent), not slot counts.
+    assert Counter(i["slot"] for i in items) == {"gem": 2, "new": 2}
+    assert [i["title"] for i in items] == ["Hidden Gem", "Second Gem", "Fresh One", "Fresh Two"]
     assert [i["score"] for i in items] == [100.0, 100.0, 0.0, 0.0]
     assert {i["title"]: i["vote_count"] for i in items} == {
-        "Fresh One": 120, "Hidden Gem": 500, "Old Classic": 9000, "Second Gem": 700,
+        "Fresh One": 120, "Fresh Two": 300, "Hidden Gem": 500, "Second Gem": 700,
     }
     for item in items:
         assert item["taste_score"] is not None
@@ -378,7 +379,7 @@ def test_refresh_fills_slots_and_saves_score_parts(tmp_path: Path):
         assert item["score"] == round(item["pool_score"], 1)
         assert item["vote_average"] is not None
     stats = batch_stats(result)
-    assert stats["slots"] == {"new": 1, "gem": 2, "classic": 1}
+    assert stats["slots"] == {"new": 2, "gem": 2, "classic": 0}
     assert stats["degraded"] is False
     assert set(stats["drops"]) == {"excluded", "unresolved", "unavailable", "below_floor", "duplicate"}
     assert all(v == 0 for v in stats["drops"].values())
@@ -1620,7 +1621,7 @@ def test_drained_chunk_auto_surfaces_next_chunk(tmp_path: Path):
     first = engine.latest()
     assert first["batch"]["id"] == first_id
     assert len(first["items"]) == 10
-    assert Counter(i["slot"] for i in first["items"]) == {"new": 3, "gem": 5, "classic": 2}
+    assert Counter(i["slot"] for i in first["items"]) == {"new": 6, "gem": 4}
     assert first["queue_size"] == 10
     first_film_ids = {i["film_id"] for i in first["items"]}
     conn = db.connect(tmp_path / "r.db")
@@ -1637,7 +1638,7 @@ def test_drained_chunk_auto_surfaces_next_chunk(tmp_path: Path):
     second = engine.latest()
     assert second["batch"]["id"] != first_id
     assert len(second["items"]) == 10
-    assert Counter(i["slot"] for i in second["items"]) == {"new": 3, "gem": 5, "classic": 2}
+    assert Counter(i["slot"] for i in second["items"]) == {"gem": 6, "classic": 4}
     assert {i["film_id"] for i in second["items"]}.isdisjoint(first_film_ids)
     assert second["queue_size"] == 0
     assert engine.llm.calls == []

@@ -4,7 +4,7 @@ import pytest
 
 from tvhub.config import RecommendConfig
 from tvhub.library import FilmMeta
-from tvhub.slots import SLOTS, classify, fill, slot_sizes
+from tvhub.slots import SLOTS, classify, slot_sizes
 
 TODAY = date(2026, 12, 20)
 CFG = RecommendConfig()
@@ -47,10 +47,3 @@ def test_classify_on_leap_day_uses_feb_28_cutoff():
     today = date(2028, 2, 29)
     assert classify(meta("2026-03-01", 7.0, 50), today, CFG) == "new"
     assert classify(meta("2026-02-28", 7.0, 200), today, CFG) == "gem"
-
-
-def test_fill_takes_best_available_then_backfills_short_slot():
-    ranked = {"new": ["n1"], "gem": ["g1", "g2", "g3"], "classic": []}
-    scores = {"n1": 90, "g1": 80, "g2": 70, "g3": 60}
-    out = fill(ranked, {"new": 2, "gem": 1, "classic": 1}, scores.get, lambda c: c != "g1")
-    assert out == ["n1", "g2", "g3"]
