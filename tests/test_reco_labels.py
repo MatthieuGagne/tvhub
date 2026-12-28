@@ -30,7 +30,7 @@ def test_is_hit_threshold_is_three_stars():
     assert is_hit(3.0) and not is_hit(2.5) and not is_hit(None)
 
 
-def test_rated_history_keeps_latest_rating_and_date(tmp_path):
+def test_rated_history_keeps_latest_rating(tmp_path):
     conn = db.connect(tmp_path / "h.db")
     try:
         with conn:
@@ -41,5 +41,5 @@ def test_rated_history_keeps_latest_rating_and_date(tmp_path):
         rows = library.rated_history(conn)
     finally:
         conn.close()
-    assert [(r["tmdb_id"], r["rating"], r["last_watched"]) for r in rows] == [(10, 4.0, "2026-06-01")]
+    assert [(r["tmdb_id"], r["rating"]) for r in rows] == [(10, 4.0)]
 

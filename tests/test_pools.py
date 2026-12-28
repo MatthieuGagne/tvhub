@@ -74,9 +74,9 @@ def test_gather_merges_sources_and_counts_exclusions():
     tmdb.by_person[7] = [TmdbMovie(4, "ByDir", 1995, 7.5, 9000)]
     tmdb.by_keyword[50] = [TmdbMovie(5, "ByKw", 2025, 7.0, 80, "2025-03-01")]
     w = Weights(directors={}, cast={}, keywords={50: 1.5, 51: -1.0}, decades={})
-    movies, drops, _ = gather(tmdb, [{"tmdb_id": 1}], w, RecommendConfig(favourite_directors=()), date(2026, 12, 20), {3}, {})
+    movies, excluded, _ = gather(tmdb, [{"tmdb_id": 1}], w, RecommendConfig(favourite_directors=()), date(2026, 12, 20), {3}, {})
     assert set(movies) == {2, 4, 5}
-    assert drops["excluded"] == 1
+    assert excluded == {3}
     assert all(c["keyword_id"] != 51 for c in tmdb.keyword_calls)   # negative keywords never queried
 
 

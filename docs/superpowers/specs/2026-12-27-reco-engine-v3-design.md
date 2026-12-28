@@ -185,10 +185,12 @@ New endpoint `GET /api/films/{id}/similar`, rendered in `FilmPanel.svelte`, load
 
 `uv run tvhub reco eval`, also run by the weekly job.
 
-- Holdout: last 90 days of diary; each held-out hit is ranked among 100 sampled unseen catalog films
-  (seeded, so runs are comparable).
+- Holdout: seeded 5-fold over rated diary films; each held-out hit is ranked among 100 sampled unseen
+  catalog films. Not a recent-days holdout: diary dates are not viewing dates (Letterboxd imports and
+  seen sessions log 10–84 films on a single day; only 7 hits in the last 90 days came from ordinary days).
 - Metrics: hit rate@10 and NDCG@10 (≥ 3★ is a hit); share of hits under 2,000 votes and catalog coverage;
-  overlap between consecutive pools.
+  overlap between consecutive refills (mean Jaccard of each refill's gathered candidates, exclusions
+  included, logged in `recommendation_refill`).
 - Baseline: the v2 engine is measured first; every child PR reports before/after.
 - Gate: a new model goes live only if hit rate does not drop and NDCG improves; otherwise the previous
   version stays active.
@@ -196,17 +198,25 @@ New endpoint `GET /api/films/{id}/similar`, rendered in `FilmPanel.svelte`, load
 ### Baseline (v2, 2026-12-27)
 
 ```
-v2 baseline — 330 held-out hits (last 90 days)
-  hit rate@10   0.364
-  NDCG@10       0.206
-  deep cuts     0.183
-  coverage      0.162
-  pool overlap  0.000
+v2 baseline — 537 held-out hits (5-fold, 100 sampled unseen films each)
+  hit rate@10   0.361
+  NDCG@10       0.196
+  deep cuts     0.211
+  coverage      0.224
+  pool overlap  n/a (0 refill(s) logged, need 2)
 ```
 
-Pool overlap is measured across the last 10 surfaced batches; each chunk excludes films already shown,
-so v2 scores 0 by construction. Repeats across refills are not captured: the pool table keeps only the
-current refill.
+Reference scorers on the same split:
+
+| Scorer | hit rate@10 | NDCG@10 | deep cuts |
+|---|---|---|---|
+| Fixed arbitrary order | 0.065 | 0.028 | 0.371 |
+| Most votes first | 0.350 | 0.180 | 0.000 |
+| v2 taste fit | 0.361 | 0.196 | 0.211 |
+
+v2 barely beats "most votes first" on hits; its edge is deep cuts. v2 ranks by rating
+(median rank out of 101): 5★ 4, 4.5★ 11.5, 4★ 25.5, 3.5★ 29, 3★ 63, but 2–2.5★ films land at 25–32 (Rocky V
+ranks 1st). Pool overlap fills in once two refills run on a deployed build.
 
 ## 7. Failure handling
 
