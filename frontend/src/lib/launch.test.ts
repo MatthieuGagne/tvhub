@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { pressPostLaunchKey, runAction, verify, VERIFY_DELAY_MS, waitForChannel } from './launch';
+import { FALLBACK_TIMING, pressPostLaunchKey, runAction, runLaunch, verify, waitForChannel } from './launch';
+import type { LaunchResult, Plan } from './api';
 import { RokuError, RokuUnreachable, type RokuClient } from './roku';
 
 function fakeRoku(script: { active: (string | null)[]; states: string[]; activeErrors?: number; mediaErrors?: number; keyError?: Error }) {
@@ -159,7 +160,89 @@ describe('launch sequence', () => {
     const sleeps: number[] = [];
     const { roku } = fakeRoku({ active: ['13'], states: ['play'], activeErrors: 1 });
     const res = await verify(roku, '13', async (ms) => { sleeps.push(ms); });
-    expect(sleeps).toEqual([VERIFY_DELAY_MS]);
+    expect(sleeps).toEqual([FALLBACK_TIMING.verify_delay_s * 1000]);
     expect(res).toEqual({ ok: false, position_s: null, duration_s: null });
+  });
+});
+
+const plan: Plan = {
+  service_id: 'tubi',
+  service_name: 'Tubi',
+  kind: 'deep_link',
+  channel_id: '13',
+  content_id: null,
+  media_type: null,
+  post_launch_key: null,
+  link_source: null,
+};
+
+describe('action timings and runLaunch', () => {
+  it('waitForChannel uses the timing supplied by the action', async () => {
+    const sleeps: number[] = [];
+    const { roku, activeCalls } = fakeRoku({ active: [null, '13'], states: ['close'] });
+    expect(
+      await waitForChannel(roku, '13', async (ms) => { sleeps.push(ms); }, {
+        channelTimeoutMs: 1000,
+        channelPollMs: 250,
+      }),
+    ).toBe(true);
+    expect(sleeps).toEqual([250]);
+    expect(activeCalls).toHaveLength(2);
+  });
+
+  it('verify uses the verify delay supplied by the action', async () => {
+    const sleeps: number[] = [];
+    const { roku } = fakeRoku({ active: ['13'], states: ['play'] });
+    await verify(roku, '13', async (ms) => { sleeps.push(ms); }, { verifyDelayMs: 1234 });
+    expect(sleeps).toEqual([1234]);
+  });
+
+  it('runAction feeds the action timings into the channel and player polls', async () => {
+    const sleeps: number[] = [];
+    const { roku, keys } = fakeRoku({ active: [null, '13'], states: ['close', 'play'] });
+    await runAction(
+      roku,
+      {
+        channel_id: '13',
+        params: null,
+        post_launch: { key: 'Select', settle_s: 0, attempts: 1, retry_s: 0 },
+        channel_timeout_s: 2,
+        channel_poll_s: 0.25,
+        player_poll_s: 0.1,
+      },
+      async (ms) => { sleeps.push(ms); },
+    );
+    expect(keys).toEqual(['Select']);
+    expect(sleeps).toEqual([250]);
+  });
+
+  it('runLaunch runs the action and returns null without a session', async () => {
+    const { roku, keys, launches } = fakeRoku({ active: ['13'], states: ['close', 'play'] });
+    const res: LaunchResult = {
+      plan,
+      session_id: null,
+      action: {
+        channel_id: '13',
+        params: null,
+        post_launch: { key: 'Select', settle_s: 0, attempts: 1, retry_s: 0 },
+      },
+    };
+    expect(await runLaunch(roku, res, noSleep)).toBeNull();
+    expect([launches, keys]).toEqual([['13'], ['Select']]);
+  });
+
+  it('runLaunch verifies and returns the check when there is a session', async () => {
+    const { roku } = fakeRoku({ active: ['13'], states: ['play'] });
+    const res: LaunchResult = {
+      plan,
+      session_id: 5,
+      action: {
+        channel_id: '13',
+        params: null,
+        post_launch: null,
+        verify_delay_s: 2,
+      },
+    };
+    expect(await runLaunch(roku, res, noSleep)).toEqual({ ok: true, position_s: 10, duration_s: 100 });
   });
 });
