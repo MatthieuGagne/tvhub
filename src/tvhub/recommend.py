@@ -796,7 +796,7 @@ class RecommendationEngine:
         subscribed = self._subscribed_ids()
         excluded_tmdb, excluded_titles = self._collect_exclusions()
         with self._db() as conn:
-            seeds = library.seed_films(conn, SEED_LIMIT)
+            seeds = library.seed_films(conn)[:SEED_LIMIT]
             want_rows = library.want_films(conn)
             existing_pool = library.pool_film_ids(conn)
         wants = {row["tmdb_id"]: row for row in want_rows}

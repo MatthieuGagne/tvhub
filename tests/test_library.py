@@ -777,6 +777,39 @@ def test_diary_pages(conn) -> None:
     assert first[0]["id"] != second[0]["id"]
 
 
+def test_seed_films_has_no_limit_and_keeps_five_star_films_only(conn) -> None:
+    with conn:
+        for n in range(35):
+            fid = library.find_or_create_film(conn, title=f"Fav {n}", year=2000, tmdb_id=n + 1)
+            library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
+        lesser = library.find_or_create_film(conn, title="Lesser", year=2000, tmdb_id=100)
+        library.add_diary_entry(conn, lesser, LogRequest(date(2026, 12, 1), rating=4.0), origin="app")
+    assert {r["tmdb_id"] for r in library.seed_films(conn)} == set(range(1, 36))
+
+
+def test_positive_tmdb_ids_uses_labels(conn) -> None:
+    cases = [
+        (11, dict(rating=5.0)),                   # 5★ -> positive
+        (12, dict(rating=3.0)),                   # 3★ -> positive
+        (13, dict(liked=True)),                   # liked unrated -> positive
+        (14, dict(rating=2.0)),                   # 2★ -> negative
+        (15, dict(rating=4.0, tags=("abandoned",))),  # abandoned -> negative
+        (16, {}),                                 # unrated -> no label
+    ]
+    with conn:
+        for tmdb_id, kwargs in cases:
+            fid = library.find_or_create_film(conn, title=f"Film {tmdb_id}", year=2000, tmdb_id=tmdb_id)
+            library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 1), **kwargs), origin="app")
+    assert sorted(library.positive_tmdb_ids(conn)) == [11, 12, 13]
+
+
+def test_refill_count(conn) -> None:
+    assert library.refill_count(conn) == 0
+    library.log_refill(conn, "2026-12-28T00:00:00+00:00", [1])
+    library.log_refill(conn, "2026-12-28T01:00:00+00:00", [2])
+    assert library.refill_count(conn) == 2
+
+
 def test_toutv_titles_pages(conn) -> None:
     titles = [
         TouTvTitle("film", f"slug{n}", f"key{n}", f"Title {n}", "info", "tier") for n in range(6)
