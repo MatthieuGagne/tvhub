@@ -23,12 +23,23 @@ from .deepseek import DeepSeekError
 from .errors import Conflict, NotFound
 from .justwatch import JustWatch
 from .models import Link, LogRequest, StreamOffer, dump_offers, load_offers
-from .pools import DISCOVER_PAGES, SEED_LIMIT, gather
+from .pools import DISCOVER_PAGES, SEED_LIMIT, gather, gather_mood
 from .pluto import Pluto
 from .reco import artifacts as art
 from .reco import ranker as reco_ranker
+from .reco.embed import Embedder
 from .reco.features import Profile, film_features, year_from_timestamp
 from .reco.labels import is_positive
+from .reco.mood import (
+    LOOSEN_ORDER,
+    MoodParseError,
+    MoodQuery,
+    blend,
+    filters_ok,
+    loosen_label,
+    mood_fit_scores,
+    parse_query,
+)
 from .reco.neighbors import Neighbors
 from .reco.retrieve import NEIGHBOUR_SEEDS, PER_SEED, neighbour_candidates, rotate
 from .resolver import offered_services, ranked_service_names
@@ -250,10 +261,13 @@ class RecommendationEngine:
         turso: TursoConfig | None = None,
         pluto: Pluto | None = None,
         neighbors: Neighbors | None = None,
+        embedder: Callable[[], Embedder] | None = None,
     ) -> None:
         self.db_path = db_path
         self.pluto = pluto if pluto is not None else Pluto()
         self.neighbors = neighbors
+        self._embedder_factory = embedder
+        self._embedder_obj: Embedder | None = None
         self.turso = turso
         self.justwatch = justwatch
         self.tmdb = tmdb
@@ -301,6 +315,79 @@ class RecommendationEngine:
         self._run_pipeline(batch_id, return_undrained=True)
         return self.latest()
 
+    def set_mood(self, prompt: str, once: bool = False) -> dict:
+        self.llm.require_key()
+        prompt = prompt.strip()
+        if not prompt:
+            raise ValueError("mood prompt required")
+        self._return_undrained_to_pool()
+        with self._db() as conn:
+            self._fail_interrupted(conn)
+            library.clear_mood_pool(conn)
+            library.put_mood(conn, prompt, once, self.now())
+        return {"mood": self._mood_payload()}
+
+    def run_mood(self) -> None:
+        self._note = None
+        self._last_stats = None
+        with self._db() as conn:
+            row = library.get_mood(conn)
+        if row is None:
+            return
+        prompt, started = row["prompt"], row["created_at"]
+        try:
+            query = parse_query(self.llm, prompt, self.tmdb)
+            with self._db() as conn:
+                current = library.get_mood(conn)
+                if current is None or current["created_at"] != started:
+                    return
+                library.update_mood(conn, status="filling", parsed=query.to_json())
+            loosened = self._refill_mood(query, prompt, started)
+            with self._db() as conn:
+                current = library.get_mood(conn)
+                if current is None or current["created_at"] != started:
+                    return
+                library.update_mood(
+                    conn, status="ok", loosened=json.dumps(loosened), error=""
+                )
+        except (MoodParseError, ValueError) as e:
+            self._fail_mood(started, str(e))
+        except Exception as e:
+            log.warning("mood refill failed: %s", e)
+            self._fail_mood(started, str(e))
+
+    def _fail_mood(self, started: str, error: str) -> None:
+        with self._db() as conn:
+            current = library.get_mood(conn)
+            if current is not None and current["created_at"] == started:
+                library.update_mood(conn, status="error", error=error)
+                library.clear_mood_pool(conn)
+
+    def clear_mood(self) -> dict:
+        self._return_undrained_to_pool()
+        with self._db() as conn:
+            library.delete_mood(conn)
+            library.clear_mood_pool(conn)
+        return self.latest()
+
+    @staticmethod
+    def _mood_from_row(row: sqlite3.Row | None) -> dict | None:
+        if row is None:
+            return None
+        return {
+            "prompt": row["prompt"],
+            "once": bool(row["once"]),
+            "parsed": json.loads(row["parsed_json"]) if row["parsed_json"] else None,
+            "loosened": json.loads(row["loosened_json"] or "[]"),
+            "status": row["status"],
+            "error": row["error"] or None,
+        }
+
+    def _mood_payload(self) -> dict | None:
+        with self._db() as conn:
+            row = library.get_mood(conn)
+        return self._mood_from_row(row)
+
     def latest(self) -> dict:
         with self._db() as conn:
             running = library.latest_recommendation_batch(conn, "running")
@@ -311,7 +398,27 @@ class RecommendationEngine:
             attempt = library.latest_recommendation_batch(conn)
             items = [dict(r) for r in library.recommendation_items(conn, ok["id"])] if ok else []
             maybe_later = [dict(r) for r in library.maybe_later_items(conn, self.now())]
-            queue_size = library.pool_count(conn)
+            mood_row = library.get_mood(conn)
+            mood = self._mood_from_row(mood_row)
+            mood_building = mood_row is not None and mood_row["status"] in ("parsing", "filling")
+            mood_ready = mood_row is not None and mood_row["status"] == "ok"
+            pool = "mood" if mood_ready else "normal"
+            queue_size = library.pool_count(conn, pool)
+        batch = dict(ok) if ok else None
+        if batch is not None and batch["stats"] is not None:
+            batch["stats"] = json.loads(batch["stats"])
+        if mood_building:
+            return {
+                "status": "running",
+                "error": None,
+                "last_error": None,
+                "running_since": mood_row["created_at"],
+                "batch": batch,
+                "items": items,
+                "maybe_later": maybe_later,
+                "queue_size": queue_size,
+                "mood": mood,
+            }
         if running is not None:
             status = "running"
         elif attempt is not None:
@@ -320,10 +427,49 @@ class RecommendationEngine:
             status = None
         running_since = running["created_at"] if running is not None else None
         last_error = attempt["error"] if attempt is not None and attempt["status"] == "failed" else None
-        batch = dict(ok) if ok else None
-        if batch is not None and batch["stats"] is not None:
-            batch["stats"] = json.loads(batch["stats"])
-        if running is None and ok is not None and not items:
+        if running is None and mood_ready:
+            current_mood_batch = (
+                ok is not None
+                and ok["mood"] == mood_row["prompt"]
+                and ok["created_at"] >= mood_row["created_at"]
+                and bool(items)
+            )
+            if not current_mood_batch:
+                # Current mood chunk drained or not surfaced yet: serve only the mood pool.
+                batch_id, claimed = self._claim_drain_batch()
+                if not claimed:
+                    return self.latest()
+                try:
+                    surfaced = self._surface(
+                        batch_id, pool="mood", mood=mood_row["prompt"]
+                    )
+                except Exception as e:
+                    with self._db() as conn:
+                        library.finish_recommendation_batch(conn, batch_id, "failed", str(e))
+                    raise
+                if surfaced is None:
+                    with self._db() as conn:
+                        library.finish_recommendation_batch(
+                            conn, batch_id, "failed", self._too_few_error()
+                        )
+                    self._start_mood_refill_in_background()
+                    return {
+                        "status": "running",
+                        "error": None,
+                        "last_error": None,
+                        "running_since": mood_row["created_at"],
+                        "batch": batch,
+                        "items": [],
+                        "maybe_later": maybe_later,
+                        "queue_size": queue_size,
+                        "mood": mood,
+                    }
+                return self.latest()
+        elif (
+            running is None
+            and ok is not None
+            and (not items or (mood_row is None and ok["mood"] is not None))
+        ):
             # Current chunk drained: surface the next one, else refill first.
             batch_id, claimed = self._claim_drain_batch()
             if not claimed:
@@ -350,6 +496,7 @@ class RecommendationEngine:
                     "items": [],
                     "maybe_later": maybe_later,
                     "queue_size": self._queue_size(),
+                    "mood": mood,
                 }
             return self.latest()
         return {
@@ -361,6 +508,7 @@ class RecommendationEngine:
             "items": items,
             "maybe_later": maybe_later,
             "queue_size": queue_size,
+            "mood": mood,
         }
 
     def feedback(
@@ -384,6 +532,12 @@ class RecommendationEngine:
             library.set_recommendation_feedback(conn, item_id, status, now)
             expires_at = None if status in ("seen", "dismissed") else self._future(self.config.cooldown_days)
             library.upsert_recommendation_exclusion(conn, item["film_id"], status, now, expires_at)
+            has_mood, remaining = library.mood_batch_item_remaining(conn, item_id)
+            if has_mood and not remaining:
+                mood_row = library.get_mood(conn)
+                if mood_row is not None and mood_row["once"]:
+                    library.delete_mood(conn)
+                    library.clear_mood_pool(conn)
         with self._db() as conn:
             updated = library.get_recommendation_item(conn, item_id)
         return {"item": dict(updated) if updated else None, **result}
@@ -455,9 +609,24 @@ class RecommendationEngine:
             target=run, name=f"recommend-refill-{batch_id}", daemon=True
         ).start()
 
-    def _queue_size(self) -> int:
+    def _queue_size(self, pool: str = "normal") -> int:
         with self._db() as conn:
-            return library.pool_count(conn)
+            return library.pool_count(conn, pool)
+
+    def _start_mood_refill_in_background(self) -> None:
+        with self._db() as conn:
+            row = library.get_mood(conn)
+            if row is None or row["status"] != "ok":
+                return
+            library.update_mood(conn, status="filling")
+
+        def run() -> None:
+            try:
+                self.run_mood()
+            except Exception as e:
+                log.warning("mood refill failed: %s", e)
+
+        threading.Thread(target=run, name="recommend-mood-refill", daemon=True).start()
 
     def _claim_drain_batch(self) -> tuple[int, bool]:
         """Claim the drain-surface slot; returns (batch_id, created).
@@ -527,7 +696,9 @@ class RecommendationEngine:
                     chunk,
                 )
 
-    def _surface(self, batch_id: int | None = None) -> int | None:
+    def _surface(
+        self, batch_id: int | None = None, *, pool: str = "normal", mood: str | None = None
+    ) -> int | None:
         """Pop and persist a chunk from the pool, or None when fewer than pool_floor remain.
 
         Zero JustWatch/DeepSeek calls: ranking already happened at refill time.
@@ -536,7 +707,7 @@ class RecommendationEngine:
         now = self.now()
         fresh_after = self._future(-self.config.pool_max_age_days)
         with self._db() as conn:
-            rows = library.pool_films(conn, fresh_after)
+            rows = library.pool_films(conn, fresh_after, pool=pool)
         eligible = [
             r
             for r in rows
@@ -626,6 +797,8 @@ class RecommendationEngine:
             library.add_recommendation_items(conn, batch_id, item_rows)
             library.upsert_recommendation_exclusions(conn, film_ids, "shown", now, expires_at)
             library.delete_pool_films(conn, film_ids)
+            if mood is not None:
+                library.set_batch_mood(conn, batch_id, mood)
             library.finish_recommendation_batch(
                 conn, batch_id, "ok", note=self._note, stats=json.dumps(stats)
             )
@@ -799,7 +972,11 @@ class RecommendationEngine:
         return parse_proposals(self.llm.complete_json(system, user))
 
     def _rank(
-        self, profile: str, shortlist: dict[Slot, list[RankLine]]
+        self,
+        profile: str,
+        shortlist: dict[Slot, list[RankLine]],
+        *,
+        extra: str | None = None,
     ) -> dict[Slot, list[tuple[int, str]]]:
         slot_names = {"new": "New", "gem": "Gem", "classic": "Classic"}
         sections: list[str] = []
@@ -817,6 +994,7 @@ class RecommendationEngine:
         user = (
             f"Taste profile:\n{profile}\n\n"
             + "\n\n".join(sections)
+            + (f"\n\n{extra}" if extra else "")
             + "\n\nUse only the listed ids. Give a one-sentence reason for each candidate; "
             "the order does not matter.\n"
             "Reply as {\"ranking\":{\"new\":[{\"id\":int,\"reason\":str}],"
@@ -1015,6 +1193,41 @@ class RecommendationEngine:
                 for tmdb_id, candidate in candidates.items()
             }
 
+        banked = self._bank_candidates(
+            candidates,
+            pool="normal",
+            drops=drops,
+            existing_pool=existing_pool,
+            excluded_tmdb=excluded_tmdb,
+            excluded_titles=excluded_titles,
+            subscribed=subscribed,
+        )
+        ranked_rows = self._rank_pool(banked, degraded=degraded)
+        if self._note == DEGRADED_NOTE:
+            degraded = True
+        if degraded:
+            self._note = DEGRADED_NOTE
+        self._last_stats = {
+            "drops": {reason: drops[reason] for reason in DROP_REASONS},
+            "slots": {slot: 0 for slot in SLOTS},
+            "degraded": degraded,
+        }
+        with self._db() as conn:
+            library.bank_pool_films(conn, ranked_rows)
+            cutoff = self._future(-self.config.pool_max_age_days)
+            library.drop_stale_pool(conn, cutoff)
+
+    def _bank_candidates(
+        self,
+        candidates: dict[int, Candidate],
+        *,
+        pool: str,
+        drops: Counter[str],
+        existing_pool: set[int],
+        excluded_tmdb: set[int],
+        excluded_titles: set[str],
+        subscribed: list[str],
+    ) -> list[library.PoolRow]:
         existing_pool_tmdb: set[int] = set()
         with self._db() as conn:
             for tmdb_id in candidates:
@@ -1084,7 +1297,7 @@ class RecommendationEngine:
                         continue
                     used.add(c.tmdb_id)
                     used.add(resolved.tmdb_id)
-                    row = self._pool_row(conn, c, resolved, avail, existing_pool)
+                    row = self._pool_row(conn, c, resolved, avail, existing_pool, pool=pool)
                     if row is None:
                         drops["duplicate"] += 1
                         continue
@@ -1092,8 +1305,121 @@ class RecommendationEngine:
                     existing_pool_tmdb.add(c.tmdb_id)
                     banked_per_slot[slot] += 1
                     banked.append(row)
+        return banked
 
-        ranked_rows = self._rank_pool(banked, degraded=degraded)
+    def _refill_mood(self, query: MoodQuery, prompt: str, started: str) -> list[str]:
+        """Gather, filter/loosen, score and bank candidates for the active mood."""
+        subscribed = self._subscribed_ids()
+        excluded_tmdb, excluded_titles = self._collect_exclusions()
+        with self._db() as conn:
+            existing_pool = {
+                row["film_id"] for row in library.pool_films(conn, "", pool="mood")
+            }
+        diary_films = self._diary_films(())
+        weights = build_weights(diary_films)
+        today = datetime.fromisoformat(self.now()).date()
+        movies = gather_mood(self.tmdb, query, excluded_tmdb)
+        if movies is None:
+            raise ValueError("TMDB unavailable: cannot refill the mood pool")
+
+        gathered_movies: dict[int, TmdbMovie] = {}
+        drops: Counter[str] = Counter({reason: 0 for reason in DROP_REASONS})
+        for tmdb_id, movie in movies.items():
+            if tmdb_id in excluded_tmdb:
+                drops["excluded"] += 1
+                continue
+            if movie.title and plain(movie.title) in excluded_titles:
+                drops["excluded"] += 1
+                continue
+            gathered_movies[tmdb_id] = movie
+        if self.neighbors is not None and query.anchor_ids:
+            found = neighbour_candidates(
+                (self.neighbors.for_film(t) for t in query.anchor_ids[:12]), PER_SEED
+            )
+            for tmdb_id, _score in found.items():
+                if tmdb_id in excluded_tmdb:
+                    drops["excluded"] += 1
+                    continue
+                gathered_movies.setdefault(tmdb_id, TmdbMovie(tmdb_id, "", None))
+
+        metas = self._fill_meta(list(gathered_movies))
+        mood_metas = {
+            tmdb_id: metas[tmdb_id] for tmdb_id in gathered_movies if tmdb_id in metas
+        }
+        chosen_loose: frozenset[str] | None = None
+        loosened: list[str] = []
+        for k in range(len(LOOSEN_ORDER) + 1):
+            loose = frozenset(LOOSEN_ORDER[:k])
+            surviving = sum(1 for m in mood_metas.values() if filters_ok(m, query, loose))
+            if surviving >= self.config.chunk_size:
+                chosen_loose = loose
+                loosened = [loosen_label(query, step) for step in LOOSEN_ORDER[:k]]
+                break
+        if chosen_loose is None:
+            raise ValueError("nothing available for that mood")
+
+        candidates: dict[int, Candidate] = {}
+        for tmdb_id, movie in gathered_movies.items():
+            meta = mood_metas.get(tmdb_id)
+            if meta is None:
+                drops["unresolved"] += 1
+                continue
+            if not filters_ok(meta, query, chosen_loose):
+                continue
+            slot = classify(meta, today, self.config)
+            if slot is None:
+                drops["below_floor"] += 1
+                continue
+            candidates[tmdb_id] = Candidate(
+                tmdb_id,
+                movie.title,
+                movie.year if movie.year is not None else _year(meta.release_date),
+                meta,
+                slot,
+                "tmdb",
+                0.0,
+                "",
+            )
+
+        degraded = False
+        if candidates:
+            scorer = self._ranker(diary_films)
+            if scorer is not None:
+                probs = scorer([c.meta for c in candidates.values()])
+                fits = {tmdb_id: round(100.0 * probs[tmdb_id], 1) for tmdb_id in candidates}
+            else:
+                fits = normalized_fits([c.meta for c in candidates.values()], weights)
+            mood_query = replace(query, vibe=None) if "vibe" in chosen_loose else query
+            anchor_texts = [str(title) for title in query.anchors]
+            try:
+                embedder = self._get_embedder()
+                mood_fits = mood_fit_scores(
+                    {tmdb_id: c.meta for tmdb_id, c in candidates.items()},
+                    mood_query,
+                    anchor_texts,
+                    embedder,
+                )
+            except Exception as e:
+                log.warning("mood fit unavailable: %s", e)
+                mood_fits = {tmdb_id: 0.0 for tmdb_id in candidates}
+            candidates = {
+                tmdb_id: replace(
+                    candidate,
+                    taste=blend(fits.get(tmdb_id, 0.0), mood_fits.get(tmdb_id, 0.0)),
+                )
+                for tmdb_id, candidate in candidates.items()
+            }
+
+        banked = self._bank_candidates(
+            candidates,
+            pool="mood",
+            drops=drops,
+            existing_pool=existing_pool,
+            excluded_tmdb=excluded_tmdb,
+            excluded_titles=excluded_titles,
+            subscribed=subscribed,
+        )
+        ranked_rows = self._rank_pool(banked, degraded=degraded, mood_context=prompt)
         if self._note == DEGRADED_NOTE:
             degraded = True
         if degraded:
@@ -1104,9 +1430,25 @@ class RecommendationEngine:
             "degraded": degraded,
         }
         with self._db() as conn:
+            current = library.get_mood(conn)
+            if current is None or current["created_at"] != started:
+                return []
             library.bank_pool_films(conn, ranked_rows)
             cutoff = self._future(-self.config.pool_max_age_days)
             library.drop_stale_pool(conn, cutoff)
+        return loosened
+
+    def _get_embedder(self) -> Embedder:
+        if self._embedder_obj is None:
+            factory = self._embedder_factory
+            if factory is None and self.neighbors is not None:
+                factory = getattr(self.neighbors, "_embedder_factory", None)
+            if factory is None:
+                from .reco.embed import FastEmbedder
+
+                factory = FastEmbedder
+            self._embedder_obj = factory()
+        return self._embedder_obj
 
     def _fetch_poster(self, tmdb_id: int) -> str | None:
         """Poster URL from TMDB; None when it cannot be fetched (card shows initials).
@@ -1186,6 +1528,8 @@ class RecommendationEngine:
         resolved: ResolvedFilm,
         avail: tuple[str, ...],
         existing_pool: set[int],
+        *,
+        pool: str = "normal",
     ) -> library.PoolRow | None:
         film_id = self._film_for(conn, resolved)
         if film_id in existing_pool:
@@ -1210,6 +1554,7 @@ class RecommendationEngine:
             reason=label,
             available=", ".join(avail) or None,
             gathered_at=self.now(),
+            pool=pool,
         )
 
     def _film_for(self, conn: sqlite3.Connection, resolved: ResolvedFilm) -> int:
@@ -1231,7 +1576,11 @@ class RecommendationEngine:
         return tuple(ranked_service_names(subscribed, links, set(resolved.available)))
 
     def _rank_pool(
-        self, rows: Sequence[library.PoolRow], *, degraded: bool = False
+        self,
+        rows: Sequence[library.PoolRow],
+        *,
+        degraded: bool = False,
+        mood_context: str | None = None,
     ) -> list[library.PoolRow]:
         if not rows:
             return []
@@ -1253,8 +1602,9 @@ class RecommendationEngine:
         ranking: dict[Slot, list[tuple[int, str]]] | None = None
         if not degraded:
             profile = self._build_profile()
+            extra = f"Mood: {mood_context}" if mood_context else None
             try:
-                ranking = self._rank(profile, rank_lines)
+                ranking = self._rank(profile, rank_lines, extra=extra)
             except DeepSeekError as e:
                 log.warning("DeepSeek reasons unavailable: %s", e)
                 degraded = True
