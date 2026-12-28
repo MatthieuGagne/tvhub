@@ -176,11 +176,12 @@ class Hub:
         self.youtube = youtube if youtube is not None else YouTube(None)
         rec_config = recommend_config or RecommendConfig()
         llm = deepseek if deepseek is not None else DeepSeekClient(model=rec_config.model)
-        self.recommender = RecommendationEngine(
-            db_path, justwatch, self.tmdb, llm, rec_config, now=now, turso=turso, pluto=self.pluto
-        )
         self.neighbors = Neighbors(
             self._db, self.tmdb, embedder if embedder is not None else FastEmbedder
+        )
+        self.recommender = RecommendationEngine(
+            db_path, justwatch, self.tmdb, llm, rec_config, now=now, turso=turso, pluto=self.pluto,
+            neighbors=self.neighbors,
         )
         self.similar_service = Similar(self._db, self.neighbors, self.tmdb, justwatch, self.now, rec_config)
         self._playback = Playback(self._db, self.roku, self.now, self.sleep, self.remote)

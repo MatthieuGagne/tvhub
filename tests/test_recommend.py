@@ -14,6 +14,8 @@ from tvhub import db, library
 from tvhub.config import RecommendConfig
 from tvhub.deepseek import DeepSeekError
 from tvhub.models import LogRequest, SearchHit, StreamOffer
+from tvhub.reco.neighbors import NeighborSet
+from tvhub.reco.retrieve import NEIGHBOUR_SEEDS
 from tvhub.recommend import (
     Candidate,
     RankLine,
@@ -222,6 +224,7 @@ def make_engine(
     tmdb: StubTmdb | None = None,
     justwatch: FakeJustWatch | None = None,
     config: RecommendConfig | None = None,
+    neighbors=None,
 ):
     tm = tmdb if tmdb is not None else setup_tmdb()
     jw = justwatch or FakeJustWatch(default_hits())
@@ -235,6 +238,7 @@ def make_engine(
         tm,
         llm,
         cfg,
+        neighbors=neighbors,
     )
     engine.now = lambda: "2026-12-20T12:00:00+00:00"
     conn = db.connect(tmp_path / "r.db")
@@ -277,6 +281,15 @@ def batch_stats(result: dict) -> dict:
     stats = result["batch"]["stats"]
     assert isinstance(stats, dict)
     return stats
+
+
+class FakeNeighbors:
+    def __init__(self, by_film):
+        self.by_film, self.calls = by_film, []
+
+    def for_film(self, tmdb_id):
+        self.calls.append(tmdb_id)
+        return self.by_film.get(tmdb_id, NeighborSet([], []))
 
 
 def test_resolve_pick_matches_year_and_returns_justwatch_fields():
@@ -1209,6 +1222,101 @@ def test_refill_reuses_cached_justwatch_offers(tmp_path: Path):
     assert len(rows) == 1
     assert rows[0]["available"] == "Tubi"
     assert rows[0]["reason"] == "cached"
+
+
+def test_refill_banks_a_neighbour_of_a_positive_film(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[10] = make_details(10, "Liked", 1990, votes=1000)
+    add_movie(tmdb, 500, "Crowd Pick", 1995, votes=600, release_date="1995-01-01")
+    jw = FakeJustWatch(jw_hits((500, "Crowd Pick", 1995, (TUBI,))))
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"new": [], "gem": [{"id": 500, "reason": "neighbour fit"}], "classic": []}},
+    ])
+    neighbors = FakeNeighbors({10: NeighborSet([(500, 0.9)], [])})
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, neighbors=neighbors)
+    seed_film(tmp_path, 10, "Liked", 1990, 4.0)
+    engine._refill()
+
+    assert neighbors.calls == [10]
+    assert "Crowd Pick" in jw.search_calls
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        rows = library.pool_films(conn, "2000-01-01")
+    finally:
+        conn.close()
+    assert [row["tmdb_id"] for row in rows] == [500]
+    assert rows[0]["title"] == "Crowd Pick"
+    assert rows[0]["year"] == 1995
+
+
+def test_refill_rotates_neighbour_seeds(tmp_path: Path):
+    tmdb = StubTmdb()
+    ids = list(range(100, 130))
+    for tmdb_id in ids:
+        add_movie(tmdb, tmdb_id, f"Positive {tmdb_id}", 1990, votes=1000)
+    llm = FakeLLM([{"proposals": []}, {"proposals": []}])
+    neighbors = FakeNeighbors({})
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, neighbors=neighbors)
+    for tmdb_id in ids:
+        seed_film(tmp_path, tmdb_id, f"Positive {tmdb_id}", 1990, 4.0)
+
+    engine._refill()
+    first = list(neighbors.calls)
+    neighbors.calls.clear()
+    engine._refill()
+    second = list(neighbors.calls)
+
+    assert len(first) == NEIGHBOUR_SEEDS
+    assert len(second) == NEIGHBOUR_SEEDS
+    assert not set(first) & set(second)
+    assert set(first) | set(second) <= set(ids)
+
+
+def test_excluded_neighbour_is_logged_and_dropped(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[10] = make_details(10, "Liked", 1990, votes=1000)
+    tmdb.movies[500] = make_details(500, "Seen Neighbour", 1995, votes=600)
+    llm = FakeLLM([{"proposals": []}])
+    neighbors = FakeNeighbors({
+        10: NeighborSet([(500, 0.9)], []),
+        500: NeighborSet([], []),
+    })
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, neighbors=neighbors)
+    seed_film(tmp_path, 10, "Liked", 1990, 4.0)
+    seed_film(tmp_path, 500, "Seen Neighbour", 1995, 4.0)
+    engine._refill()
+
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        assert 500 in library.refill_candidates(conn)[-1]
+        assert library.pool_films(conn, "2000-01-01") == []
+    finally:
+        conn.close()
+    assert engine._last_stats["drops"]["excluded"] >= 1
+
+
+def test_no_neighbors_keeps_v2_behaviour(tmp_path: Path):
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    movie = add_movie(tmdb, 300, "Pool Film", 1995, votes=600)
+    tmdb.recs[1] = [movie]
+    jw = FakeJustWatch(jw_hits((300, "Pool Film", 1995, (TUBI,))))
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"new": [], "gem": [{"id": 300, "reason": "pool fit"}], "classic": []}},
+    ])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw)
+    seed_film(tmp_path)
+    engine._refill()
+
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        rows = library.pool_films(conn, "2000-01-01")
+    finally:
+        conn.close()
+    assert engine.neighbors is None
+    assert [row["tmdb_id"] for row in rows] == [300]
 
 
 def bank_pool(
