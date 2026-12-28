@@ -9,6 +9,7 @@ from pathlib import Path
 from .. import db, library
 from ..config import Config
 from ..library import FilmMeta
+from ..reco import artifacts
 from ..reco.build import build
 from ..reco.ease import download_movielens
 from ..reco.embed import FastEmbedder
@@ -36,8 +37,12 @@ def load_history(conn: sqlite3.Connection) -> list[HistoryFilm]:
 
 
 def load_catalog(conn: sqlite3.Connection) -> list[FilmMeta]:
-    ids = [r[0] for r in conn.execute("SELECT tmdb_id FROM tmdb_meta").fetchall()]
-    return list(library.get_tmdb_meta(conn, ids, library.STUB_FETCHED_AT).values())
+    """Negatives come from the MovieLens catalog, not tmdb_meta, which grows with every build and lookup."""
+    ids = artifacts.crowd_catalog(conn)
+    if not ids:
+        raise SystemExit("error: no active reco version; run `tvhub reco build` first")
+    metas = library.get_tmdb_meta(conn, ids, library.STUB_FETCHED_AT)
+    return [metas[i] for i in ids if i in metas]
 
 
 def _eval(config: Config, args: argparse.Namespace) -> None:
