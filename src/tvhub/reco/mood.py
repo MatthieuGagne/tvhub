@@ -150,3 +150,94 @@ def parse_query(llm: object, prompt: str, tmdb: Tmdb) -> MoodQuery:
         popularity=popularity,
         vibe=vibe,
     )
+
+
+LOOSEN_ORDER: tuple[str, ...] = ("vibe", "keywords", "era")
+
+
+def loosened_era(query: MoodQuery) -> tuple[int | None, int | None] | None:
+    if query.era is None:
+        return None
+    lo, hi = query.era
+    return (lo - 5 if lo is not None else None, hi + 5 if hi is not None else None)
+
+
+def loosen_label(query: MoodQuery, step: str) -> str:
+    if step == "vibe":
+        return "vibe dropped"
+    if step == "keywords":
+        return "keywords relaxed"
+    lo, hi = loosened_era(query) or (None, None)
+    if hi is None:
+        return f"era widened to {lo}"
+    if lo is None:
+        return f"era widened to {hi}"
+    end = f"{hi % 100:02d}" if hi // 100 == lo // 100 else str(hi)
+    return f"era widened to {lo}–{end}"
+
+
+def _year(meta: FilmMeta) -> int | None:
+    if meta.release_date and meta.release_date[:4].isdigit():
+        return int(meta.release_date[:4])
+    return None
+
+
+def filters_ok(meta: FilmMeta, query: MoodQuery, loosened: frozenset[str]) -> bool:
+    if query.genres:
+        have = {g.lower() for g in meta.genres}
+        if not all(g in have for g in query.genres):
+            return False
+    era = loosened_era(query) if "era" in loosened else query.era
+    if era is not None:
+        year = _year(meta)
+        lo, hi = era
+        if year is None:
+            return False
+        if lo is not None and year < lo:
+            return False
+        if hi is not None and year > hi:
+            return False
+    if query.keywords and "keywords" not in loosened:
+        have_kw = {kid for kid, _ in meta.keywords}
+        if not any(kid in have_kw for kid, _ in query.keywords):
+            return False
+    if query.runtime_max is not None:
+        if meta.runtime is None or meta.runtime > query.runtime_max:
+            return False
+    if query.countries:
+        if not all(c in meta.countries for c in query.countries):
+            return False
+    return True
+
+
+def blend(fit: float, mood_fit: float) -> float:
+    return round(0.7 * fit + 0.3 * mood_fit, 1)
+
+
+def mood_fit_scores(
+    metas: dict[int, FilmMeta],
+    query: MoodQuery,
+    anchor_texts: list[str],
+    embedder,
+) -> dict[int, float]:
+    """100 * mean(cosine to best anchor, cosine to vibe), clamped to 0..100."""
+    mood_texts = list(anchor_texts) + ([query.vibe] if query.vibe else [])
+    if not mood_texts or not metas:
+        return {tmdb_id: 0.0 for tmdb_id in metas}
+    from .embed import film_text
+
+    texts = [film_text(m) for m in metas.values()]
+    vectors = embedder.embed(texts + mood_texts)
+    film_vecs = vectors[: len(texts)]
+    mood_vecs = vectors[len(texts):]
+    n_anchor = len(anchor_texts)
+    out: dict[int, float] = {}
+    for row, tmdb_id in enumerate(metas):
+        terms: list[float] = []
+        if n_anchor:
+            best = max(float(film_vecs[row] @ mood_vecs[j]) for j in range(n_anchor))
+            terms.append(max(0.0, best))
+        if query.vibe:
+            terms.append(max(0.0, float(film_vecs[row] @ mood_vecs[-1])))
+        out[tmdb_id] = round(100.0 * sum(terms) / len(terms), 1) if terms else 0.0
+    return out
