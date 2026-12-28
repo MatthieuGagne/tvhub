@@ -353,11 +353,10 @@ class Hub:
                 tmdb_id = int(cleaned[5:])
             except ValueError:
                 raise ValueError(f"not a TMDB id ref: {ref!r}") from None
-            with self._db() as conn:
-                return identity.resolve_tmdb(
-                    conn, self.tmdb, tmdb_id, now=self.now(),
-                    title=title, year=year, justwatch_id=justwatch_id,
-                )
+            return identity.resolve_tmdb(
+                self._db, self.tmdb, tmdb_id, now=self.now(),
+                title=title, year=year, justwatch_id=justwatch_id,
+            )
         raise ValueError("Search by title instead.")
 
     def film_detail(
@@ -401,10 +400,7 @@ class Hub:
                 with self._db() as conn:
                     conflicts = identity.attach(conn, film_id, justwatch_id=match.id)
                 if conflicts:
-                    log.warning(
-                        "film %d: keeping existing justwatch_id; %r is already owned elsewhere",
-                        film_id, match.id,
-                    )
+                    identity.log_conflicts(film_id, conflicts)
                 else:
                     film["justwatch_id"] = match.id
         if film["justwatch_id"]:
@@ -610,11 +606,13 @@ class Hub:
         now = self.now()
         with self._db() as conn:
             row = library.get_film_by_tmdb(conn, tmdb_id)
-            if row is not None:
-                film_id, title = row["id"], row["title"]
-            else:
-                film_id = identity.resolve_tmdb(conn, self.tmdb, tmdb_id, now=now)
+        if row is not None:
+            film_id, title = row["id"], row["title"]
+        else:
+            film_id = identity.resolve_tmdb(self._db, self.tmdb, tmdb_id, now=now)
+            with self._db() as conn:
                 title = library.get_film(conn, film_id)["title"]
+        with self._db() as conn:
             diary_entry_id = None
             if status in ("seen", "abandoned"):
                 tags = ("abandoned",) if status == "abandoned" else ()

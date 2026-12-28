@@ -72,8 +72,8 @@ def test_resolve_tmdb_creates_and_reuses(conn) -> None:
     tmdb = StubTmdb()
     tmdb.movies[348] = TmdbDetails(348, "Alien", 1979, 117, "Ridley Scott", None)
     with conn:
-        first = identity.resolve_tmdb(conn, tmdb, 348, now=NOW)
-        second = identity.resolve_tmdb(conn, tmdb, 348, now=NOW)
+        first = identity.resolve_tmdb(lambda: conn, tmdb, 348, now=NOW)
+        second = identity.resolve_tmdb(lambda: conn, tmdb, 348, now=NOW)
     assert first == second
     film = library.get_film(conn, first)
     assert (film["title"], film["year"], film["fetched_at"]) == ("Alien", 1979, NOW)
@@ -84,11 +84,11 @@ def test_resolve_tmdb_outage_uses_hints_and_requires_them(conn) -> None:
     tmdb = StubTmdb()
     tmdb.fail = True
     with conn:
-        fid = identity.resolve_tmdb(conn, tmdb, 999, now=NOW, title="Hinted", year=2001)
+        fid = identity.resolve_tmdb(lambda: conn, tmdb, 999, now=NOW, title="Hinted", year=2001)
         film = library.get_film(conn, fid)
         assert (film["title"], film["year"], film["tmdb_id"]) == ("Hinted", 2001, 999)
         with pytest.raises(TmdbError):
-            identity.resolve_tmdb(conn, tmdb, 1000, now=NOW)
+            identity.resolve_tmdb(lambda: conn, tmdb, 1000, now=NOW)
 
 
 def _hub(tmp_path: Path, jw_id: str | None = "tm1"):
