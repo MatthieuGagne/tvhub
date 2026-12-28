@@ -186,7 +186,9 @@ New endpoint `GET /api/films/{id}/similar`, rendered in `FilmPanel.svelte`, load
 `uv run tvhub reco eval`, also run by the weekly job.
 
 - Holdout: seeded 5-fold over rated diary films; each held-out hit is ranked among 100 sampled unseen
-  catalog films. Not a recent-days holdout: diary dates are not viewing dates (Letterboxd imports and
+  films from the MovieLens catalog (films with crowd neighbours in the active version, ~15.8k with
+  metadata). MovieLens 32M is a frozen dataset, so the sample pool does not drift as `tmdb_meta` grows;
+  sampling from `tmdb_meta` made the baseline jump when the first build added ~17k films. Not a recent-days holdout: diary dates are not viewing dates (Letterboxd imports and
   seen sessions log 10–84 films on a single day; only 7 hits in the last 90 days came from ordinary days).
 - Metrics: hit rate@10 and NDCG@10 (≥ 3★ is a hit); share of hits under 2,000 votes and catalog coverage;
   overlap between consecutive refills (mean Jaccard of each refill's gathered candidates, exclusions
@@ -195,30 +197,32 @@ New endpoint `GET /api/films/{id}/similar`, rendered in `FilmPanel.svelte`, load
 - Gate: a new model goes live only if hit rate does not drop and NDCG improves; otherwise the previous
   version stays active.
 
-### Baseline (v2, 2026-12-27)
+### Baseline (v2, 2026-12-28, MovieLens catalog)
 
 ```
-v2 baseline — 546 held-out hits (5-fold, 100 sampled unseen films each)
-  hit rate@10   0.366
-  NDCG@10       0.193
-  deep cuts     0.190
-  coverage      0.224
-  pool overlap  n/a (0 refill(s) logged, need 2)
+v2 baseline — 550 held-out hits (5-fold, 100 sampled unseen films each)
+  hit rate@10   0.487
+  NDCG@10       0.298
+  deep cuts     0.243
+  coverage      0.156
+  pool overlap  0.958 (last 2 refills)
 ```
 
 Reference scorers on the same split:
 
 | Scorer | hit rate@10 | NDCG@10 | deep cuts |
 |---|---|---|---|
-| Fixed arbitrary order | 0.071 | 0.030 | 0.410 |
-| Most votes first | 0.353 | 0.188 | 0.000 |
-| v2 taste fit | 0.366 | 0.193 | 0.190 |
+| Fixed arbitrary order | 0.100 | 0.043 | 0.345 |
+| Most votes first | 0.449 | 0.253 | 0.000 |
+| v2 taste fit | 0.487 | 0.298 | 0.243 |
 
-v2 barely beats "most votes first" on hits; its edge is deep cuts. v2 ranks by rating
+The 2026-12-27 baseline (hit rate 0.366) sampled from `tmdb_meta` and is not comparable. v2 beats
+"most votes first" by a small margin; its edge is deep cuts. Pool overlap of 0.958 means consecutive
+refills gather almost the same candidates, the staleness #190 targets. v2 ranks by rating
 (median rank out of 101, before the 2026-12-27 seen session): 5★ 4, 4.5★ 11.5, 4★ 25.5, 3.5★ 29, 3★ 63,
 but 2–2.5★ films land at 25–32 (Rocky V ranks 1st). A 15-film seen-session spot check agreed: v2 placed the
 films seen at a median rank of 5, but its two top picks were 3.5★ (Rocky II, Titanic) and the 4.5★ Creed came
-11th. Pool overlap fills in once two refills run on a deployed build.
+11th.
 
 ## 7. Failure handling
 

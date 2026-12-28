@@ -88,6 +88,15 @@ def active_version(conn: sqlite3.Connection) -> int | None:
     return int(row[0]) if row else None
 
 
+def crowd_catalog(conn: sqlite3.Connection) -> list[int]:
+    """Films with crowd neighbours in the active version, sorted: the frozen MovieLens catalog."""
+    rows = conn.execute(
+        "SELECT n.tmdb_id FROM film_neighbor n JOIN reco_active a ON a.version = n.version "
+        "WHERE n.crowd IS NOT NULL ORDER BY n.tmdb_id"
+    ).fetchall()
+    return [r[0] for r in rows]
+
+
 def neighbors(conn: sqlite3.Connection, tmdb_id: int) -> tuple[list[tuple[int, float]], list[tuple[int, float]]] | None:
     row = conn.execute(
         "SELECT n.crowd, n.content FROM film_neighbor n JOIN reco_active a ON a.version = n.version "
