@@ -5,6 +5,7 @@
   import FilmInfo from './FilmInfo.svelte';
   import FilmPanel from './FilmPanel.svelte';
   import LogForm from './LogForm.svelte';
+  import SimilarFilms from './SimilarFilms.svelte';
   import type { PanelKind } from './filmCard';
   import { metaLine, rentalLine } from './filmCard';
   import { filmOpenFromHit, originLabel, type FilmOpen, type FilmOrigin } from './filmOrigin';
@@ -217,6 +218,13 @@
         {/each}
       {/if}
       {#key detail.film.id}<AddToPlaylist filmId={detail.film.id} />{/key}
+      {#key detail.film.id}
+        <SimilarFilms
+          filmId={detail.film.id}
+          tmdbId={detail.film.tmdb_id}
+          onopen={(open) => onopenfilm(open, { kind: 'similar' })}
+        />
+      {/key}
     {:else if film.loading}
       <div class="loading"><span class="spinner" aria-hidden="true"></span> Loading details…</div>
     {/if}

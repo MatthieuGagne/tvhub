@@ -1,4 +1,4 @@
-import type { DiaryEntry, Film, RecommendationItem, SearchHit, Session, TouTvTitle } from './api';
+import type { DiaryEntry, Film, RecommendationItem, SearchHit, Session, SimilarFilm, TouTvTitle } from './api';
 
 /** Where a film detail was opened from, stored in the history entry so Back is labelled by it. */
 export type FilmOrigin =
@@ -7,7 +7,8 @@ export type FilmOrigin =
   | { kind: 'recommended' }
   | { kind: 'results' }
   | { kind: 'nowplaying' }
-  | { kind: 'toutv' };
+  | { kind: 'toutv' }
+  | { kind: 'similar' };
 
 const ORIGIN_LABEL: Record<Exclude<FilmOrigin, { kind: 'playlist' }>['kind'], string> = {
   diary: 'Diary',
@@ -15,6 +16,7 @@ const ORIGIN_LABEL: Record<Exclude<FilmOrigin, { kind: 'playlist' }>['kind'], st
   results: 'Results',
   nowplaying: 'Now Playing',
   toutv: 'TOU.TV',
+  similar: 'Film',
 };
 
 /** The Back button text for a film opened from `origin`; null when there is nowhere to go back to. */
@@ -93,6 +95,21 @@ export function filmOpenFromRecommendation(item: RecommendationItem): FilmOpen {
     title: item.title,
     year: item.year,
     poster_url: item.poster_url,
+    director: null,
+    runtime: null,
+  };
+}
+
+export function filmOpenFromSimilar(
+  film: Pick<SimilarFilm, 'film_id' | 'tmdb_id' | 'title' | 'year' | 'poster_url'>,
+): FilmOpen {
+  return {
+    filmId: film.film_id,
+    tmdbId: film.tmdb_id,
+    justwatchId: null,
+    title: film.title,
+    year: film.year,
+    poster_url: film.poster_url,
     director: null,
     runtime: null,
   };

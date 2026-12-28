@@ -24,6 +24,9 @@ from .letterboxd import Letterboxd, LbdError
 from .models import Link, LogRequest, Plan, PlanKind, RentalOffer, SearchHit, StreamOffer, TouTvKind, TouTvTitle
 from .playback import Playback, launch_params
 from .recommend import RecommendationEngine
+from .reco.embed import Embedder, FastEmbedder
+from .reco.neighbors import Neighbors
+from .similar import Similar
 from .remote import Remote
 from .resolver import (
     RULES,
@@ -155,6 +158,7 @@ class Hub:
         turso: TursoConfig | None = None,
         letterboxd_sync: bool = False,
         roku_mode: RokuMode = "direct",
+        embedder: Callable[[], Embedder | None] | None = None,
     ) -> None:
         self.db_path = db_path
         self.roku_mode = roku_mode
@@ -175,6 +179,10 @@ class Hub:
         self.recommender = RecommendationEngine(
             db_path, justwatch, self.tmdb, llm, rec_config, now=now, turso=turso, pluto=self.pluto
         )
+        self.neighbors = Neighbors(
+            self._db, self.tmdb, embedder if embedder is not None else FastEmbedder
+        )
+        self.similar_service = Similar(self._db, self.neighbors, self.tmdb, self.now, rec_config)
         self._playback = Playback(self._db, self.roku, self.now, self.sleep, self.remote)
         self._remote = Remote(self._db, self.roku, self.remote)
 
@@ -338,6 +346,9 @@ class Hub:
         self, ref: str, title: str | None = None, year: int | None = None, justwatch_id: str | None = None
     ) -> dict:
         return self.film(self.resolve_ref(ref, title, year, justwatch_id))
+
+    def similar(self, film_id: int | None = None, *, tmdb_id: int | None = None) -> dict:
+        return self.similar_service.for_film(film_id, tmdb_id=tmdb_id)
 
     def film(self, film_id: int) -> dict:
         with self._db() as conn:
