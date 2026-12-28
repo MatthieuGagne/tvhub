@@ -5,11 +5,11 @@ import pytest
 from fake_roku import FakeRoku
 from hubs import build_hub, no_lbd
 from stub_justwatch import StubJustWatch
-from tvhub import db, identity, library
+from tvhub import backfill, db, identity, library
 from tvhub.letterboxd import Letterboxd
 from tvhub.roku import Roku
 from tvhub.resolver import RULES
-from tvhub.tmdb import TmdbDetails, TmdbError
+from tvhub.tmdb import TmdbDetails, TmdbError, TmdbMovie
 from stub_tmdb import StubTmdb
 
 NOW = "2026-12-28T12:00:00+00:00"
@@ -130,3 +130,21 @@ def test_answer_seen_still_raises_during_tmdb_outage(tmp_path: Path) -> None:
     tmdb.fail = True
     with pytest.raises(TmdbError):
         h.answer_seen(999, "not_seen")
+
+
+def test_backfill_apply_records_attach_conflict_instead_of_raising(conn, monkeypatch) -> None:
+    tmdb = StubTmdb()
+    tmdb.search_results["Alien"] = [TmdbMovie(348, "Alien", 1979)]
+    with conn:
+        fid = identity.find_or_create(conn, title="Alien", year=1979)
+        owner = identity.find_or_create(conn, title="Other Alien", year=1979)
+
+    def take_id(_conn, _film_id, **_):
+        with conn:
+            library.set_film_tmdb_id(conn, owner, 348)
+        return [identity.Conflict("tmdb_id", 348, owner)]
+
+    monkeypatch.setattr(identity, "attach", take_id)
+    result = backfill.backfill_tmdb(lambda: conn, tmdb, apply=True)
+    assert result.matched == []
+    assert [(match.film_id, other) for match, other in result.conflicts] == [(fid, owner)]

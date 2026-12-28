@@ -10,7 +10,7 @@ import pytest
 
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
-from tvhub import db, library
+from tvhub import db, identity, library
 from tvhub.config import RecommendConfig
 from tvhub.deepseek import DeepSeekError
 from tvhub.models import LogRequest, SearchHit, StreamOffer
@@ -1207,7 +1207,7 @@ def test_refill_reuses_cached_justwatch_offers(tmp_path: Path):
         film_id = library.find_or_create_film(
             conn, title="Cached Film", year=1999, tmdb_id=301, justwatch_id="jw-cached"
         )
-        library.set_justwatch_match(conn, film_id, "jw-cached")
+        identity.attach(conn, film_id, justwatch_id="jw-cached")
         library.put_film_offer(conn, "jw-cached", json.dumps([
             {"service_id": "tubitv", "service_name": "Tubi TV", "target_url": "https://tubitv.com/movies/1"}
         ]), "2026-12-20T12:00:00+00:00")
