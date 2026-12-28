@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal, NamedTuple
 
+from . import syncstate
 from .models import Link, LogRequest, ServiceState, TouTvKind, TouTvTitle
 from .resolver import ServiceRule
 from .text import plain
@@ -716,141 +717,21 @@ def insert_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, 
 
 def log_result(conn: sqlite3.Connection, entry_id: int) -> dict:
     """What a log endpoint returns: the entry and its sync state ('pending', or 'dirty' for an overwritten one)."""
-    state = conn.execute("SELECT lb_sync_state FROM diary_entry WHERE id = ?", (entry_id,)).fetchone()[0]
+    state = syncstate.current_state(conn, entry_id)
     return {"diary_entry_id": entry_id, "lb_sync_state": state}
-
-
-def mark_synced(conn: sqlite3.Connection, entry_id: int, now: str, lb_entry_id: str | None = None) -> None:
-    conn.execute(
-        """UPDATE diary_entry SET lb_sync_state = CASE lb_sync_state WHEN 'syncing' THEN 'synced'
-             WHEN 'pending' THEN 'synced' WHEN 'failed' THEN 'synced' ELSE lb_sync_state END,
-             lb_synced_at = ?, lb_entry_id = COALESCE(?, lb_entry_id), lb_error = NULL, lb_claimed_at = NULL
-           WHERE id = ?""",
-        (now, lb_entry_id, entry_id),
-    )
-
-
-_SYNC_ROW_SELECT = "SELECT d.*, f.letterboxd_slug, f.tmdb_id, f.title FROM diary_entry d JOIN film f ON f.id = d.film_id"
-
-
-def sync_queue(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute(
-        f"{_SYNC_ROW_SELECT} WHERE d.lb_sync_state IN ('pending', 'failed') ORDER BY d.id"
-    ).fetchall()
-
-
-def change_queue(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    """Edited ('dirty') and deleted entries waiting to be applied to Letterboxd."""
-    return conn.execute(
-        f"{_SYNC_ROW_SELECT} WHERE d.lb_sync_state IN ('dirty', 'deleted') ORDER BY d.id"
-    ).fetchall()
-
-
-def missing_entry_ids(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    """Entries that are on Letterboxd (synced at some point) but have no entry id."""
-    return conn.execute(
-        """SELECT d.*, f.letterboxd_slug FROM diary_entry d JOIN film f ON f.id = d.film_id
-           WHERE d.lb_sync_state IN ('synced', 'dirty', 'deleted') AND d.lb_synced_at IS NOT NULL
-             AND (d.lb_entry_id IS NULL OR TRIM(d.lb_entry_id) = '')"""
-    ).fetchall()
-
-
-def set_entry_id(conn: sqlite3.Connection, entry_id: int, lb_entry_id: str) -> bool:
-    cur = conn.execute(
-        """UPDATE diary_entry SET lb_entry_id = ?
-           WHERE id = ? AND lb_sync_state IN ('synced', 'dirty', 'deleted')
-             AND (lb_entry_id IS NULL OR TRIM(lb_entry_id) = '')""",
-        (lb_entry_id, entry_id),
-    )
-    return cur.rowcount == 1
-
-
-def claim_change(conn: sqlite3.Connection, entry_id: int, now: str, stale_before: str) -> bool:
-    """Claim an edit/delete without changing its state; an in-flight create's claim also blocks it."""
-    cur = conn.execute(
-        """UPDATE diary_entry SET lb_claimed_at = ?
-           WHERE id = ? AND lb_sync_state IN ('dirty', 'deleted')
-             AND (lb_claimed_at IS NULL OR lb_claimed_at < ?)""",
-        (now, entry_id, stale_before),
-    )
-    return cur.rowcount == 1
-
-
-# The diary fields a user can edit: update_diary_entry writes them, mark_edit_synced checks them.
-_EDITABLE_COLUMNS = ("watched_date", "rating", "liked", "rewatch", "review_text", "tags")
-
-
-def mark_edit_synced(conn: sqlite3.Connection, row: sqlite3.Row, now: str) -> bool:
-    """Mark an edited entry synced only if it still holds the values that were sent."""
-    unchanged = " AND ".join(f"{col} IS ?" for col in _EDITABLE_COLUMNS)
-    cur = conn.execute(
-        f"""UPDATE diary_entry SET lb_sync_state = 'synced', lb_synced_at = ?, lb_error = NULL, lb_claimed_at = NULL
-            WHERE id = ? AND lb_sync_state = 'dirty' AND {unchanged}""",
-        (now, row["id"], *(row[col] for col in _EDITABLE_COLUMNS)),
-    )
-    return cur.rowcount == 1
-
-
-def purge_diary_entry(conn: sqlite3.Connection, entry_id: int) -> None:
-    """Remove a deleted entry for good, once Letterboxd no longer has it."""
-    conn.execute("UPDATE play_session SET diary_entry_id = NULL WHERE diary_entry_id = ?", (entry_id,))
-    conn.execute("DELETE FROM diary_entry WHERE id = ? AND lb_sync_state = 'deleted'", (entry_id,))
-
-
-def sync_entry(conn: sqlite3.Connection, entry_id: int) -> sqlite3.Row | None:
-    return conn.execute(f"{_SYNC_ROW_SELECT} WHERE d.id = ?", (entry_id,)).fetchone()
-
-
-def claim_diary_entry(conn: sqlite3.Connection, entry_id: int, now: str) -> bool:
-    cur = conn.execute(
-        """UPDATE diary_entry SET lb_sync_state = 'syncing', lb_claimed_at = ?
-           WHERE id = ? AND lb_sync_state IN ('pending', 'failed')""",
-        (now, entry_id),
-    )
-    return cur.rowcount == 1
-
-
-def release_claim(conn: sqlite3.Connection, entry_id: int) -> None:
-    conn.execute(
-        "UPDATE diary_entry SET lb_sync_state = 'pending', lb_claimed_at = NULL WHERE id = ? AND lb_sync_state = 'syncing'",
-        (entry_id,),
-    )
-
-
-def release_stale_claims(conn: sqlite3.Connection, before: str) -> int:
-    cur = conn.execute(
-        """UPDATE diary_entry SET lb_sync_state = 'pending', lb_claimed_at = NULL
-           WHERE lb_sync_state = 'syncing' AND lb_claimed_at < ?""",
-        (before,),
-    )
-    return cur.rowcount
-
-
-def mark_sync_failed(conn: sqlite3.Connection, entry_id: int, error: str | None) -> None:
-    """Record the error and drop the claim; a create becomes 'failed', an edit/delete keeps its state."""
-    conn.execute(
-        """UPDATE diary_entry SET lb_sync_state = CASE lb_sync_state WHEN 'syncing' THEN 'failed' ELSE lb_sync_state END,
-             lb_error = ?, lb_claimed_at = NULL WHERE id = ?""",
-        (error, entry_id),
-    )
-
-
-def sync_counts(conn: sqlite3.Connection) -> dict[str, int]:
-    rows = conn.execute("SELECT lb_sync_state, COUNT(*) AS n FROM diary_entry GROUP BY lb_sync_state").fetchall()
-    counts = {s: 0 for s in ("pending", "syncing", "synced", "failed", "dirty", "deleted")}
-    counts.update({r["lb_sync_state"]: r["n"] for r in rows})
-    return counts
 
 
 def update_diary_entry(conn: sqlite3.Connection, entry_id: int, req: LogRequest) -> bool:
     cur = conn.execute(
-        f"""UPDATE diary_entry SET {", ".join(f"{col} = ?" for col in _EDITABLE_COLUMNS)},
-             lb_sync_state = CASE WHEN lb_sync_state IN ('synced', 'syncing') THEN 'dirty' ELSE lb_sync_state END
+        f"""UPDATE diary_entry SET {", ".join(f"{col} = ?" for col in syncstate.EDITABLE_COLUMNS)}
            WHERE id = ? AND lb_sync_state != 'deleted'""",
         (req.watched_date.isoformat(), req.rating, int(req.liked), int(req.rewatch), req.review,
          ",".join(req.tags) or None, entry_id),
     )
-    return cur.rowcount == 1
+    if cur.rowcount != 1:
+        return False
+    syncstate.edited(conn, entry_id)
+    return True
 
 
 def diary_log_request(row: sqlite3.Row) -> LogRequest:
@@ -866,10 +747,7 @@ def diary_log_request(row: sqlite3.Row) -> LogRequest:
 
 
 def delete_diary_entry(conn: sqlite3.Connection, entry_id: int) -> bool:
-    cur = conn.execute(
-        "UPDATE diary_entry SET lb_sync_state = 'deleted' WHERE id = ? AND lb_sync_state != 'deleted'", (entry_id,)
-    )
-    return cur.rowcount == 1
+    return syncstate.deleted(conn, entry_id)
 
 
 def list_toutv_titles(

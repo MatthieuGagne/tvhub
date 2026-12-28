@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub import db, identity, library
+from tvhub import db, identity, library, syncstate
 from tvhub.library import FilmMeta
 from tvhub.models import Link, LogRequest, TouTvTitle
 from tvhub.resolver import RULES
@@ -239,7 +239,7 @@ def test_diary_pending_roundtrip(conn) -> None:
         fid = identity.find_or_create(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
         library.add_diary_entry(conn, fid, req, origin="app")
         e2 = library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 17)), origin="app")
-        library.mark_synced(conn, e2, NOW)
+        syncstate.posted(conn, e2, NOW)
     assert library.list_diary(conn)[0]["lb_sync_state"] == "synced"
 
 
@@ -248,7 +248,7 @@ def test_rewatch_overwrites_latest_entry_and_queues_letterboxd_edit(conn) -> Non
         fid = identity.find_or_create(conn, title="Inland Empire", year=2006, letterboxd_slug="inland-empire")
         old = library.add_diary_entry(conn, fid, LogRequest(date(2019, 6, 3), rating=4.5, review="Old"), origin="app")
         latest = library.add_diary_entry(conn, fid, LogRequest(date(2020, 1, 1), rating=4.0), origin="app")
-        library.mark_synced(conn, latest, NOW, lb_entry_id="abc")
+        syncstate.posted(conn, latest, NOW, "abc")
         again = library.add_diary_entry(
             conn, fid, LogRequest(date(2026, 12, 20), rating=5.0, liked=True, rewatch=True, review="New"), origin="app"
         )

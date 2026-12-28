@@ -8,8 +8,11 @@ from typing import Any
 
 from .config import TursoConfig
 from .errors import DbUnreachable
+from .syncstate import SyncState
 
-SCHEMA = """
+_SYNC_STATES_SQL = ", ".join(f"'{s.value}'" for s in SyncState)
+
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS film (
     id INTEGER PRIMARY KEY,
     title TEXT NOT NULL,
@@ -58,7 +61,7 @@ CREATE TABLE IF NOT EXISTS diary_entry (
     tags TEXT,
     origin TEXT NOT NULL CHECK (origin IN ('app', 'letterboxd')),
     lb_sync_state TEXT NOT NULL DEFAULT 'pending'
-        CHECK (lb_sync_state IN ('pending', 'syncing', 'synced', 'failed', 'dirty', 'deleted')),
+        CHECK (lb_sync_state IN ({_SYNC_STATES_SQL})),
     lb_entry_id TEXT,
     lb_claimed_at TEXT,
     lb_synced_at TEXT,

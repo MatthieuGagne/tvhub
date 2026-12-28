@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub import db, identity, library
+from tvhub import db, identity, library, syncstate
 from tvhub.lbsync import LetterboxdSync, _entry_id, parse_diary_html
 from tvhub.letterboxd import LbdError, LbdMissing, LbdNotFound
 from tvhub.models import LogRequest
@@ -147,7 +147,7 @@ def test_concurrent_runs_post_once(setup) -> None:
 def test_stale_claim_released(setup) -> None:
     connect, lb, sync, (e1, _) = setup
     with connect() as conn:
-        assert library.claim_diary_entry(conn, e1, "2026-12-21T12:00:00+00:00")
+        assert syncstate.claim_post(conn, e1, "2026-12-21T12:00:00+00:00") is not None
     sync.run()
     assert state(connect, e1)["lb_sync_state"] == "synced"
 
@@ -155,7 +155,7 @@ def test_stale_claim_released(setup) -> None:
 def test_fresh_claim_not_stolen(setup) -> None:
     connect, lb, sync, (e1, _) = setup
     with connect() as conn:
-        library.claim_diary_entry(conn, e1, "2026-12-21T12:55:00+00:00")
+        syncstate.claim_post(conn, e1, "2026-12-21T12:55:00+00:00")
     sync.run()
     assert lb.posted == [] and state(connect, e1)["lb_sync_state"] == "syncing"
 
@@ -179,10 +179,10 @@ def test_edit_and_delete_states(setup) -> None:
 def test_edit_between_queue_and_claim_posts_edited_row(setup, monkeypatch) -> None:
     connect, lb, sync, (e1, _) = setup
     with connect() as conn:
-        stale = library.sync_queue(conn)
+        stale = syncstate.pending(conn)
     with connect() as conn:
         library.update_diary_entry(conn, e1, LogRequest(date(2026, 12, 1), rating=4.0))
-    monkeypatch.setattr(library, "sync_queue", lambda conn: stale)
+    monkeypatch.setattr(syncstate, "pending", lambda conn: stale)
     sync.run()
     first = [req for req in lb.logged if req.watched_date == date(2026, 12, 1)]
     assert len(first) == 1 and first[0].rating == 4.0
@@ -213,9 +213,9 @@ def test_slug_conflict_marks_failed(setup) -> None:
 def test_edit_during_post_stays_dirty(setup) -> None:
     connect, lb, sync, (e1, _) = setup
     with connect() as conn:
-        library.claim_diary_entry(conn, e1, NOW)
+        syncstate.claim_post(conn, e1, NOW)
         library.update_diary_entry(conn, e1, LogRequest(date(2026, 12, 1), rating=3.0))
-        library.mark_synced(conn, e1, NOW, "lb-9")
+        syncstate.posted(conn, e1, NOW, "lb-9")
     row = state(connect, e1)
     assert (row["lb_sync_state"], row["lb_entry_id"]) == ("dirty", "lb-9")
 
@@ -224,7 +224,7 @@ def synced_alien(connect, lb_id="https://boxd.it/abc123"):
     with connect() as conn:
         film = identity.find_or_create(conn, title="Alien", year=1979, tmdb_id=348, letterboxd_slug="alien")
         entry = library.add_diary_entry(conn, film, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
-        library.mark_synced(conn, entry, NOW, lb_id)
+        syncstate.posted(conn, entry, NOW, lb_id)
     return entry
 
 
@@ -329,7 +329,7 @@ def test_deleting_a_never_synced_entry_purges_without_calling(setup) -> None:
 def test_delete_waits_for_an_in_flight_create(setup) -> None:
     connect, lb, sync, (e1, _) = setup
     with connect() as conn:
-        library.claim_diary_entry(conn, e1, NOW)  # another run is posting it right now
+        syncstate.claim_post(conn, e1, NOW)  # another run is posting it right now
         library.delete_diary_entry(conn, e1)
     sync.run()
     assert state(connect, e1)["lb_sync_state"] == "deleted" and lb.deleted == []
@@ -417,7 +417,7 @@ def test_backfill_entry_ids_matches_by_film_date_and_paginates(tmp_path: Path) -
             film = identity.find_or_create(conn, title=title, year=None, letterboxd_slug=slug)
             entry_id = library.add_diary_entry(conn, film, LogRequest(watched, rating=rating), origin="app")
             if sync_state != "pending":
-                library.mark_synced(conn, entry_id, NOW, lb_id)
+                syncstate.posted(conn, entry_id, NOW, lb_id)
             entries[key] = entry_id
     lb = FakeLetterboxd()
     lb.pages = {
@@ -451,7 +451,7 @@ def test_backfill_entry_ids_stops_when_all_matched_and_dry_run(tmp_path: Path) -
     with connect() as conn:
         film = identity.find_or_create(conn, title="Alien", year=1979, letterboxd_slug="alien")
         entry_id = library.add_diary_entry(conn, film, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
-        library.mark_synced(conn, entry_id, NOW, None)
+        syncstate.posted(conn, entry_id, NOW, None)
     lb = FakeLetterboxd()
     lb.pages = {"/tester/films/diary/": (FIXTURES / "lb_diary_page_1.html").read_text(encoding="utf-8")}
     sync = LetterboxdSync(connect, lb, lambda: NOW)

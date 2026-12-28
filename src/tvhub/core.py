@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal
 
-from . import identity, library, seen_session, watch
+from . import identity, library, seen_session, syncstate, watch
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
 from .db import Database
 from .errors import Conflict, NotFound, SyncDisabled
@@ -659,7 +659,7 @@ class Hub:
 
     def letterboxd_status(self) -> dict:
         with self._db() as conn:
-            counts = library.sync_counts(conn)
+            counts = syncstate.counts(conn)
         return {"enabled": self.lb_sync is not None, "counts": counts}
 
     # --- playlists, diary ----------------------------------------------------
