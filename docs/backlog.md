@@ -21,7 +21,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #175 Clearing a rating or review in tvhub leaves the old one on Letterboxd | Same edit sync as #138; one API probe for how to clear a field, then a `_patch_body` fix. #162's `--clear-review` needs it | S | — |
 | #204 HTTP Letterboxd sync result drops the updated and deleted counts | The app can't report edits or deletions that reached Letterboxd | S | — |
 | **Quick UX wins** ||||
-| #201 `tvhub play` presses post-launch keys in remote mode without launching anything | Wrong keys sent to the TV; minimal guard, the structural version is #207 | S | — |
 | #202 404 errors show the raw `not_found` code in the app | One missing message plus a backend/frontend code-parity test | S | — |
 | #203 CLI prints a traceback for four expected errors | Four types missing from `EXPECTED_ERRORS` | S | — |
 | #52 Undo after adding to or removing from a playlist or the Diary | All that's left of #52: add-to-playlist on every card and New playlist already shipped | S | — |
@@ -32,6 +31,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #169 Drag to reorder films in a playlist | Follow-up to #3: replace Move up/down with a touch drag UI; the position-based move endpoint already ships | S | — |
 | #64 Availability on playlist cards | Needs per-film storage and a background refresh | L | — |
 | **TV control** ||||
+| #224 Close the play session as unfinished when the TV stops playing | Stopped films never reach Continue watching unless closed by hand; found testing #207 | M | — |
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
 | **Music** ||||
 | #132 Open a YouTube Music playlist on the TV | Play my music without the remote; needs playlist source + playlist deep-link check | M | — |
