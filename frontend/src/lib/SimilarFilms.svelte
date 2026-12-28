@@ -14,6 +14,7 @@
   } = $props();
 
   let data = $state<FilmSimilar | null>(null);
+  let loading = $state(false);
 
   // Loaded after the film page: the page renders immediately and this fills in when the request returns.
   $effect(() => {
@@ -21,6 +22,7 @@
     const tmdb = tmdbId;
     let cancelled = false;
     data = null;
+    loading = id !== null || tmdb !== null;
     void (async () => {
       try {
         const result =
@@ -32,6 +34,8 @@
         if (!cancelled) data = result;
       } catch {
         // Similar films are optional: never break the film page if the lookup fails.
+      } finally {
+        if (!cancelled) loading = false;
       }
     })();
     return () => {
@@ -39,6 +43,10 @@
     };
   });
 </script>
+
+{#if loading}
+  <div class="loading similar-loading"><span class="spinner" aria-hidden="true"></span> Finding similar films…</div>
+{/if}
 
 {#if data?.similar.length}
   <section class="similar-block similar-watch">
@@ -76,4 +84,5 @@
 
 <style>
   h2 { font-size: 1.1rem; margin: 0.75rem 0 0.25rem; }
+  .similar-loading { margin-top: 0.75rem; }
 </style>

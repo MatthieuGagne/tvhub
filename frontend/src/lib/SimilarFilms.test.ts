@@ -48,8 +48,10 @@ describe('SimilarFilms', () => {
     const onopen = vi.fn();
     render({ filmId: 7, tmdbId: 500, onopen });
     expect(document.body.textContent).not.toContain('If you like this');
+    expect(document.body.textContent).toContain('Finding similar films…');
 
     await vi.waitFor(() => expect(document.body.textContent).toContain('If you like this, you could also watch…'));
+    expect(document.body.textContent).not.toContain('Finding similar films…');
     expect(document.body.textContent).toContain("You'd like this because you loved…");
     expect(document.body.textContent).toContain('Alpha');
     expect(document.body.textContent).toContain('Loved');
