@@ -134,7 +134,12 @@
     error = null;
   }
 
-  const nav = createNav<NavState>({ root: snapshot(), onRestore: applyNav, storage: localStorage });
+  const nav = createNav<NavState>({
+    root: snapshot(),
+    onRestore: applyNav,
+    storage: localStorage,
+    version: __APP_VERSION__,
+  });
   useAppNav(nav as Nav<unknown>);
   applyNav(nav.top());
   // Called by MainActivity on Android Back; false lets Android close the app.
