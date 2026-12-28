@@ -408,6 +408,24 @@ def count_diary(conn: sqlite3.Connection) -> int:
     return conn.execute("SELECT COUNT(*) FROM diary_entry WHERE lb_sync_state != 'deleted'").fetchone()[0]
 
 
+def rated_history(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """One row per diary film with a tmdb_id: latest non-null rating, liked, abandoned, last watched date."""
+    return conn.execute(
+        """SELECT f.tmdb_id,
+                  (SELECT d2.rating FROM diary_entry d2
+                    WHERE d2.film_id = f.id AND d2.rating IS NOT NULL
+                      AND d2.lb_sync_state != 'deleted'
+                    ORDER BY d2.watched_date DESC, d2.id DESC LIMIT 1) AS rating,
+                  MAX(d.liked) AS liked,
+                  MAX(CASE WHEN ',' || COALESCE(d.tags, '') || ',' LIKE '%,abandoned,%' THEN 1 ELSE 0 END)
+                    AS abandoned,
+                  MAX(d.watched_date) AS last_watched
+           FROM diary_entry d JOIN film f ON f.id = d.film_id
+           WHERE d.lb_sync_state != 'deleted' AND f.tmdb_id IS NOT NULL
+           GROUP BY f.id"""
+    ).fetchall()
+
+
 def watched_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """One row per diary film: tmdb_id, title, year, latest non-null rating, liked if any entry is."""
     return conn.execute(

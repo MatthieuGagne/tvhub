@@ -183,14 +183,30 @@ New endpoint `GET /api/films/{id}/similar`, rendered in `FilmPanel.svelte`, load
 
 ## 6. Evaluation
 
-`uv run tvhub eval-reco`, also run by the weekly job.
+`uv run tvhub reco eval`, also run by the weekly job.
 
-- Holdout: last 90 days of diary, ranked among ~1,000 unseen catalog films.
+- Holdout: last 90 days of diary; each held-out hit is ranked among 100 sampled unseen catalog films
+  (seeded, so runs are comparable).
 - Metrics: hit rate@10 and NDCG@10 (≥ 3★ is a hit); share of hits under 2,000 votes and catalog coverage;
   overlap between consecutive pools.
 - Baseline: the v2 engine is measured first; every child PR reports before/after.
 - Gate: a new model goes live only if hit rate does not drop and NDCG improves; otherwise the previous
   version stays active.
+
+### Baseline (v2, 2026-12-27)
+
+```
+v2 baseline — 330 held-out hits (last 90 days)
+  hit rate@10   0.364
+  NDCG@10       0.206
+  deep cuts     0.183
+  coverage      0.162
+  pool overlap  0.000
+```
+
+Pool overlap is measured across the last 10 surfaced batches; each chunk excludes films already shown,
+so v2 scores 0 by construction. Repeats across refills are not captured: the pool table keeps only the
+current refill.
 
 ## 7. Failure handling
 
