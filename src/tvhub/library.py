@@ -798,6 +798,19 @@ def add_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, ori
     return entry_id
 
 
+def insert_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str) -> int:
+    """Insert a new diary entry row; the caller applies the rewatch and playlist rules."""
+    cur = conn.execute(
+        """INSERT INTO diary_entry (film_id, watched_date, rating, liked, rewatch, review_text, tags, origin)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            film_id, req.watched_date.isoformat(), req.rating, int(req.liked), int(req.rewatch),
+            req.review, ",".join(req.tags) or None, origin,
+        ),
+    )
+    return cur.lastrowid
+
+
 def log_result(conn: sqlite3.Connection, entry_id: int) -> dict:
     """What a log endpoint returns: the entry and its sync state ('pending', or 'dirty' for an overwritten one)."""
     state = conn.execute("SELECT lb_sync_state FROM diary_entry WHERE id = ?", (entry_id,)).fetchone()[0]
