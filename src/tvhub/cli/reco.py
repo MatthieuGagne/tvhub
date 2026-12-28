@@ -3,9 +3,10 @@
 import argparse
 import sqlite3
 import tempfile
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+
+import httpx
 
 from .. import db, library
 from ..config import Config
@@ -72,7 +73,11 @@ def _build(config: Config, args: argparse.Namespace) -> None:
             path = args.movielens
             if path is None:
                 path = Path(tmp) / "ml-32m.zip"
-                urllib.request.urlretrieve(MOVIELENS_URL, path)
+                # httpx trusts certifi's roots: grouplens chains to emSign, missing from some system stores.
+                with httpx.stream("GET", MOVIELENS_URL, follow_redirects=True, timeout=120) as r, path.open("wb") as f:
+                    r.raise_for_status()
+                    for chunk in r.iter_bytes(1 << 20):
+                        f.write(chunk)
             report = build(conn, make_tmdb(config), FastEmbedder(), path, now)
     finally:
         conn.close()

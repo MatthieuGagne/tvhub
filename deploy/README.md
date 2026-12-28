@@ -108,5 +108,6 @@ gcloud scheduler jobs create http tvhub-model-weekly --location $REGION \
 ```
 
 Run it by hand with `gcloud run jobs execute tvhub-model --region $REGION --wait`.
-A run takes 2 vCPU and 8 GiB for roughly half an hour, well inside the Cloud Run Jobs free tier;
+The first run fetches TMDB details for ~17k films (22 min locally, 0 throttled); later runs fetch only new
+films and take a few minutes at 2 vCPU / 8 GiB, well inside the Cloud Run Jobs free tier;
 Cloud Scheduler's first 3 jobs are free.
