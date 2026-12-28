@@ -7,11 +7,10 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Next: Recommendation engine v3** (epic #187) ||||
-| #188 Evaluation harness and v2 baseline | Every later child is measured against it | S | — |
 | #189 Weekly similarity job | Unblocks #190, #191, #192; no visible change | L | — |
 | #191 "If you liked" on the film page | First visible win; only needs #189 | M | #189 |
 | #190 Retrieval from neighbours | Fixes freshness / dry pool | M | #189 |
-| #192 Learned ranker | Hit rate, the top goal | L | #188, #189 |
+| #192 Learned ranker | Hit rate, the top goal | L | #189 |
 | #193 Diversity and quotas | Discovery | S | #192 |
 | #194 Mood prompt | Steerable feed | L | #190, #192 |
 | #195 Feedback labels and v2 cleanup | Keeps learning; removes dead code | S | #192 |
