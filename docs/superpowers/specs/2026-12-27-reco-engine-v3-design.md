@@ -198,10 +198,10 @@ New endpoint `GET /api/films/{id}/similar`, rendered in `FilmPanel.svelte`, load
 ### Baseline (v2, 2026-12-27)
 
 ```
-v2 baseline — 537 held-out hits (5-fold, 100 sampled unseen films each)
-  hit rate@10   0.361
-  NDCG@10       0.196
-  deep cuts     0.211
+v2 baseline — 546 held-out hits (5-fold, 100 sampled unseen films each)
+  hit rate@10   0.366
+  NDCG@10       0.193
+  deep cuts     0.190
   coverage      0.224
   pool overlap  n/a (0 refill(s) logged, need 2)
 ```
@@ -210,13 +210,15 @@ Reference scorers on the same split:
 
 | Scorer | hit rate@10 | NDCG@10 | deep cuts |
 |---|---|---|---|
-| Fixed arbitrary order | 0.065 | 0.028 | 0.371 |
-| Most votes first | 0.350 | 0.180 | 0.000 |
-| v2 taste fit | 0.361 | 0.196 | 0.211 |
+| Fixed arbitrary order | 0.071 | 0.030 | 0.410 |
+| Most votes first | 0.353 | 0.188 | 0.000 |
+| v2 taste fit | 0.366 | 0.193 | 0.190 |
 
 v2 barely beats "most votes first" on hits; its edge is deep cuts. v2 ranks by rating
-(median rank out of 101): 5★ 4, 4.5★ 11.5, 4★ 25.5, 3.5★ 29, 3★ 63, but 2–2.5★ films land at 25–32 (Rocky V
-ranks 1st). Pool overlap fills in once two refills run on a deployed build.
+(median rank out of 101, before the 2026-12-27 seen session): 5★ 4, 4.5★ 11.5, 4★ 25.5, 3.5★ 29, 3★ 63,
+but 2–2.5★ films land at 25–32 (Rocky V ranks 1st). A 15-film seen-session spot check agreed: v2 placed the
+films seen at a median rank of 5, but its two top picks were 3.5★ (Rocky II, Titanic) and the 4.5★ Creed came
+11th. Pool overlap fills in once two refills run on a deployed build.
 
 ## 7. Failure handling
 
