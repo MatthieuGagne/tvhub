@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub import db, library
+from tvhub import db, identity, library
 from tvhub.cli import main
 
 
@@ -22,8 +22,8 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     )
     conn = db.connect(sandbox)
     with conn:
-        heat = library.find_or_create_film(conn, title="Heat", year=1995)
-        alien = library.find_or_create_film(conn, title="Alien", year=1979)
+        heat = identity.find_or_create(conn, title="Heat", year=1995)
+        alien = identity.find_or_create(conn, title="Alien", year=1979)
     conn.close()
 
     def run(*argv: str) -> None:
@@ -124,7 +124,7 @@ def test_sandbox_flag_works_in_any_position(tmp_path: Path, monkeypatch: pytest.
     sandbox = tmp_path / "t.sandbox.db"
     conn = db.connect(sandbox)
     with conn:
-        heat = library.find_or_create_film(conn, title="Heat", year=1995)
+        heat = identity.find_or_create(conn, title="Heat", year=1995)
     conn.close()
     main(["--config", str(_plain_config(tmp_path)), *(a.format(heat=heat) for a in argv)])
     assert _count(sandbox, check) == 1
@@ -136,7 +136,7 @@ def test_without_sandbox_commands_use_the_live_database(tmp_path: Path, monkeypa
     live = tmp_path / "t.db"
     conn = db.connect(live)
     with conn:
-        heat = library.find_or_create_film(conn, title="Heat", year=1995)
+        heat = identity.find_or_create(conn, title="Heat", year=1995)
     conn.close()
     main(["--config", str(_plain_config(tmp_path)), "diary", "add", str(heat)])
     assert _count(live, "SELECT COUNT(*) FROM diary_entry") == 1

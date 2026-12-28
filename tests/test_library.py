@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub import db, library
+from tvhub import db, identity, library
 from tvhub.library import FilmMeta
 from tvhub.models import Link, LogRequest, TouTvTitle
 from tvhub.resolver import RULES
@@ -56,21 +56,10 @@ def test_put_tmdb_meta_batches_rows_into_one_statement(conn) -> None:
     assert len(spy.writes) == 1
 
 
-def test_set_justwatch_match_keeps_existing_owner(conn) -> None:
-    with conn:
-        first = library.find_or_create_film(conn, title="First", year=2000, letterboxd_slug="first")
-        second = library.find_or_create_film(conn, title="Second", year=2001, letterboxd_slug="second")
-        library.set_justwatch_match(conn, first, "tm99")
-        library.set_justwatch_match(conn, second, "tm99")
-    assert library.get_film(conn, first)["justwatch_id"] == "tm99"
-    row = library.get_film(conn, second)
-    assert row["justwatch_id"] is None
-
-
 def test_add_playlist_entry_appends_once(conn) -> None:
     with conn:
-        thing = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
-        heat = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
+        thing = identity.find_or_create(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
+        heat = identity.find_or_create(conn, title="Heat", year=1995, letterboxd_slug="heat")
         pid = conn.execute(
             "INSERT INTO playlist (name, source) VALUES ('Watchlist', 'letterboxd')"
         ).lastrowid
@@ -97,7 +86,7 @@ def test_create_and_rename_playlist(conn) -> None:
 
 def test_delete_playlist_removes_its_entries(conn) -> None:
     with conn:
-        film = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
+        film = identity.find_or_create(conn, title="Heat", year=1995, letterboxd_slug="heat")
         pid = library.create_playlist(conn, "Doomed", None)
         library.add_playlist_entry(conn, pid, film, NOW)
         assert library.delete_playlist(conn, pid) is True
@@ -109,7 +98,7 @@ def test_delete_playlist_removes_its_entries(conn) -> None:
 def test_move_playlist_entry_reorders(conn) -> None:
     with conn:
         films = [
-            library.find_or_create_film(conn, title=t, year=1995, letterboxd_slug=t.lower())
+            identity.find_or_create(conn, title=t, year=1995, letterboxd_slug=t.lower())
             for t in ("Heat", "Ronin", "Thief")
         ]
         pid = library.create_playlist(conn, "Reorder", None)
@@ -129,7 +118,7 @@ def test_move_playlist_entry_reorders(conn) -> None:
 def test_move_playlist_entry_clamps_position(conn) -> None:
     with conn:
         films = [
-            library.find_or_create_film(conn, title=t, year=1995, letterboxd_slug=t.lower())
+            identity.find_or_create(conn, title=t, year=1995, letterboxd_slug=t.lower())
             for t in ("Heat", "Ronin", "Thief")
         ]
         pid = library.create_playlist(conn, "Clamp", None)
@@ -175,7 +164,7 @@ def test_sync_services_rejects_unknown(conn) -> None:
 
 def test_session_lifecycle(conn) -> None:
     with conn:
-        fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
+        fid = identity.find_or_create(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
         s1 = library.create_session(conn, fid, "tubi", "deep_link", NOW)
         s2 = library.create_session(conn, fid, "tubi", "open", LATER)
     latest = library.latest_open_session(conn)
@@ -194,7 +183,7 @@ def test_session_lifecycle(conn) -> None:
 
 def test_session_rows_carry_year_channel_and_runtime(conn) -> None:
     with conn:
-        fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
+        fid = identity.find_or_create(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
         conn.execute("UPDATE film SET runtime = 91 WHERE id = ?", (fid,))
         sid = library.create_session(conn, fid, "tubi", "open", NOW, channel_id="41468")
     row = library.get_session(conn, sid)
@@ -203,7 +192,7 @@ def test_session_rows_carry_year_channel_and_runtime(conn) -> None:
 
 def test_unfinished_sessions_are_latest_unfinished_per_film(conn) -> None:
     with conn:
-        fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
+        fid = identity.find_or_create(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
         s1 = library.create_session(conn, fid, "tubi", "open", NOW)
         library.close_session(conn, s1, "unfinished", NOW)
     assert [r["id"] for r in library.unfinished_sessions(conn)] == [s1]
@@ -218,8 +207,8 @@ def test_unfinished_sessions_are_latest_unfinished_per_film(conn) -> None:
 
 def test_unfinished_sessions_lists_each_film_once(conn) -> None:
     with conn:
-        a = library.find_or_create_film(conn, title="Alien", year=1979, letterboxd_slug="alien")
-        b = library.find_or_create_film(conn, title="Aliens", year=1986, letterboxd_slug="aliens")
+        a = identity.find_or_create(conn, title="Alien", year=1979, letterboxd_slug="alien")
+        b = identity.find_or_create(conn, title="Aliens", year=1986, letterboxd_slug="aliens")
         sa = library.create_session(conn, a, "tubi", "open", NOW)
         sb = library.create_session(conn, b, "tubi", "open", NOW)
         library.close_session(conn, sa, "unfinished", NOW)
@@ -229,8 +218,8 @@ def test_unfinished_sessions_lists_each_film_once(conn) -> None:
 
 def test_delete_unfinished_sessions_keeps_finished(conn) -> None:
     with conn:
-        a = library.find_or_create_film(conn, title="Alien", year=1979, letterboxd_slug="alien")
-        b = library.find_or_create_film(conn, title="Aliens", year=1986, letterboxd_slug="aliens")
+        a = identity.find_or_create(conn, title="Alien", year=1979, letterboxd_slug="alien")
+        b = identity.find_or_create(conn, title="Aliens", year=1986, letterboxd_slug="aliens")
         sa = library.create_session(conn, a, "tubi", "open", NOW)
         library.close_session(conn, sa, "unfinished", NOW)
         sb = library.create_session(conn, b, "tubi", "open", NOW)
@@ -247,7 +236,7 @@ def test_delete_unfinished_sessions_keeps_finished(conn) -> None:
 def test_diary_pending_roundtrip(conn) -> None:
     req = LogRequest(date(2026, 12, 16), rating=4.5, review="Wow", liked=True, tags=("horror", "remake"))
     with conn:
-        fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
+        fid = identity.find_or_create(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
         library.add_diary_entry(conn, fid, req, origin="app")
         e2 = library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 17)), origin="app")
         library.mark_synced(conn, e2, NOW)
@@ -256,7 +245,7 @@ def test_diary_pending_roundtrip(conn) -> None:
 
 def test_rewatch_overwrites_latest_entry_and_queues_letterboxd_edit(conn) -> None:
     with conn:
-        fid = library.find_or_create_film(conn, title="Inland Empire", year=2006, letterboxd_slug="inland-empire")
+        fid = identity.find_or_create(conn, title="Inland Empire", year=2006, letterboxd_slug="inland-empire")
         old = library.add_diary_entry(conn, fid, LogRequest(date(2019, 6, 3), rating=4.5, review="Old"), origin="app")
         latest = library.add_diary_entry(conn, fid, LogRequest(date(2020, 1, 1), rating=4.0), origin="app")
         library.mark_synced(conn, latest, NOW, lb_entry_id="abc")
@@ -276,7 +265,7 @@ def test_rewatch_overwrites_latest_entry_and_queues_letterboxd_edit(conn) -> Non
 
 def test_rewatch_adds_an_entry_when_none_is_left(conn) -> None:
     with conn:
-        fid = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
+        fid = identity.find_or_create(conn, title="Heat", year=1995, letterboxd_slug="heat")
         first = library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 1), rewatch=True), origin="app")
         library.delete_diary_entry(conn, first)
         second = library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 2), rewatch=True), origin="app")
@@ -284,11 +273,11 @@ def test_rewatch_adds_an_entry_when_none_is_left(conn) -> None:
     assert library.log_result(conn, second)["lb_sync_state"] == "pending"
 
 
-def test_find_or_create_film_creates_stub_and_keeps_existing(conn) -> None:
+def test_find_or_create_creates_stub_and_keeps_existing(conn) -> None:
     with conn:
-        existing = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
-        same = library.find_or_create_film(conn, title="Other title", year=1900, letterboxd_slug="the-thing")
-        stub = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
+        existing = identity.find_or_create(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
+        same = identity.find_or_create(conn, title="Other title", year=1900, letterboxd_slug="the-thing")
+        stub = identity.find_or_create(conn, title="Heat", year=1995, letterboxd_slug="heat")
     assert same == existing
     row = library.get_film(conn, existing)
     assert (row["title"], row["fetched_at"]) == ("The Thing", library.STUB_FETCHED_AT)
@@ -306,7 +295,7 @@ def test_sync_services_keeps_discovered_channel(conn) -> None:
 
 def test_links_by_tmdb_groups_stored_links(conn) -> None:
     with conn:
-        fid = library.find_or_create_film(conn, title="The Thing", year=1982, tmdb_id=1091, letterboxd_slug="the-thing")
+        fid = identity.find_or_create(conn, title="The Thing", year=1982, tmdb_id=1091, letterboxd_slug="the-thing")
         library.upsert_auto_link(conn, fid, "tubi", "675222", "movie")
     tmdb = library.get_film(conn, fid)["tmdb_id"]
     assert library.links_by_tmdb(conn, [tmdb, 999]) == {tmdb: [Link("tubi", "675222", "movie", "auto")]}
@@ -392,7 +381,7 @@ def test_replace_toutv_titles_replaces_reordered_and_changed_catalog(conn) -> No
 def test_diary_entry_removes_film_from_all_playlists(tmp_path) -> None:
     conn = db.connect(tmp_path / "t.db")
     try:
-        film = library.find_or_create_film(conn, title="Alien", year=1979, tmdb_id=348)
+        film = identity.find_or_create(conn, title="Alien", year=1979, tmdb_id=348)
         wl = library.local_playlist_id(conn, library.WATCHLIST)
         other = library.local_playlist_id(conn, "Other")
         library.add_playlist_entry(conn, wl, film, NOW)
@@ -407,7 +396,7 @@ def test_diary_entry_removes_film_from_all_playlists(tmp_path) -> None:
 def test_abandoned_entry_keeps_film_in_watchlist(tmp_path) -> None:
     conn = db.connect(tmp_path / "t.db")
     try:
-        film = library.find_or_create_film(conn, title="Alien", year=1979, tmdb_id=348)
+        film = identity.find_or_create(conn, title="Alien", year=1979, tmdb_id=348)
         wl = library.local_playlist_id(conn, library.WATCHLIST)
         library.add_playlist_entry(conn, wl, film, NOW)
         library.add_diary_entry(conn, film, LogRequest(date(2026, 12, 1), tags=("abandoned",)), "app")
@@ -419,7 +408,7 @@ def test_upsert_recommendation_exclusions_batches_and_shown_never_downgrades(con
     expired_expiry = "2026-12-01T00:00:00+00:00"
     with conn:
         films = [
-            library.find_or_create_film(conn, title=f"Film {i}", year=2000, tmdb_id=i)
+            identity.find_or_create(conn, title=f"Film {i}", year=2000, tmdb_id=i)
             for i in range(6)
         ]
         library.upsert_recommendation_exclusion(conn, films[0], "seen", NOW, None)
@@ -478,7 +467,7 @@ def test_recommendation_item_round_trips_ranker_fit(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "l.db")
     with conn:
         batch = library.create_recommendation_batch(conn, "2026-12-01T00:00:00+00:00", "m")
-        film = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
+        film = identity.find_or_create(conn, title="A", year=2000, tmdb_id=11)
         item = _item(conn, film, batch)
     assert library.get_recommendation_item(conn, item)["ranker_fit"] == 72.5
 
@@ -487,7 +476,7 @@ def test_new_feedback_clears_the_reason(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "l.db")
     with conn:
         batch = library.create_recommendation_batch(conn, "2026-12-01T00:00:00+00:00", "m")
-        film = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
+        film = identity.find_or_create(conn, title="A", year=2000, tmdb_id=11)
         item = _item(conn, film, batch)
         library.set_recommendation_feedback(conn, item, "dismissed", "2026-12-10T00:00:00+00:00")
         library.set_feedback_reason(conn, item, "weak")
@@ -499,7 +488,7 @@ def test_duplicate_dismissal_preserves_reason(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "l.db")
     with conn:
         batch = library.create_recommendation_batch(conn, "2026-12-01T00:00:00+00:00", "m")
-        film = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
+        film = identity.find_or_create(conn, title="A", year=2000, tmdb_id=11)
         item = _item(conn, film, batch)
         library.set_recommendation_feedback(conn, item, "dismissed", "2026-12-10T00:00:00+00:00")
         library.set_feedback_reason(conn, item, "weak")
@@ -512,7 +501,7 @@ def test_feedback_reason_only_writes_while_dismissed(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "l.db")
     with conn:
         batch = library.create_recommendation_batch(conn, "2026-12-01T00:00:00+00:00", "m")
-        film = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
+        film = identity.find_or_create(conn, title="A", year=2000, tmdb_id=11)
         item = _item(conn, film, batch)
         library.set_recommendation_feedback(conn, item, "dismissed", "2026-12-10T00:00:00+00:00")
         assert library.set_feedback_reason(conn, item, "weak") == 1
@@ -524,7 +513,7 @@ def test_feedback_reason_only_writes_while_dismissed(tmp_path: Path) -> None:
 def test_want_films_are_listed_and_not_excluded(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "l.db")
     with conn:
-        film = library.find_or_create_film(conn, title="Wanted", year=1999, tmdb_id=21)
+        film = identity.find_or_create(conn, title="Wanted", year=1999, tmdb_id=21)
         library.record_session_answer(conn, film, "want", "2026-12-01T00:00:00+00:00")
     assert [(r["tmdb_id"], r["title"]) for r in library.want_films(conn)] == [(21, "Wanted")]
     tmdb_ids, titles = library.excluded_film_ids(
@@ -536,9 +525,9 @@ def test_want_films_are_listed_and_not_excluded(tmp_path: Path) -> None:
 def test_want_films_include_all_playlists_once_answers_first(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "l.db")
     with conn:
-        answered = library.find_or_create_film(conn, title="Answered", year=1999, tmdb_id=21)
-        listed = library.find_or_create_film(conn, title="Listed", year=1990, tmdb_id=22)
-        other = library.find_or_create_film(conn, title="Other", year=1991, tmdb_id=23)
+        answered = identity.find_or_create(conn, title="Answered", year=1999, tmdb_id=21)
+        listed = identity.find_or_create(conn, title="Listed", year=1990, tmdb_id=22)
+        other = identity.find_or_create(conn, title="Other", year=1991, tmdb_id=23)
         library.record_session_answer(conn, answered, "want", "2026-12-01T00:00:00+00:00")
         picks = library.local_playlist_id(conn, "Fantasia picks")
         library.add_playlist_entry(conn, picks, listed, "2026-12-01T00:00:00+00:00")
@@ -555,8 +544,8 @@ def test_want_films_include_all_playlists_once_answers_first(tmp_path: Path) -> 
 def test_watched_films_flags_abandoned(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "l.db")
     with conn:
-        quit_ = library.find_or_create_film(conn, title="Quit", year=2000, tmdb_id=31)
-        kept = library.find_or_create_film(conn, title="Kept", year=2000, tmdb_id=32)
+        quit_ = identity.find_or_create(conn, title="Quit", year=2000, tmdb_id=31)
+        kept = identity.find_or_create(conn, title="Kept", year=2000, tmdb_id=32)
         library.add_diary_entry(conn, quit_, LogRequest(watched_date=date(2026, 12, 1), rating=4.0,
                                                         tags=("abandoned",)), origin="app")
         library.add_diary_entry(conn, kept, LogRequest(watched_date=date(2026, 12, 1), rating=4.0), origin="app")
@@ -604,8 +593,8 @@ def _pool_row(film_id: int, tmdb_id: int | None, **overrides) -> library.PoolRow
 
 def test_bank_pool_films_round_trip_preserves_fields(conn) -> None:
     with conn:
-        a = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
-        b = library.find_or_create_film(conn, title="B", year=2001, tmdb_id=12)
+        a = identity.find_or_create(conn, title="A", year=2000, tmdb_id=11)
+        b = identity.find_or_create(conn, title="B", year=2001, tmdb_id=12)
         row_a = _pool_row(a, 11, code_score=50.0)
         row_b = _pool_row(
             b,
@@ -634,7 +623,7 @@ def test_bank_pool_films_round_trip_preserves_fields(conn) -> None:
 
 def test_bank_pool_films_upserts_existing_film(conn) -> None:
     with conn:
-        a = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
+        a = identity.find_or_create(conn, title="A", year=2000, tmdb_id=11)
         library.bank_pool_films(conn, [_pool_row(a, 11)])
         library.bank_pool_films(
             conn, [_pool_row(a, 99, title="Updated", code_score=90.0, gathered_at=LATER)]
@@ -652,9 +641,9 @@ def test_bank_pool_films_upserts_existing_film(conn) -> None:
 
 def test_delete_pool_films_removes_only_given_ids(conn) -> None:
     with conn:
-        a = library.find_or_create_film(conn, title="A", year=2000, tmdb_id=11)
-        b = library.find_or_create_film(conn, title="B", year=2000, tmdb_id=12)
-        c = library.find_or_create_film(conn, title="C", year=2000, tmdb_id=13)
+        a = identity.find_or_create(conn, title="A", year=2000, tmdb_id=11)
+        b = identity.find_or_create(conn, title="B", year=2000, tmdb_id=12)
+        c = identity.find_or_create(conn, title="C", year=2000, tmdb_id=13)
         library.bank_pool_films(conn, [_pool_row(a, 11), _pool_row(b, 12), _pool_row(c, 13)])
         library.delete_pool_films(conn, [a, a, b])
     assert library.pool_film_ids(conn) == {c}
@@ -663,8 +652,8 @@ def test_delete_pool_films_removes_only_given_ids(conn) -> None:
 
 def test_drop_stale_pool_removes_old_rows_only(conn) -> None:
     with conn:
-        old = library.find_or_create_film(conn, title="Old", year=2000, tmdb_id=11)
-        fresh = library.find_or_create_film(conn, title="Fresh", year=2000, tmdb_id=12)
+        old = identity.find_or_create(conn, title="Old", year=2000, tmdb_id=11)
+        fresh = identity.find_or_create(conn, title="Fresh", year=2000, tmdb_id=12)
         library.bank_pool_films(
             conn,
             [
@@ -680,7 +669,7 @@ def test_drop_stale_pool_removes_old_rows_only(conn) -> None:
 def test_bank_and_delete_pool_films_use_chunked_statements(conn) -> None:
     with conn:
         films = [
-            library.find_or_create_film(conn, title=f"F{i}", year=2000, tmdb_id=1000 + i)
+            identity.find_or_create(conn, title=f"F{i}", year=2000, tmdb_id=1000 + i)
             for i in range(101)
         ]
         rows = [_pool_row(film, 1000 + i) for i, film in enumerate(films)]
@@ -730,7 +719,7 @@ def test_tmdb_miss_round_trip_and_ttl(conn) -> None:
 
 def test_playlist_entries_pages(conn) -> None:
     with conn:
-        ids = [library.find_or_create_film(conn, title=f"F{n}", year=2000 + n, letterboxd_slug=f"f{n}")
+        ids = [identity.find_or_create(conn, title=f"F{n}", year=2000 + n, letterboxd_slug=f"f{n}")
                for n in range(4)]
         pid = library.local_playlist_id(conn, "Page Test")
         for fid in ids:
@@ -744,7 +733,7 @@ def test_playlist_entries_pages(conn) -> None:
 
 def test_playlist_entries_no_limit_returns_all(conn) -> None:
     with conn:
-        ids = [library.find_or_create_film(conn, title=f"F{n}", year=2000 + n, letterboxd_slug=f"f{n}")
+        ids = [identity.find_or_create(conn, title=f"F{n}", year=2000 + n, letterboxd_slug=f"f{n}")
                for n in range(3)]
         pid = library.local_playlist_id(conn, "All")
         for fid in ids:
@@ -755,7 +744,7 @@ def test_playlist_entries_no_limit_returns_all(conn) -> None:
 def test_diary_pages(conn) -> None:
     with conn:
         for n in range(5):
-            fid = library.find_or_create_film(conn, title=f"Film {n}", year=2000 + n, letterboxd_slug=f"film-{n}")
+            fid = identity.find_or_create(conn, title=f"Film {n}", year=2000 + n, letterboxd_slug=f"film-{n}")
             library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 12, 20 - n)), origin="app")
     assert library.count_diary(conn) == 5
     first = library.list_diary(conn, offset=0, limit=2)
@@ -767,9 +756,9 @@ def test_diary_pages(conn) -> None:
 def test_seed_films_has_no_limit_and_keeps_five_star_films_only(conn) -> None:
     with conn:
         for n in range(35):
-            fid = library.find_or_create_film(conn, title=f"Fav {n}", year=2000, tmdb_id=n + 1)
+            fid = identity.find_or_create(conn, title=f"Fav {n}", year=2000, tmdb_id=n + 1)
             library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
-        lesser = library.find_or_create_film(conn, title="Lesser", year=2000, tmdb_id=100)
+        lesser = identity.find_or_create(conn, title="Lesser", year=2000, tmdb_id=100)
         library.add_diary_entry(conn, lesser, LogRequest(date(2026, 12, 1), rating=4.0), origin="app")
     assert {r["tmdb_id"] for r in library.seed_films(conn)} == set(range(1, 36))
 

@@ -7,7 +7,7 @@ from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_toutv import StubTouTv
 from stub_youtube import StubYouTube
-from tvhub import library
+from tvhub import identity, library
 from tvhub.errors import Conflict, NotFound
 from tvhub.playback import (
     POST_LAUNCH_CHANNEL_TIMEOUT_S,
@@ -33,7 +33,7 @@ def make_hub(tmp_path: Path, fake: FakeRoku, mode: str = "direct", services=("tu
 
 def seed_film(hub) -> int:
     with hub.database.connect() as conn:
-        fid = library.find_or_create_film(
+        fid = identity.find_or_create(
             conn, title="Night of the Living Dead", year=1968, tmdb_id=10331,
             letterboxd_slug="night-of-the-living-dead",
         )

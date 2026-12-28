@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from . import library
+from . import identity, library
 from .errors import Conflict, NotFound
 from .models import Plan, PlanKind, TouTvKind
 from .resolver import plan_for, rule_for
@@ -159,7 +159,7 @@ class Playback:
                 )
                 film_id = None
                 if target.kind == "film":
-                    film_id = library.find_or_create_film(
+                    film_id = identity.find_or_create(
                         conn, title=title["title"], year=title["year"],
                         tmdb_id=title["tmdb_id"], poster_url=title["poster_url"],
                     )

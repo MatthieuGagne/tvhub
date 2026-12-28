@@ -6,7 +6,7 @@ import pytest
 
 from hubs import build_hub
 from stub_tmdb import StubTmdb
-from tvhub import db, library, seen_session, wiring
+from tvhub import db, identity, library, seen_session, wiring
 from tvhub.cli import main
 from tvhub.resolver import RULES
 from tvhub.tmdb import TmdbDetails, TmdbError, TmdbMovie
@@ -84,7 +84,7 @@ def test_seen_answer_finishes_the_films_sessions(tmp_path: Path) -> None:
     hub = make_hub(tmp_path)
     with hub.database.connect() as conn:
         library.sync_services(conn, RULES, ["tubi"])
-        film_id = library.find_or_create_film(conn, title="Casino", year=1995, tmdb_id=101)
+        film_id = identity.find_or_create(conn, title="Casino", year=1995, tmdb_id=101)
         playing = library.create_session(conn, film_id, "tubi", "open", NOW_ISO)
         unfinished = library.create_session(conn, film_id, "tubi", "open", NOW_ISO)
         library.close_session(conn, unfinished, "unfinished", NOW_ISO)
@@ -189,7 +189,7 @@ def test_unknown_status_is_rejected(tmp_path: Path) -> None:
 
 def test_record_session_answer_upserts(conn) -> None:
     with conn:
-        film_id = library.find_or_create_film(conn, title="Casino", year=1995, tmdb_id=101)
+        film_id = identity.find_or_create(conn, title="Casino", year=1995, tmdb_id=101)
         library.record_session_answer(conn, film_id, "not_seen", NOW_ISO)
         library.record_session_answer(conn, film_id, "want", "2026-12-20T00:00:00+00:00")
     row = answer_row(conn, film_id)
