@@ -6,13 +6,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
-| **Next: Letterboxd sync correctness** ||||
-| #181 `tvhub --db local` writes into the Turso replica file | Data safety: any `--db local` write can corrupt the prod replica on this machine; small config/CLI fix | S | — |
-| #175 Clearing a rating or review in tvhub leaves the old one on Letterboxd | Same edit sync as #138; one API probe for how to clear a field, then a `_patch_body` fix. #162's `--clear-review` needs it | S | — |
-| **Quick UX wins** ||||
-| #52 Undo after adding to or removing from a playlist or the Diary | All that's left of #52: add-to-playlist on every card and New playlist already shipped | S | — |
-| #102 Seen sessions cleanups | Small, nothing blocking | S | — |
-| **Recommendation engine v3** (epic #187) ||||
+| **Next: Recommendation engine v3** (epic #187) ||||
 | #188 Evaluation harness and v2 baseline | Every later child is measured against it | S | — |
 | #189 Weekly similarity job | Unblocks #190, #191, #192; no visible change | L | — |
 | #191 "If you liked" on the film page | First visible win; only needs #189 | M | #189 |
@@ -21,6 +15,12 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #193 Diversity and quotas | Discovery | S | #192 |
 | #194 Mood prompt | Steerable feed | L | #190, #192 |
 | #195 Feedback labels and v2 cleanup | Keeps learning; removes dead code | S | #192 |
+| **Letterboxd sync correctness** ||||
+| #181 `tvhub --db local` writes into the Turso replica file | Data safety: any `--db local` write can corrupt the prod replica on this machine; small config/CLI fix | S | — |
+| #175 Clearing a rating or review in tvhub leaves the old one on Letterboxd | Same edit sync as #138; one API probe for how to clear a field, then a `_patch_body` fix. #162's `--clear-review` needs it | S | — |
+| **Quick UX wins** ||||
+| #52 Undo after adding to or removing from a playlist or the Diary | All that's left of #52: add-to-playlist on every card and New playlist already shipped | S | — |
+| #102 Seen sessions cleanups | Small, nothing blocking | S | — |
 | **Core library features** ||||
 | #154 Open a film on the phone when no Roku is reachable | New capability: watch away from home; spike + PRD done | M | — |
 | #89 One search for TMDB and TOU.TV | TOU.TV now shares the Apps tab (with YouTube); its dependencies are closed | L | — |
