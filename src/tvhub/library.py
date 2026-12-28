@@ -107,21 +107,24 @@ class FilmMeta:
     release_date: str | None
     vote_average: float
     vote_count: int
+    overview: str | None = None
 
     @classmethod
     def from_details(cls, d: "TmdbDetails") -> "FilmMeta":
         return cls(
-            d.tmdb_id, d.directors, d.cast, d.keywords, d.genres, d.release_date, d.vote_average, d.vote_count
+            d.tmdb_id, d.directors, d.cast, d.keywords, d.genres, d.release_date, d.vote_average, d.vote_count,
+            d.overview,
         )
 
 
 _TMDB_META_CHUNK_ROWS = 100
 
 _UPSERT_TMDB_META = """INSERT INTO tmdb_meta (tmdb_id, directors, cast_members, keywords, genres, release_date,
-                         vote_average, vote_count, fetched_at) VALUES {rows}
+                         vote_average, vote_count, fetched_at, overview) VALUES {rows}
     ON CONFLICT(tmdb_id) DO UPDATE SET directors=excluded.directors, cast_members=excluded.cast_members,
       keywords=excluded.keywords, genres=excluded.genres, release_date=excluded.release_date,
-      vote_average=excluded.vote_average, vote_count=excluded.vote_count, fetched_at=excluded.fetched_at"""
+      vote_average=excluded.vote_average, vote_count=excluded.vote_count, fetched_at=excluded.fetched_at,
+      overview=excluded.overview"""
 
 
 def put_tmdb_meta(conn: sqlite3.Connection, metas: Sequence[FilmMeta], now: str) -> None:
@@ -137,12 +140,13 @@ def put_tmdb_meta(conn: sqlite3.Connection, metas: Sequence[FilmMeta], now: str)
             m.vote_average,
             m.vote_count,
             now,
+            m.overview,
         )
         for m in metas
     ]
     for start in range(0, len(rows), _TMDB_META_CHUNK_ROWS):
         chunk = rows[start : start + _TMDB_META_CHUNK_ROWS]
-        placeholders = ", ".join(["(" + ", ".join(["?"] * 9) + ")"] * len(chunk))
+        placeholders = ", ".join(["(" + ", ".join(["?"] * 10) + ")"] * len(chunk))
         conn.execute(
             _UPSERT_TMDB_META.format(rows=placeholders),
             [value for row in chunk for value in row],
@@ -172,6 +176,7 @@ def get_tmdb_meta(conn: sqlite3.Connection, ids: Iterable[int], fresh_after: str
                 r["release_date"],
                 r["vote_average"],
                 r["vote_count"],
+                r["overview"],
             )
     return out
 

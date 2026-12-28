@@ -167,7 +167,8 @@ CREATE TABLE IF NOT EXISTS tmdb_meta (
     release_date TEXT,
     vote_average REAL NOT NULL,
     vote_count INTEGER NOT NULL,
-    fetched_at TEXT NOT NULL
+    fetched_at TEXT NOT NULL,
+    overview TEXT
 );
 CREATE TABLE IF NOT EXISTS recommendation_pool (
     film_id         INTEGER PRIMARY KEY REFERENCES film(id),
@@ -200,11 +201,34 @@ CREATE TABLE IF NOT EXISTS recommendation_refill (
     created_at      TEXT NOT NULL,
     candidates      TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS reco_version (
+    version    INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    model      TEXT,
+    metrics    TEXT
+);
+CREATE TABLE IF NOT EXISTS reco_active (
+    id      INTEGER PRIMARY KEY CHECK (id = 1),
+    version INTEGER NOT NULL REFERENCES reco_version(version)
+);
+CREATE TABLE IF NOT EXISTS film_neighbor (
+    tmdb_id INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    crowd   BLOB,
+    content BLOB,
+    PRIMARY KEY (tmdb_id, version)
+);
+CREATE TABLE IF NOT EXISTS film_embedding (
+    tmdb_id INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    vector  BLOB NOT NULL,
+    PRIMARY KEY (tmdb_id, version)
+);
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 
 def _migrate_v7(conn: Any) -> None:
@@ -427,12 +451,46 @@ def _migrate_v17(conn: Any) -> None:
     conn.execute("UPDATE schema_version SET version = 17")
 
 
+def _migrate_v18(conn: Any) -> None:
+    """v3 recommendation artifacts and TMDB overviews for embeddings."""
+    _add_columns(conn, "tmdb_meta", (("overview", "TEXT"),))
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS reco_version (
+            version    INTEGER PRIMARY KEY,
+            created_at TEXT NOT NULL,
+            model      TEXT,
+            metrics    TEXT
+        );
+        CREATE TABLE IF NOT EXISTS reco_active (
+            id      INTEGER PRIMARY KEY CHECK (id = 1),
+            version INTEGER NOT NULL REFERENCES reco_version(version)
+        );
+        CREATE TABLE IF NOT EXISTS film_neighbor (
+            tmdb_id INTEGER NOT NULL,
+            version INTEGER NOT NULL,
+            crowd   BLOB,
+            content BLOB,
+            PRIMARY KEY (tmdb_id, version)
+        );
+        CREATE TABLE IF NOT EXISTS film_embedding (
+            tmdb_id INTEGER NOT NULL,
+            version INTEGER NOT NULL,
+            vector  BLOB NOT NULL,
+            PRIMARY KEY (tmdb_id, version)
+        )
+        """
+    )
+    conn.execute("UPDATE schema_version SET version = 18")
+
+
 # Forward migrations, keyed by the schema version they bring the database TO.
 # To add a migration, bump SCHEMA_VERSION and add an entry here; init_schema runs every entry
 # above the database's current version in order. Each migration must update schema_version itself.
 MIGRATIONS: dict[int, Callable[[Any], None]] = {
     7: _migrate_v7, 8: _migrate_v8, 9: _migrate_v9, 10: _migrate_v10, 11: _migrate_v11, 12: _migrate_v12,
     13: _migrate_v13, 14: _migrate_v14, 15: _migrate_v15, 16: _migrate_v16, 17: _migrate_v17,
+    18: _migrate_v18,
 }
 
 
