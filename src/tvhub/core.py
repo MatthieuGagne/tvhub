@@ -15,13 +15,12 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal
 
-from . import identity, library, seen_session, syncstate, watch
+from . import identity, library, seen_session, watch
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
 from .db import Database
-from .errors import Conflict, NotFound, SyncDisabled
+from .errors import Conflict, NotFound
 from .justwatch import JustWatch, JustWatchDetails
-from .lbsync import LetterboxdSync
-from .letterboxd import Letterboxd, LbdError
+from .letterboxd import Letterboxd
 from .models import (
     Link,
     LogRequest,
@@ -48,6 +47,7 @@ from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError
 from .tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbUnavailable, TmdbMovie, poster_url
 from .toutv import TouTv, TouTvError
+from .sync import Sync
 from .text import plain
 from .youtube import YouTube, YouTubeError, store_video_id
 
@@ -163,7 +163,6 @@ class Providers:
 class HubSettings:
     services: Sequence[str] = DEFAULT_SERVICES
     recommend: RecommendConfig = field(default_factory=RecommendConfig)
-    letterboxd_sync: bool = False
     roku_mode: RokuMode = "direct"
 
 
@@ -176,6 +175,7 @@ class Hub:
         *,
         now: Callable[[], str] = utcnow,
         sleep: Callable[[float], None] = time.sleep,
+        sync: Sync,
     ) -> None:
         self.database = database
         self.roku_mode = settings.roku_mode
@@ -185,7 +185,7 @@ class Hub:
         self.seed_services = tuple(settings.services)
         self.now = now
         self.sleep = sleep
-        self.lb_sync = LetterboxdSync(self._db, self.letterboxd, now) if settings.letterboxd_sync else None
+        self.sync = sync
         self.toutv = providers.toutv
         self.pluto = providers.pluto
         self.tmdb = providers.tmdb
@@ -250,7 +250,7 @@ class Hub:
                 self.resolve_channels()
             except RokuError as e:
                 log.warning("could not resolve Roku channel ids: %s", e)
-        self.sync_letterboxd_quietly()
+        self.sync.diary_changed()
 
     def resolve_channels(self) -> None:
         with self._db() as conn:
@@ -638,29 +638,17 @@ class Hub:
             }
 
     def sync_letterboxd(self) -> dict:
-        if self.lb_sync is None:
-            raise SyncDisabled("Letterboxd sync is off on this device")
-        report = self.lb_sync.run()
+        report = self.sync.run()
         return {
             "synced": report.synced,
+            "updated": report.updated,
+            "deleted": report.deleted,
             "failed": [{"id": i, "error": e} for i, e in report.failed],
+            "planned": report.planned,
         }
 
-    def sync_letterboxd_quietly(self) -> None:
-        if self.lb_sync is None:
-            return
-        try:
-            report = self.lb_sync.run()
-        except LbdError as e:
-            log.warning("Letterboxd sync skipped: %s", e)
-            return
-        if report.synced or report.failed:
-            log.info("Letterboxd sync: %d copied, %d failed", report.synced, len(report.failed))
-
     def letterboxd_status(self) -> dict:
-        with self._db() as conn:
-            counts = syncstate.counts(conn)
-        return {"enabled": self.lb_sync is not None, "counts": counts}
+        return self.sync.status()
 
     # --- playlists, diary ----------------------------------------------------
 

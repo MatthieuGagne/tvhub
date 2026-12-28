@@ -30,10 +30,19 @@ def test_sandbox_connect_creates_a_migrated_file_and_commits(tmp_path: Path) -> 
     assert not (tmp_path / "tvhub.db").exists()
 
 
-def test_hub_on_the_sandbox_never_syncs_letterboxd(tmp_path: Path) -> None:
+def test_sandbox_sync_refuses_writes_but_reports_status(tmp_path: Path) -> None:
+    from tvhub.errors import SandboxNotSynced
+
     config = Config(db_path=tmp_path / "tvhub.db", letterboxd_sync=True)
-    assert wiring.hub(config, sandbox=False).lb_sync is not None
-    assert wiring.hub(config, sandbox=True).lb_sync is None
+    live = wiring.hub(config, sandbox=False)
+    sandbox = wiring.hub(config, sandbox=True)
+    assert live.sync.enabled and not live.sync.sandbox
+    assert sandbox.sync.sandbox
+    assert sandbox.sync.status()["enabled"] is False
+    with pytest.raises(SandboxNotSynced):
+        sandbox.sync.run()
+    with pytest.raises(SandboxNotSynced):
+        sandbox.sync.backfill_ids()
 
 
 def test_hub_uses_the_chosen_target_and_roku_mode(tmp_path: Path) -> None:

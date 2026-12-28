@@ -3,13 +3,14 @@
 from pathlib import Path
 
 from .config import Config
-from .core import Hub, HubSettings, Providers
+from .core import Hub, HubSettings, Providers, utcnow
 from .db import Database
 from .deepseek import DeepSeekClient
 from .justwatch import JustWatch
 from .letterboxd import Letterboxd, entry_runner, subprocess_runner
 from .pluto import Pluto
 from .roku import Roku, RokuUnreachable
+from .sync import Sync
 from .tmdb import Tmdb
 from .toutv import TouTv
 from .youtube import YouTube
@@ -63,11 +64,14 @@ def providers(config: Config) -> Providers:
     )
 
 
+def sync(config: Config, *, sandbox: bool) -> Sync:
+    target = database(config, sandbox=sandbox)
+    return Sync(target.connect, letterboxd(config), utcnow, enabled=config.letterboxd_sync, sandbox=sandbox)
+
+
 def hub(config: Config, *, sandbox: bool) -> Hub:
-    """A Hub on the Live database, or on the Sandbox (which never syncs to Letterboxd)."""
-    settings = HubSettings(
-        recommend=config.recommend,
-        letterboxd_sync=config.letterboxd_sync and not sandbox,
-        roku_mode=config.roku_mode,
+    settings = HubSettings(recommend=config.recommend, roku_mode=config.roku_mode)
+    return Hub(
+        database(config, sandbox=sandbox), providers(config), settings,
+        sync=sync(config, sandbox=sandbox),
     )
-    return Hub(database(config, sandbox=sandbox), providers(config), settings)

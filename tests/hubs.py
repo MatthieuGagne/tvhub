@@ -15,6 +15,7 @@ from tvhub.deepseek import DeepSeekClient
 from tvhub.letterboxd import Letterboxd
 from tvhub.pluto import Pluto
 from tvhub.roku import Roku
+from tvhub.sync import Sync
 from tvhub.tmdb import Tmdb
 from tvhub.toutv import TouTv
 from tvhub.youtube import YouTube
@@ -56,5 +57,13 @@ def build_hub(
         youtube=youtube if youtube is not None else YouTube(None),
         deepseek=deepseek if deepseek is not None else DeepSeekClient(model=recommend.model),
     )
-    settings = HubSettings(services, recommend, letterboxd_sync, roku_mode)
-    return Hub(Database(path), providers, settings, now=now, sleep=sleep)
+    target = Database(path)
+    sync = Sync(
+        target.connect,
+        letterboxd if letterboxd is not None else Letterboxd(no_lbd),
+        now,
+        enabled=letterboxd_sync,
+        sandbox=target.sandbox,
+    )
+    settings = HubSettings(services=services, recommend=recommend, roku_mode=roku_mode)
+    return Hub(target, providers, settings, now=now, sleep=sleep, sync=sync)

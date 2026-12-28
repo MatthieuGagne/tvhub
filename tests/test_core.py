@@ -719,8 +719,8 @@ def test_sync_letterboxd_reports_failures_then_posts(env) -> None:
     assert "session expired" in report["failed"][0]["error"]
     assert hub.letterboxd_status()["counts"]["failed"] == 1
     runner.fail_log = False
-    assert hub.sync_letterboxd() == {"synced": 1, "failed": []}
-    assert hub.sync_letterboxd() == {"synced": 0, "failed": []}
+    assert hub.sync_letterboxd() == {"synced": 1, "updated": 0, "deleted": 0, "failed": [], "planned": []}
+    assert hub.sync_letterboxd() == {"synced": 0, "updated": 0, "deleted": 0, "failed": [], "planned": []}
 
 
 def test_startup_does_not_raise_when_pending_post_fails(tmp_path: Path) -> None:

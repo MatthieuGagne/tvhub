@@ -215,13 +215,13 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     @app.post("/api/sessions/{session_id}/log")
     def log_session(session_id: int, body: LogBody, background: BackgroundTasks) -> dict:
         result = hub.log(session_id, body.to_request())
-        background.add_task(hub.sync_letterboxd_quietly)
+        background.add_task(hub.sync.diary_changed)
         return result
 
     @app.post("/api/films/{film_id}/log")
     def log_film(film_id: int, body: LogBody, background: BackgroundTasks) -> dict:
         result = hub.log_film(film_id, body.to_request())
-        background.add_task(hub.sync_letterboxd_quietly)
+        background.add_task(hub.sync.diary_changed)
         return result
 
     @app.post("/api/sessions/{session_id}/close")
@@ -249,13 +249,13 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     @app.post("/api/playlists/{playlist_id}/films")
     def add_to_playlist(playlist_id: int, body: AddFilmBody, background: BackgroundTasks) -> dict:
         result = hub.add_to_playlist(playlist_id, body.film_id)
-        background.add_task(hub.sync_letterboxd_quietly)
+        background.add_task(hub.sync.diary_changed)
         return result
 
     @app.delete("/api/playlists/{playlist_id}/films/{film_id}")
     def remove_from_playlist(playlist_id: int, film_id: int, background: BackgroundTasks) -> dict:
         result = hub.remove_from_playlist(playlist_id, film_id)
-        background.add_task(hub.sync_letterboxd_quietly)
+        background.add_task(hub.sync.diary_changed)
         return result
 
     @app.post("/api/playlists")
@@ -320,7 +320,7 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
             )
         result = hub.recommendation_feedback(item_id, body.status, req)
         if body.status == "seen":
-            background.add_task(hub.sync_letterboxd_quietly)
+            background.add_task(hub.sync.diary_changed)
         return result
 
     @app.post("/api/recommendations/{item_id}/reason")

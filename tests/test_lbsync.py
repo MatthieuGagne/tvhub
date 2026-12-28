@@ -7,9 +7,10 @@ from pathlib import Path
 import pytest
 
 from tvhub import db, identity, library, syncstate
-from tvhub.lbsync import LetterboxdSync, _entry_id, parse_diary_html
+from tvhub.lbsync import _entry_id, parse_diary_html
 from tvhub.letterboxd import LbdError, LbdMissing, LbdNotFound
 from tvhub.models import LogRequest
+from tvhub.sync import Sync
 
 NOW = "2026-12-21T13:00:00+00:00"
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -86,7 +87,7 @@ def setup(tmp_path: Path):
         e1 = library.add_diary_entry(conn, alien, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
         e2 = library.add_diary_entry(conn, orphan, LogRequest(date(2026, 12, 2)), origin="app")
     lb = FakeLetterboxd()
-    return connect, lb, LetterboxdSync(connect, lb, lambda: NOW), (e1, e2)
+    return connect, lb, Sync(connect, lb, lambda: NOW, enabled=True, sandbox=False), (e1, e2)
 
 
 def state(connect, entry_id):
@@ -124,7 +125,7 @@ def test_failed_entries_retry(setup) -> None:
 
 def test_concurrent_runs_post_once(setup) -> None:
     connect, lb, _, (e1, _) = setup
-    runs = [LetterboxdSync(connect, lb, lambda: NOW) for _ in range(4)]
+    runs = [Sync(connect, lb, lambda: NOW, enabled=True, sandbox=False) for _ in range(4)]
     errors: list[BaseException] = []
 
     def call(run) -> None:
@@ -141,7 +142,7 @@ def test_concurrent_runs_post_once(setup) -> None:
     assert errors == []
     assert lb.posted.count(("alien", date(2026, 12, 1))) == 1
     assert state(connect, e1)["lb_sync_state"] == "synced"
-    assert runs[0].status()["syncing"] == 0
+    assert runs[0].status()["counts"]["syncing"] == 0
 
 
 def test_stale_claim_released(setup) -> None:
@@ -169,7 +170,7 @@ def test_edit_and_delete_states(setup) -> None:
         assert library.delete_diary_entry(conn, e2)
     assert state(connect, e1)["lb_sync_state"] == "dirty"
     assert state(connect, e2)["lb_sync_state"] == "deleted"
-    assert sync.status()["dirty"] == 1 and sync.status()["deleted"] == 1
+    assert sync.status()["counts"]["dirty"] == 1 and sync.status()["counts"]["deleted"] == 1
     posted = len(lb.posted)
     report = sync.run()
     assert len(lb.posted) == posted  # dirty/deleted are never posted as new entries
@@ -233,7 +234,7 @@ def synced(tmp_path: Path):
     connect = connect_factory(tmp_path / "t.db")
     entry = synced_alien(connect)
     lb = FakeLetterboxd()
-    return connect, lb, LetterboxdSync(connect, lb, lambda: NOW), entry
+    return connect, lb, Sync(connect, lb, lambda: NOW, enabled=True, sandbox=False), entry
 
 
 def test_edit_patches_existing_entry(synced) -> None:
@@ -340,7 +341,7 @@ def test_change_without_entry_id_is_backfilled_first(tmp_path: Path) -> None:
     entry = synced_alien(connect, None)
     lb = FakeLetterboxd()
     lb.pages = {"/tester/films/diary/": (FIXTURES / "lb_diary_page_1.html").read_text(encoding="utf-8")}
-    sync = LetterboxdSync(connect, lb, lambda: NOW)
+    sync = Sync(connect, lb, lambda: NOW, enabled=True, sandbox=False)
     with connect() as conn:
         library.delete_diary_entry(conn, entry)
     assert sync.run().deleted == 1
@@ -352,7 +353,7 @@ def test_change_without_findable_entry_id_errors_and_never_posts(tmp_path: Path)
     entry = synced_alien(connect, None)
     lb = FakeLetterboxd()
     lb.pages = {"/tester/films/diary/": "<html></html>"}
-    sync = LetterboxdSync(connect, lb, lambda: NOW)
+    sync = Sync(connect, lb, lambda: NOW, enabled=True, sandbox=False)
     with connect() as conn:
         library.update_diary_entry(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
     report = sync.run()
@@ -424,9 +425,9 @@ def test_backfill_entry_ids_matches_by_film_date_and_paginates(tmp_path: Path) -
         "/tester/films/diary/": (FIXTURES / "lb_diary_page_1.html").read_text(encoding="utf-8"),
         "/tester/films/diary/page/2/": (FIXTURES / "lb_diary_page_2.html").read_text(encoding="utf-8"),
     }
-    sync = LetterboxdSync(connect, lb, lambda: NOW)
+    sync = Sync(connect, lb, lambda: NOW, enabled=True, sandbox=False)
 
-    report = sync.backfill_entry_ids()
+    report = sync.backfill_ids()
 
     assert report.updated == 3
     assert set(report.unmatched) == {entries["unmatched"]}
@@ -439,7 +440,7 @@ def test_backfill_entry_ids_matches_by_film_date_and_paginates(tmp_path: Path) -
     assert state(connect, entries["unmatched"])["lb_entry_id"] is None
     assert state(connect, entries["pending"])["lb_entry_id"] is None
     assert state(connect, entries["keep"])["lb_entry_id"] == "keep-me"
-    again = sync.backfill_entry_ids()
+    again = sync.backfill_ids()
     assert again.updated == 0
     assert set(again.unmatched) == {entries["unmatched"]}
     assert set(again.ambiguous) == {entries["ambig"]}
@@ -454,13 +455,13 @@ def test_backfill_entry_ids_stops_when_all_matched_and_dry_run(tmp_path: Path) -
         syncstate.posted(conn, entry_id, NOW, None)
     lb = FakeLetterboxd()
     lb.pages = {"/tester/films/diary/": (FIXTURES / "lb_diary_page_1.html").read_text(encoding="utf-8")}
-    sync = LetterboxdSync(connect, lb, lambda: NOW)
+    sync = Sync(connect, lb, lambda: NOW, enabled=True, sandbox=False)
 
-    report = sync.backfill_entry_ids(dry_run=True)
+    report = sync.backfill_ids(dry_run=True)
 
     assert report.updated == 1
     assert lb.page_calls == ["/tester/films/diary/"]
     assert state(connect, entry_id)["lb_entry_id"] is None
 
-    assert sync.backfill_entry_ids().updated == 1
+    assert sync.backfill_ids().updated == 1
     assert state(connect, entry_id)["lb_entry_id"] == "https://boxd.it/hU2EAH"
