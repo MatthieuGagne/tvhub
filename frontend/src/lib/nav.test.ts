@@ -28,10 +28,10 @@ async function pressBack() {
   await nav.idle();
 }
 
-function start(root: Screen, store = memoryStorage()): Screen {
+function start(root: Screen, store = memoryStorage(), version = '1'): Screen {
   nav?.dispose();
   restored = [];
-  nav = createNav<Screen>({ root, onRestore: (s) => restored.push(s), storage: store });
+  nav = createNav<Screen>({ root, onRestore: (s) => restored.push(s), storage: store, version });
   return nav.top();
 }
 
@@ -135,5 +135,23 @@ describe('nav persistence', () => {
     expect(nav.depth()).toBe(2);
     await pressBack();
     expect(restored).toEqual([{ view: 'playlists' }]);
+  });
+
+  it('screens saved by another app version are dropped, so a changed screen shape cannot break startup', async () => {
+    const store = memoryStorage();
+    start({ view: 'lookup' }, store, '0.7.13');
+    await nav.push({ view: 'playlists', id: 4 });
+    await nav.idle();
+
+    history.replaceState(null, '');
+    expect(start({ view: 'lookup' }, store, '0.7.14')).toEqual({ view: 'lookup' });
+    expect(nav.depth()).toBe(0);
+  });
+
+  it('the pre-versioning save format is dropped', () => {
+    const store = memoryStorage();
+    store.setItem('tvhub.nav', JSON.stringify([{ screen: { view: 'playlists', id: 4 }, scroll: 0 }]));
+    history.replaceState(null, '');
+    expect(start({ view: 'lookup' }, store)).toEqual({ view: 'lookup' });
   });
 });
