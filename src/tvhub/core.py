@@ -10,7 +10,8 @@ import time
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal
@@ -18,10 +19,9 @@ from typing import TYPE_CHECKING, Literal
 from . import identity, library, seen_session, watch
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
 from .db import Database
-from .errors import Conflict, NotFound, SyncDisabled
+from .errors import Conflict, NotFound
 from .justwatch import JustWatch, JustWatchDetails
-from .lbsync import LetterboxdSync
-from .letterboxd import Letterboxd, LbdError
+from .letterboxd import Letterboxd
 from .models import (
     Link,
     LogRequest,
@@ -48,6 +48,7 @@ from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError
 from .tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbUnavailable, TmdbMovie, poster_url
 from .toutv import TouTv, TouTvError
+from .sync import Sync
 from .text import plain
 from .youtube import YouTube, YouTubeError, store_video_id
 
@@ -56,6 +57,10 @@ if TYPE_CHECKING:
     from .similar import Similar
 
 log = logging.getLogger(__name__)
+
+_request_defer: ContextVar[Callable[[Callable[[], None]], None] | None] = ContextVar(
+    "tvhub_request_defer", default=None
+)
 
 
 def _paged_local(items: list[dict], offset: int, total: int) -> dict:
@@ -163,7 +168,6 @@ class Providers:
 class HubSettings:
     services: Sequence[str] = DEFAULT_SERVICES
     recommend: RecommendConfig = field(default_factory=RecommendConfig)
-    letterboxd_sync: bool = False
     roku_mode: RokuMode = "direct"
 
 
@@ -176,6 +180,8 @@ class Hub:
         *,
         now: Callable[[], str] = utcnow,
         sleep: Callable[[float], None] = time.sleep,
+        sync: Sync,
+        defer: Callable[[Callable[[], None]], None] = lambda task: task(),
     ) -> None:
         self.database = database
         self.roku_mode = settings.roku_mode
@@ -185,7 +191,8 @@ class Hub:
         self.seed_services = tuple(settings.services)
         self.now = now
         self.sleep = sleep
-        self.lb_sync = LetterboxdSync(self._db, self.letterboxd, now) if settings.letterboxd_sync else None
+        self.sync = sync
+        self._defer = defer
         self.toutv = providers.toutv
         self.pluto = providers.pluto
         self.tmdb = providers.tmdb
@@ -240,6 +247,18 @@ class Hub:
     def _db(self) -> AbstractContextManager[sqlite3.Connection]:
         return self.database.connect()
 
+    @contextmanager
+    def defer_to(self, defer: Callable[[Callable[[], None]], None]):
+        token = _request_defer.set(defer)
+        try:
+            yield
+        finally:
+            _request_defer.reset(token)
+
+    def _diary_changed(self) -> None:
+        task = self.sync.diary_changed
+        (_request_defer.get() or self._defer)(task)
+
     # --- startup -------------------------------------------------------------
 
     def startup(self) -> None:
@@ -250,7 +269,7 @@ class Hub:
                 self.resolve_channels()
             except RokuError as e:
                 log.warning("could not resolve Roku channel ids: %s", e)
-        self.sync_letterboxd_quietly()
+        self.sync.diary_changed()
 
     def resolve_channels(self) -> None:
         with self._db() as conn:
@@ -586,6 +605,8 @@ class Hub:
             entry_id = watch.record_watch(
                 conn, session["film_id"], req, watch.FromSession(session_id), self.now()
             )
+        self._diary_changed()
+        with self._db() as conn:
             return library.log_result(conn, entry_id)
 
     def log_film(self, film_id: int, req: LogRequest) -> dict:
@@ -593,6 +614,8 @@ class Hub:
             if library.get_film(conn, film_id) is None:
                 raise NotFound(f"film {film_id}")
             entry_id = watch.record_watch(conn, film_id, req, watch.Manual(), self.now())
+        self._diary_changed()
+        with self._db() as conn:
             return library.log_result(conn, entry_id)
 
     def answer_seen(
@@ -630,37 +653,28 @@ class Hub:
                 playlist_id = library.local_playlist_id(conn, library.WATCHLIST)
                 library.add_playlist_entry(conn, playlist_id, film_id, now)
             library.record_session_answer(conn, film_id, status, now)
-            return {
+            result = {
                 "film_id": film_id,
                 "title": title,
                 "status": status,
                 "diary_entry_id": diary_entry_id,
             }
+        if diary_entry_id is not None:
+            self._diary_changed()
+        return result
 
     def sync_letterboxd(self) -> dict:
-        if self.lb_sync is None:
-            raise SyncDisabled("Letterboxd sync is off on this device")
-        report = self.lb_sync.run()
+        report = self.sync.run()
         return {
             "synced": report.synced,
+            "updated": report.updated,
+            "deleted": report.deleted,
             "failed": [{"id": i, "error": e} for i, e in report.failed],
+            "planned": report.planned,
         }
 
-    def sync_letterboxd_quietly(self) -> None:
-        if self.lb_sync is None:
-            return
-        try:
-            report = self.lb_sync.run()
-        except LbdError as e:
-            log.warning("Letterboxd sync skipped: %s", e)
-            return
-        if report.synced or report.failed:
-            log.info("Letterboxd sync: %d copied, %d failed", report.synced, len(report.failed))
-
     def letterboxd_status(self) -> dict:
-        with self._db() as conn:
-            counts = library.sync_counts(conn)
-        return {"enabled": self.lb_sync is not None, "counts": counts}
+        return self.sync.status()
 
     # --- playlists, diary ----------------------------------------------------
 
@@ -772,6 +786,7 @@ class Hub:
             if not library.update_diary_entry(conn, entry_id, req):
                 raise NotFound(f"diary entry {entry_id}")
             row = conn.execute("SELECT * FROM diary_entry WHERE id = ?", (entry_id,)).fetchone()
+        self._diary_changed()
         return dict(row)
 
     def edit_diary(self, entry_id: int, **changes: object) -> dict:
@@ -781,12 +796,15 @@ class Hub:
             if row is None:
                 raise NotFound(f"diary entry {entry_id}")
             library.update_diary_entry(conn, entry_id, replace(library.diary_log_request(row), **changes))
-            return dict(library.get_diary_entry(conn, entry_id))
+            result = dict(library.get_diary_entry(conn, entry_id))
+        self._diary_changed()
+        return result
 
     def delete_diary(self, entry_id: int) -> None:
         with self._db() as conn:
             if not library.delete_diary_entry(conn, entry_id):
                 raise NotFound(f"diary entry {entry_id}")
+        self._diary_changed()
 
     def mark_seen(self, film_id: int) -> None:
         with self._db() as conn:
@@ -819,7 +837,10 @@ class Hub:
     def recommendation_feedback(
         self, item_id: int, status: Literal["seen", "not_seen", "dismissed"], req: LogRequest | None = None
     ) -> dict:
-        return self.recommender.feedback(item_id, status, req)
+        result = self.recommender.feedback(item_id, status, req)
+        if result.get("diary_entry_id") is not None:
+            self._diary_changed()
+        return result
 
     def recommendation_reason(self, item_id: int, reason: Literal["known", "mood", "weak"]) -> dict:
         return self.recommender.set_reason(item_id, reason)

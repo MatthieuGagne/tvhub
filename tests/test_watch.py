@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub import db, identity, library, watch
+from tvhub import db, identity, library, syncstate, watch
 from tvhub.models import LogRequest
 from tvhub.resolver import RULES
 
@@ -90,7 +90,7 @@ def test_rewatch_overwrites_latest_entry_and_marks_it_dirty(conn) -> None:
         fid = new_film(conn)
         old = watch.record_watch(conn, fid, LogRequest(date(2019, 6, 3), rating=4.5), watch.Manual(), NOW)
         latest = watch.record_watch(conn, fid, LogRequest(date(2020, 1, 1), rating=4.0), watch.Manual(), NOW)
-        library.mark_synced(conn, latest, NOW, lb_entry_id="abc")
+        syncstate.posted(conn, latest, NOW, "abc")
         again = watch.record_watch(
             conn,
             fid,

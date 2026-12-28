@@ -1129,7 +1129,7 @@ def test_db_unreachable_is_503(setup, monkeypatch) -> None:
 def make_sync_client(tmp_path: Path, run=runner, *, letterboxd_sync: bool) -> TestClient:
     fake = FakeRoku()
     hub = build_hub(
-        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(run), justwatch=StubJustWatch(),
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(run, entry=run), justwatch=StubJustWatch(),
         roku=lambda: Roku("x", transport=fake.transport), sleep=lambda s: None,
         letterboxd_sync=letterboxd_sync,
     )
@@ -1224,6 +1224,43 @@ def test_edit_and_delete_diary_entry(tmp_path: Path) -> None:
         client.delete(f"/api/diary/{entry['id']}"),
     ):
         assert (resp.status_code, resp.json()["error"]) == (404, "not_found")
+
+
+def test_diary_patch_and_delete_trigger_background_sync(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+
+    def run(args: list[str]) -> str:
+        calls.append(args)
+        if args[0] == "log":
+            return '{"logEntry": {"id": "lb-1"}}'
+        if args[0] in ("edit", "delete"):
+            return '{"status": 200}'
+        return runner(args)
+
+    client = make_sync_client(tmp_path, run, letterboxd_sync=True)
+    log_a_session(client)
+    entry = client.get("/api/diary").json()["items"][0]
+    assert entry["lb_sync_state"] == "synced"
+    calls.clear()
+    r = client.patch(
+        f"/api/diary/{entry['id']}",
+        json={"watched_date": "2026-12-17", "rating": 5.0, "review": "Edited", "liked": True,
+              "rewatch": False, "tags": []},
+    )
+    assert r.status_code == 200
+    assert any(args[0] == "edit" for args in calls)
+    assert client.get("/api/diary").json()["items"][0]["lb_sync_state"] == "synced"
+    r = client.delete(f"/api/diary/{entry['id']}")
+    assert r.status_code == 200
+    assert any(args[0] == "delete" for args in calls)
+    assert client.get("/api/diary").json()["items"] == []
+
+
+def test_sync_endpoint_returns_full_report(tmp_path: Path) -> None:
+    client = make_sync_client(tmp_path, runner, letterboxd_sync=True)
+    r = client.post("/api/letterboxd/sync")
+    assert r.status_code == 200
+    assert r.json() == {"synced": 0, "updated": 0, "deleted": 0, "failed": [], "planned": []}
 
 
 def test_retry_pending_removed_and_startup_syncs_pending(tmp_path: Path) -> None:

@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from fastapi import BackgroundTasks, FastAPI, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -152,7 +152,11 @@ _ERRORS: list[tuple[type[Exception], int, str]] = [
 
 
 def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None = None) -> FastAPI:
-    app = FastAPI(title="tvhub")
+    async def request_defer(background: BackgroundTasks):
+        with hub.defer_to(background.add_task):
+            yield
+
+    app = FastAPI(title="tvhub", dependencies=[Depends(request_defer)])
 
     if api_token:
         expected = f"Bearer {api_token}".encode()
@@ -213,16 +217,12 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.record_launch_check(session_id, body.ok, body.position_s, body.duration_s, body.link_source)
 
     @app.post("/api/sessions/{session_id}/log")
-    def log_session(session_id: int, body: LogBody, background: BackgroundTasks) -> dict:
-        result = hub.log(session_id, body.to_request())
-        background.add_task(hub.sync_letterboxd_quietly)
-        return result
+    def log_session(session_id: int, body: LogBody) -> dict:
+        return hub.log(session_id, body.to_request())
 
     @app.post("/api/films/{film_id}/log")
-    def log_film(film_id: int, body: LogBody, background: BackgroundTasks) -> dict:
-        result = hub.log_film(film_id, body.to_request())
-        background.add_task(hub.sync_letterboxd_quietly)
-        return result
+    def log_film(film_id: int, body: LogBody) -> dict:
+        return hub.log_film(film_id, body.to_request())
 
     @app.post("/api/sessions/{session_id}/close")
     def close(session_id: int, body: CloseBody) -> dict:
@@ -247,16 +247,12 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.playlist(playlist_id, max(0, offset), _page_limit(limit, 100), q, sort)
 
     @app.post("/api/playlists/{playlist_id}/films")
-    def add_to_playlist(playlist_id: int, body: AddFilmBody, background: BackgroundTasks) -> dict:
-        result = hub.add_to_playlist(playlist_id, body.film_id)
-        background.add_task(hub.sync_letterboxd_quietly)
-        return result
+    def add_to_playlist(playlist_id: int, body: AddFilmBody) -> dict:
+        return hub.add_to_playlist(playlist_id, body.film_id)
 
     @app.delete("/api/playlists/{playlist_id}/films/{film_id}")
-    def remove_from_playlist(playlist_id: int, film_id: int, background: BackgroundTasks) -> dict:
-        result = hub.remove_from_playlist(playlist_id, film_id)
-        background.add_task(hub.sync_letterboxd_quietly)
-        return result
+    def remove_from_playlist(playlist_id: int, film_id: int) -> dict:
+        return hub.remove_from_playlist(playlist_id, film_id)
 
     @app.post("/api/playlists")
     def create_playlist(body: CreatePlaylistBody) -> dict:
@@ -307,7 +303,7 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return {"status": "running", "batch_id": batch_id}
 
     @app.post("/api/recommendations/{item_id}/feedback")
-    def recommendation_feedback(item_id: int, body: FeedbackBody, background: BackgroundTasks) -> dict:
+    def recommendation_feedback(item_id: int, body: FeedbackBody) -> dict:
         req = None
         if body.status == "seen":
             req = LogRequest(
@@ -318,10 +314,7 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
                 rewatch=body.rewatch,
                 tags=tuple(t.strip() for t in body.tags if t.strip()),
             )
-        result = hub.recommendation_feedback(item_id, body.status, req)
-        if body.status == "seen":
-            background.add_task(hub.sync_letterboxd_quietly)
-        return result
+        return hub.recommendation_feedback(item_id, body.status, req)
 
     @app.post("/api/recommendations/{item_id}/reason")
     def recommendation_reason(item_id: int, body: ReasonBody) -> dict:

@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from tvhub import db, identity, library
+from tvhub import db, identity, library, wiring
 from tvhub.cli import main
+from tvhub.letterboxd import Letterboxd
 
 
 @pytest.fixture
@@ -79,6 +80,55 @@ def test_destructive_commands_refuse_without_yes(cli, capsys, argv) -> None:
         run(*argv)
     assert "--yes" in capsys.readouterr().err
     assert query("SELECT lb_sync_state FROM diary_entry")[0]["lb_sync_state"] == before
+
+
+def test_diary_add_syncs_inline_when_enabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    called: list[list[str]] = []
+
+    def run(args: list[str]) -> str:
+        called.append(args)
+        if args[0] == "log":
+            return '{"logEntry": {"id": "lb-1"}}'
+        return ""
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(wiring, "letterboxd", lambda config: Letterboxd(run))
+    config = tmp_path / "config.toml"
+    config.write_text(
+        f'db_path = "{(tmp_path / "t.db").as_posix()}"\n[letterboxd]\nsync = true\n', encoding="utf-8"
+    )
+    conn = db.connect(tmp_path / "t.db")
+    with conn:
+        heat = identity.find_or_create(conn, title="Heat", year=1995, letterboxd_slug="heat")
+    conn.close()
+    main(["--config", str(config), "diary", "add", str(heat)])
+    assert any(args[0] == "log" for args in called)
+    assert "synced" in capsys.readouterr().out
+    conn = db.connect(tmp_path / "t.db")
+    state = conn.execute("SELECT lb_sync_state FROM diary_entry").fetchone()[0]
+    conn.close()
+    assert state == "synced"
+
+
+def test_diary_add_on_sandbox_stays_quiet_with_sync_enabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    config = tmp_path / "config.toml"
+    config.write_text(
+        f'db_path = "{(tmp_path / "t.db").as_posix()}"\nlbd = "lbd-must-not-run"\n[letterboxd]\nsync = true\n',
+        encoding="utf-8",
+    )
+    conn = db.connect(tmp_path / "t.sandbox.db")
+    with conn:
+        heat = identity.find_or_create(conn, title="Heat", year=1995)
+    conn.close()
+    main(["--config", str(config), "--sandbox", "diary", "add", str(heat)])
+    captured = capsys.readouterr()
+    assert "pending" in captured.out
+    assert "lbd-must-not-run" not in captured.err
 
 
 def test_diary_delete_marks_entry_deleted(cli) -> None:
