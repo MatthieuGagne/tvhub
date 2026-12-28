@@ -7,8 +7,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Next: Recommendation engine v3** (epic #187) ||||
-| #192 Learned ranker | Hit rate, the top goal | L | — |
-| #193 Diversity and quotas | Discovery | S | #192 |
 | #194 Mood prompt | Steerable feed | L | #192 |
 | #195 Feedback labels and v2 cleanup | Keeps learning; removes dead code | S | #192 |
 | **Architecture: deepen shallow modules** (review 2026-12-28) ||||
