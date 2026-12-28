@@ -248,7 +248,7 @@ def load_training(conn: sqlite3.Connection) -> list[tuple[FilmMeta, tuple[int, f
         if label is not None:
             rows[tid] = (metas[tid], label)
     return list(rows.values())
-
+```
 
 `taste.py`: `_w` returns `(f.rating - 2.5) + (0.5 if f.liked else 0.0)`.
 

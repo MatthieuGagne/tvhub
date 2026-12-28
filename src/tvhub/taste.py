@@ -34,7 +34,7 @@ def _w(f: DiaryFilm) -> float | None:
         return ABANDONED_WEIGHT
     if f.rating is None:
         return 1.0 if f.liked else None
-    return (f.rating - 3.0) + (0.5 if f.liked else 0.0)
+    return (f.rating - 2.5) + (0.5 if f.liked else 0.0)
 
 
 def _decade(meta: FilmMeta) -> int | None:

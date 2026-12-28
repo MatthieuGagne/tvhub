@@ -1,5 +1,6 @@
 """v3 recommendation artifacts stored in the database: packed neighbour lists and film embeddings."""
 
+import json
 import sqlite3
 from collections.abc import Iterable
 
@@ -132,6 +133,20 @@ def apply(
 def active_version(conn: sqlite3.Connection) -> int | None:
     row = conn.execute("SELECT version FROM reco_active WHERE id = 1").fetchone()
     return int(row[0]) if row else None
+
+
+def put_model(conn: sqlite3.Connection, version: int, model: str, metrics: dict, now: str) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO ranker_model (version, model, metrics, created_at) VALUES (?, ?, ?, ?)",
+        (version, model, json.dumps(metrics), now),
+    )
+    conn.commit()
+
+
+def active_model(conn: sqlite3.Connection) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT version, model, metrics, created_at FROM ranker_model ORDER BY version DESC LIMIT 1"
+    ).fetchone()
 
 
 def crowd_catalog(conn: sqlite3.Connection) -> list[int]:
