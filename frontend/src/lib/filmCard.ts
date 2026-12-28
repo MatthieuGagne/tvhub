@@ -8,8 +8,11 @@ const SEP = ' · ';
 export const SLOT_LABEL: Record<RecommendationSlot, string> = { new: 'New', gem: 'Gem', classic: 'Classic' };
 
 export function scoreLine(
-  i: Pick<RecommendationItem, 'score' | 'taste_score' | 'director_boost' | 'llm_rank_score' | 'vote_average'>,
+  i: Pick<RecommendationItem, 'score' | 'taste_score' | 'director_boost' | 'llm_rank_score' | 'ranker_fit' | 'vote_average'>,
 ): string {
+  if (i.ranker_fit !== null) {
+    return [`${Math.round(i.score)}`, `fit ${Math.round(i.ranker_fit)}%`, ...(i.vote_average !== null ? [`★${i.vote_average.toFixed(1)}`] : [])].join(SEP);
+  }
   const parts = [`${Math.round(i.score)}`];
   if (i.taste_score !== null) parts.push(`taste ${Math.round(i.taste_score)}`);
   if (i.director_boost) parts.push('+fav');
