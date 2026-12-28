@@ -23,7 +23,7 @@ def _eval(config: Config, args: argparse.Namespace) -> None:
     from datetime import date
 
     from .. import library
-    from ..reco import artifacts
+    from ..reco import artifacts, labels
     from ..reco.evaluate import (
         K,
         NEGATIVES,
@@ -37,7 +37,8 @@ def _eval(config: Config, args: argparse.Namespace) -> None:
 
     with wiring.database(config, sandbox=args.sandbox).connect() as conn:
         history = load_history(conn)
-        seen = {f.meta.tmdb_id for f in history}
+        labelled = labels.load_training(conn)
+        seen = {f.meta.tmdb_id for f in history} | {meta.tmdb_id for meta, _ in labelled}
         catalog = [m for m in load_catalog(conn) if m.tmdb_id not in seen]
         refills = library.refill_candidates(conn)
     m = evaluate(history, catalog, v2_scorer)
