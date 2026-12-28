@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 import lightgbm as lgb
 
-from . import db, identity, library
+from . import db, identity, library, sets
 from .config import RecommendConfig, TursoConfig
 from .deepseek import DeepSeekError
 from .errors import Conflict, NotFound
@@ -32,7 +32,7 @@ from .reco.labels import is_positive
 from .reco.neighbors import Neighbors
 from .reco.retrieve import NEIGHBOUR_SEEDS, PER_SEED, neighbour_candidates, rotate
 from .resolver import offered_services, ranked_service_names
-from .slots import SLOTS, Slot, classify, fill, slot_sizes
+from .slots import SLOTS, Slot, classify, slot_sizes
 from .taste import DiaryFilm, build_weights, love_seeds, normalized_fits
 from .text import plain
 from .tmdb import Tmdb, TmdbError, TmdbMovie, _year, fetch_details
@@ -551,16 +551,32 @@ class RecommendationEngine:
         def sort_key(row: sqlite3.Row) -> tuple[float, int]:
             return (-final_score(row), row["tmdb_id"] if row["tmdb_id"] is not None else -1)
 
-        ranked: dict[Slot, list[sqlite3.Row]] = {slot: [] for slot in SLOTS}
-        for row in eligible:
-            ranked[row["slot"]].append(row)
-        for slot in SLOTS:
-            ranked[slot].sort(key=sort_key)
-        chosen = fill(ranked, slot_sizes(self.config), final_score, lambda _row: True)
-        if len(chosen) < self.config.chunk_size:
+        cfg = self.config
+        # Scoring only reads cached metadata; fresh details are fetched for the chosen films below.
+        with self._db() as conn:
+            cached_metas = library.get_tmdb_meta(
+                conn, [row["tmdb_id"] for row in eligible if row["tmdb_id"] is not None]
+            )
+
+        def meta_for(row: sqlite3.Row) -> library.FilmMeta | None:
+            tmdb_id = row["tmdb_id"]
+            return cached_metas.get(tmdb_id) if tmdb_id is not None else None
+
+        chosen = sets.select(
+            eligible,
+            cfg.chunk_size,
+            final_score,
+            meta_for,
+            today=datetime.fromisoformat(now).date(),
+            deep_cut_votes=cfg.deep_cut_votes,
+            min_deep_cuts=cfg.min_deep_cuts,
+            recent_years=cfg.new_window_years,
+            min_recent=cfg.min_recent,
+            mmr_lambda=cfg.mmr_lambda,
+        )
+        if len(chosen) < cfg.chunk_size:
             return None
         chosen.sort(key=sort_key)
-
         metas = self._fill_meta([row["tmdb_id"] for row in chosen])
         posters: dict[int, str | None] = {}
         with self._db() as conn:

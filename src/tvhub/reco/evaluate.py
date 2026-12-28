@@ -11,11 +11,11 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from .. import library
+from ..config import DEEP_CUT_VOTES
 from ..library import FilmMeta
 from ..taste import DiaryFilm, build_weights, normalized_fits
 from .labels import is_hit
 
-DEEP_CUT_VOTES = 2000
 N_FOLDS = 5
 NEGATIVES = 100
 K = 10
