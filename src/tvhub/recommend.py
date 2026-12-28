@@ -27,7 +27,7 @@ from .pools import DISCOVER_PAGES, SEED_LIMIT, gather
 from .pluto import Pluto
 from .reco import artifacts as art
 from .reco import ranker as reco_ranker
-from .reco.features import Profile, film_features
+from .reco.features import Profile, film_features, year_from_timestamp
 from .reco.labels import is_positive
 from .reco.neighbors import Neighbors
 from .reco.retrieve import NEIGHBOUR_SEEDS, PER_SEED, neighbour_candidates, rotate
@@ -665,13 +665,13 @@ class RecommendationEngine:
         return films
 
     def _ranker_booster(self, conn: sqlite3.Connection) -> Any | None:
-        row = art.active_model(conn)
-        if row is None:
+        version = art.latest_model_version(conn)
+        if version is None:
             return None
-        version = int(row["version"])
         if version not in self._booster_cache:
             try:
-                self._booster_cache[version] = lgb.Booster(model_str=row["model"])
+                model = art.model_text(conn, version)
+                self._booster_cache[version] = lgb.Booster(model_str=model) if model else None
             except Exception as e:
                 log.warning("ranker model %s failed to load: %s", version, e)
                 self._booster_cache[version] = None
@@ -691,21 +691,17 @@ class RecommendationEngine:
         if films is None:
             films = self._diary_films(())
         profile = Profile.from_films([f for f in films if not f.want])
-        try:
-            this_year = datetime.fromisoformat(self.now()).year
-        except ValueError:
-            this_year = datetime.now(timezone.utc).year
+        this_year = year_from_timestamp(self.now())
 
         def score(candidates: Sequence[library.FilmMeta]) -> dict[int, float]:
             if not candidates:
                 return {}
             with self._db() as conn:
-                rows = [
-                    film_features(
-                        meta, profile, art.neighbors(conn, meta.tmdb_id), this_year=this_year
-                    )
-                    for meta in candidates
-                ]
+                neighbors = art.neighbors_many(conn, [meta.tmdb_id for meta in candidates])
+            rows = [
+                film_features(meta, profile, neighbors.get(meta.tmdb_id), this_year=this_year)
+                for meta in candidates
+            ]
             probs = reco_ranker.predict(booster, rows)
             return {meta.tmdb_id: prob for meta, prob in zip(candidates, probs)}
 

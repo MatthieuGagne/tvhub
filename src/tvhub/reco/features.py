@@ -5,9 +5,10 @@ import random
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import date, datetime
 
 from ..library import FilmMeta
-from ..taste import DiaryFilm, Weights, _avg, _decade, _w, build_weights
+from ..taste import DiaryFilm, Weights, _avg, _decade, _mean_by_key, _w, build_weights
 from . import labels
 
 FEATURE_NAMES: tuple[str, ...] = (
@@ -30,6 +31,13 @@ FEATURE_NAMES: tuple[str, ...] = (
 )
 
 NAN = float("nan")
+
+
+def year_from_timestamp(now: str) -> int:
+    try:
+        return datetime.fromisoformat(now).year
+    except ValueError:
+        return date.today().year
 # Distinct from evaluate.SEED so sampled training negatives never replay the eval's negative draws.
 SAMPLE_SEED = 7
 
@@ -60,7 +68,7 @@ class Profile:
                 continue
             for genre in f.meta.genres:
                 genre_acc[genre].append(score)
-        genres = {g: sum(v) / len(v) for g, v in genre_acc.items()}
+        genres = _mean_by_key(genre_acc)
         return cls(
             positive=frozenset(positive),
             negative=frozenset(negative),
@@ -78,7 +86,7 @@ def _affinity(
     if not hits:
         return NAN, NAN
     scores = [s for _, s in hits]
-    return max(scores), sum(scores) / len(scores)
+    return max(scores), _avg(scores)
 
 
 def film_features(
@@ -143,11 +151,12 @@ def training_rows_from_labelled(
     neighbors_of: Callable[[int], tuple | None],
     *,
     this_year: int,
+    profile: Profile | None = None,
 ) -> list[tuple[list[float], int, float]]:
     """Training rows for diary and feedback-only labels: diary films stay leave-one-out."""
     rows = training_rows(profile_films, neighbors_of, this_year=this_year)
     covered = {f.meta.tmdb_id for f in profile_films if labels.diary_label(f) is not None}
-    profile = Profile.from_films(profile_films)
+    profile = profile or Profile.from_films(profile_films)
     for meta, (target, weight) in labelled:
         if meta.tmdb_id in covered:
             continue
@@ -167,14 +176,16 @@ def sampled_training_rows(
     seed: int = SAMPLE_SEED,
 ) -> list[tuple[list[float], int, float]]:
     """Labelled rows plus sampled unseen catalog negatives (target 0, weight 1.0)."""
-    rows = training_rows_from_labelled(labelled, profile_films, neighbors_of, this_year=this_year)
+    profile = Profile.from_films(profile_films)
+    rows = training_rows_from_labelled(
+        labelled, profile_films, neighbors_of, this_year=this_year, profile=profile
+    )
     seen = {f.meta.tmdb_id for f in profile_films} | {meta.tmdb_id for meta, _ in labelled}
     pool = sorted((m for m in catalog if m.tmdb_id not in seen), key=lambda m: m.tmdb_id)
     n = min(len(labelled) * per_film, len(pool))
     if n == 0:
         return rows
     sampled = random.Random(seed).sample(pool, n)
-    profile = Profile.from_films(profile_films)
     for meta in sampled:
         features = film_features(meta, profile, neighbors_of(meta.tmdb_id), this_year=this_year)
         rows.append((features, 0, 1.0))
