@@ -58,7 +58,7 @@ def test_v21_adds_mood_state_and_pool_kind(tmp_path):
         conn.executescript(db.SCHEMA)
         conn.execute("UPDATE schema_version SET version = 20")
         conn.execute(
-            "INSERT INTO film (title, year, letterboxd_slug) VALUES ('A', 2000, 'a')"
+            "INSERT INTO film (title, year, letterboxd_slug, fetched_at) VALUES ('A', 2000, 'a', '2026-01-01')"
         )
         conn.execute(
             "INSERT INTO recommendation_pool (film_id, tmdb_id, title, year, slot, source, "
