@@ -30,4 +30,4 @@ def test_neighbour_candidates_merges_crowd_and_content_and_caps_per_seed():
     b = NeighborSet(crowd=[], content=[(1, 0.5)])
     got = neighbour_candidates([a, b], per_seed=2)
     assert set(got) == {1, 2}                    # 3 is past the per-seed cap
-    assert got[2] > got[1]                       # 2 reached from more sources
+    assert got[2] > got[1]                       # 2 wins on summed score (0.8+0.7 vs 0.9+0.5); both reached from two sources
