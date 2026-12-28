@@ -9,6 +9,7 @@ from datetime import date
 from typing import Any, Literal
 
 from .config import RecommendConfig
+from .reco.mood import GENRE_IDS, MoodQuery
 from .slots import _years_before
 from .taste import Weights
 from .text import plain
@@ -174,6 +175,66 @@ def gather(
     if not any_ok:
         return None
     return meta, excluded, love_origin
+
+
+def gather_mood(
+    tmdb: Tmdb,
+    query: MoodQuery,
+    excluded_tmdb: set[int],
+    page: int = 1,
+) -> dict[int, TmdbMovie] | None:
+    """Gather candidates for a mood: anchor recommendations plus constrained discover."""
+    meta: dict[int, TmdbMovie] = {}
+    any_ok = False
+
+    def keep(movies: list[TmdbMovie]) -> None:
+        for m in movies:
+            if m.tmdb_id not in excluded_tmdb:
+                meta.setdefault(m.tmdb_id, m)
+
+    for anchor_id in query.anchor_ids[:5]:
+        try:
+            found = tmdb.recommendations(anchor_id, page)
+        except TmdbError as e:
+            log.warning("TMDB anchor %s skipped: %s", anchor_id, e)
+            continue
+        any_ok = True
+        keep(found)
+
+    genre_ids = tuple(GENRE_IDS[g] for g in query.genres if g in GENRE_IDS)
+    keyword_ids = tuple(kid for kid, _ in query.keywords)
+    year_from = query.era[0] if query.era else None
+    year_to = query.era[1] if query.era else None
+    sort_by = "vote_count.desc" if query.popularity == "classic" else "popularity.desc"
+    min_votes = 200 if query.popularity == "classic" else 50
+
+    variant_calls: list[dict] = []
+    if genre_ids or keyword_ids or query.era:
+        if genre_ids and keyword_ids:
+            variant_calls.append(dict(
+                genre_ids=genre_ids, year_from=year_from, year_to=year_to,
+                sort_by=sort_by, min_votes=min_votes,
+            ))
+        variant_calls.append(dict(
+            genre_ids=genre_ids, keyword_ids=keyword_ids, year_from=year_from, year_to=year_to,
+            countries=query.countries, runtime_max=query.runtime_max, sort_by=sort_by, min_votes=min_votes,
+        ))
+    elif query.countries or query.runtime_max:
+        variant_calls.append(dict(
+            countries=query.countries, runtime_max=query.runtime_max, sort_by=sort_by, min_votes=min_votes,
+        ))
+    for call in variant_calls:
+        for p in range(1, DISCOVER_PAGES + 1):
+            try:
+                found = tmdb.discover_mood(**call, page=p)
+            except TmdbError as e:
+                log.warning("TMDB mood discover skipped: %s", e)
+                break
+            any_ok = True
+            keep(found)
+    if not any_ok:
+        return None
+    return meta
 
 
 def _build(tmdb: Tmdb, seeds: Sequence[Any], excluded_tmdb: set[int], excluded_titles: set[str]) -> list[PoolCandidate]:
