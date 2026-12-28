@@ -311,6 +311,7 @@ def test_set_mood_builds_mood_batch_and_pool(tmp_path):
     assert result["mood"]["prompt"] == "scary horror"
     assert result["batch"]["mood"] == "scary horror"
     assert [i["title"] for i in result["items"]] == ["Alpha"]
+    assert result["items"][0]["source"] == "tmdb"
 
 
 def test_clear_mood_returns_to_normal_pool(tmp_path):

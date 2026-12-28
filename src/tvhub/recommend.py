@@ -1429,7 +1429,13 @@ class RecommendationEngine:
             if slot is None:
                 drops["below_floor"] += 1
                 continue
-            source: Source = "both" if tmdb_id in gathered_movies else "llm"
+            source: Source = (
+                "both"
+                if tmdb_id in gathered_movies and tmdb_id in resolved_movies
+                else "tmdb"
+                if tmdb_id in gathered_movies
+                else "llm"
+            )
             candidates[tmdb_id] = Candidate(
                 tmdb_id,
                 movie.title,
