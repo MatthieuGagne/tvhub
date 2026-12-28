@@ -5,12 +5,21 @@ import sqlite3
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from . import library
 from .config import RecommendConfig
 from .errors import NotFound
-from .recommend import META_WORKERS, _load_offers
+from .justwatch import JustWatch, JustWatchError
+from .models import StreamOffer
+from .recommend import (
+    META_WORKERS,
+    ResolvedFilm,
+    _load_offers,
+    cache_pick_offers,
+    resolve_pick_offers,
+)
 from .reco.evaluate import HistoryFilm, v2_scorer
 from .reco.neighbors import Neighbors
 from .resolver import offered_services, rank_services, rule_for
@@ -44,12 +53,14 @@ class Similar:
         db: Callable[[], AbstractContextManager[sqlite3.Connection]],
         neighbors: Neighbors,
         tmdb: Tmdb,
+        justwatch: JustWatch,
         now: Callable[[], str],
         config: RecommendConfig,
     ) -> None:
         self._db = db
         self._neighbors = neighbors
         self._tmdb = tmdb
+        self._justwatch = justwatch
         self._now = now
         self._config = config
 
@@ -151,15 +162,41 @@ class Similar:
             subscribed = library.subscribed_ids(conn)
             links_by_tmdb = library.links_by_tmdb(conn, list(rows))
         available: dict[int, list[str] | None] = {}
-        for tmdb_id, row in rows.items():
-            jw_id = row["justwatch_id"]
+        targets: list[tuple[int, str, int | None, str | None]] = []
+        for tmdb_id in selected:
+            row = rows.get(tmdb_id)
+            if row is not None:
+                title, year, poster = row["title"], row["year"], row["poster_url"]
+                jw_id = row["justwatch_id"]
+            elif tmdb_id in details:
+                detail = details[tmdb_id]
+                title, year, poster = detail.title, detail.year, detail.poster_url
+                jw_id = None
+            else:
+                continue
             raw = offers_by_jw.get(jw_id) if jw_id else None
             if raw is None:
-                available[tmdb_id] = None
+                targets.append((tmdb_id, title, year, poster))
                 continue
             offered = offered_services(_load_offers(raw))
             ranked = rank_services(subscribed, links_by_tmdb.get(tmdb_id, []), offered)
             available[tmdb_id] = [rule_for(sid).name for sid, _ in ranked]
+
+        created: dict[int, int] = {}
+        if targets:
+            looked_up = self._lookup_offers(targets)
+            with self._db() as conn:
+                for tmdb_id, title, year, poster in targets:
+                    found = looked_up.get(tmdb_id)
+                    if found is None:
+                        available[tmdb_id] = None
+                        continue
+                    resolved, offers = found
+                    resolved = replace(resolved, tmdb_id=tmdb_id, poster_url=poster or resolved.poster_url)
+                    created[tmdb_id] = cache_pick_offers(conn, resolved, offers, self._now())
+                    offered = offered_services(list(offers))
+                    ranked = rank_services(subscribed, links_by_tmdb.get(tmdb_id, []), offered)
+                    available[tmdb_id] = [rule_for(sid).name for sid, _ in ranked]
 
         similar: list[dict] = []
         for tmdb_id in selected:
@@ -176,12 +213,12 @@ class Similar:
             elif tmdb_id in details:
                 detail = details[tmdb_id]
                 similar.append({
-                    "film_id": None,
+                    "film_id": created.get(tmdb_id),
                     "tmdb_id": tmdb_id,
                     "title": detail.title,
                     "year": detail.year,
                     "poster_url": detail.poster_url,
-                    "available": None,
+                    "available": available.get(tmdb_id),
                 })
 
         loved: list[dict] = []
@@ -198,3 +235,20 @@ class Similar:
                 "rating": diary_row["rating"],
             })
         return similar, loved
+
+    def _lookup_offers(
+        self, targets: list[tuple[int, str, int | None, str | None]]
+    ) -> dict[int, tuple[ResolvedFilm, tuple[StreamOffer, ...]] | None]:
+        def fetch(target):
+            tmdb_id, title, year, _poster = target
+            try:
+                return tmdb_id, resolve_pick_offers(self._justwatch, title, year)
+            except JustWatchError as e:
+                log.warning("JustWatch lookup %s (%s) skipped: %s", tmdb_id, title, e)
+                return tmdb_id, None
+
+        out = {}
+        with ThreadPoolExecutor(max_workers=min(META_WORKERS, len(targets))) as executor:
+            for tmdb_id, found in executor.map(fetch, targets):
+                out[tmdb_id] = found
+        return out

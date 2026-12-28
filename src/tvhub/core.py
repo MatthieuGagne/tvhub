@@ -182,7 +182,7 @@ class Hub:
         self.neighbors = Neighbors(
             self._db, self.tmdb, embedder if embedder is not None else FastEmbedder
         )
-        self.similar_service = Similar(self._db, self.neighbors, self.tmdb, self.now, rec_config)
+        self.similar_service = Similar(self._db, self.neighbors, self.tmdb, justwatch, self.now, rec_config)
         self._playback = Playback(self._db, self.roku, self.now, self.sleep, self.remote)
         self._remote = Remote(self._db, self.roku, self.remote)
 

@@ -180,9 +180,10 @@ class ResolvedFilm:
     poster_url: str | None = None  # from TMDB, filled once the pick survives filtering
 
 
-def _resolve_pick_offers(
+def resolve_pick_offers(
     justwatch: JustWatch, title: str, year: int | None
 ) -> tuple[ResolvedFilm, tuple[StreamOffer, ...]] | None:
+    """JustWatch match and offers for a title/year, as search returns them in one request."""
     hits = justwatch.search(title)
     match: tuple[Any, Sequence[StreamOffer]] | None = None
     for hit, offers in hits:
@@ -206,7 +207,7 @@ def _resolve_pick_offers(
 
 
 def resolve_pick(justwatch: JustWatch, title: str, year: int | None) -> ResolvedFilm | None:
-    found = _resolve_pick_offers(justwatch, title, year)
+    found = resolve_pick_offers(justwatch, title, year)
     return found[0] if found is not None else None
 
 
@@ -216,6 +217,34 @@ def _dump_offers(offers: Sequence[StreamOffer]) -> str:
 
 def _load_offers(raw: str) -> list[StreamOffer]:
     return [StreamOffer(**item) for item in json.loads(raw)]
+
+
+def cache_pick_offers(
+    conn: sqlite3.Connection,
+    resolved: ResolvedFilm,
+    offers: Sequence[StreamOffer],
+    now: str,
+) -> int:
+    """Cache JustWatch offers and link the film row to its JustWatch id; returns the film id."""
+    library.put_film_offer(conn, resolved.justwatch_id, _dump_offers(offers), now)
+    return link_resolved_film(conn, resolved)
+
+
+def link_resolved_film(conn: sqlite3.Connection, resolved: ResolvedFilm) -> int:
+    """Film row for a resolved film, linked to its JustWatch id so its offers stay cache-reachable."""
+    film_id = library.find_or_create_film(
+        conn,
+        title=resolved.title,
+        year=resolved.year,
+        tmdb_id=resolved.tmdb_id,
+        justwatch_id=resolved.justwatch_id,
+        poster_url=resolved.poster_url,
+    )
+    library.set_justwatch_match(conn, film_id, resolved.justwatch_id)
+    if resolved.poster_url is not None:
+        library.set_film_poster(conn, film_id, resolved.poster_url)
+    conn.commit()
+    return film_id
 
 
 class RecommendationEngine:
@@ -1035,7 +1064,7 @@ class RecommendationEngine:
     def _lookup_offers(
         self, conn: sqlite3.Connection, candidate: Candidate
     ) -> tuple[ResolvedFilm, list[StreamOffer]] | None:
-        found = _resolve_pick_offers(self.justwatch, candidate.title, candidate.year)
+        found = resolve_pick_offers(self.justwatch, candidate.title, candidate.year)
         if found is None:
             return None
         resolved, offers = found
@@ -1043,9 +1072,9 @@ class RecommendationEngine:
         # put_film_offer write below), so newly banked films get artwork.
         poster = self._fetch_poster(candidate.tmdb_id)
         resolved = replace(resolved, poster_url=poster)
-        library.put_film_offer(conn, resolved.justwatch_id, _dump_offers(offers), self.now())
         # Link the film row so the next refill reads these offers from cache instead of JustWatch;
         # this commits, releasing the write lock before the next JustWatch network call.
+        library.put_film_offer(conn, resolved.justwatch_id, _dump_offers(offers), self.now())
         self._film_for(conn, resolved)
         return resolved, list(offers)
 
@@ -1083,22 +1112,9 @@ class RecommendationEngine:
         )
 
     def _film_for(self, conn: sqlite3.Connection, resolved: ResolvedFilm) -> int:
-        """Film row for a resolved film, linked to its JustWatch id so its offers stay cache-reachable."""
         film_id = self._film_ids.get(resolved.tmdb_id)
         if film_id is None:
-            film_id = library.find_or_create_film(
-                conn,
-                title=resolved.title,
-                year=resolved.year,
-                tmdb_id=resolved.tmdb_id,
-                justwatch_id=resolved.justwatch_id,
-                poster_url=resolved.poster_url,
-            )
-            library.set_justwatch_match(conn, film_id, resolved.justwatch_id)
-            if resolved.poster_url is not None:
-                library.set_film_poster(conn, film_id, resolved.poster_url)
-            conn.commit()
-            self._film_ids[resolved.tmdb_id] = film_id
+            film_id = self._film_ids[resolved.tmdb_id] = link_resolved_film(conn, resolved)
         return film_id
 
     def _ranked_services(

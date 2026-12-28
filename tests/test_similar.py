@@ -15,14 +15,37 @@ from test_recommend import make_details
 from tvhub import db, library
 from tvhub.api import create_app
 from tvhub.core import Hub
+from tvhub.justwatch import JustWatchError
 from tvhub.letterboxd import Letterboxd
-from tvhub.models import LogRequest, StreamOffer
+from tvhub.models import LogRequest, SearchHit, StreamOffer
 from tvhub.reco import artifacts as art
 from tvhub.reco.embed import film_text
 from tvhub.roku import Roku
 from tvhub.tmdb import TmdbMovie
 
 NOW = "2026-12-01T00:00:00+00:00"
+
+
+TUBI = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1")
+NETFLIX = StreamOffer("netflix", "Netflix", "https://www.netflix.com/title/1")
+
+
+class FakeJustWatch(StubJustWatch):
+    def __init__(self, hits=None, *, fail=()):
+        super().__init__()
+        self.hits = dict(hits or {})
+        self.fail = set(fail)
+
+    def search(self, query: str):
+        self.search_calls.append(query)
+        if query in self.fail:
+            raise JustWatchError(f"JustWatch failed for {query}")
+        hit = self.hits.get(query)
+        return [hit] if hit else []
+
+
+def jw_hit(tmdb_id: int, title: str, year: int | None, offers: tuple[StreamOffer, ...] = (TUBI,)):
+    return SearchHit(title, year, None, tmdb_id, f"jw-{tmdb_id}"), offers
 
 
 def make_meta(tmdb_id: int, keyword: int = 1) -> library.FilmMeta:
@@ -32,13 +55,13 @@ def make_meta(tmdb_id: int, keyword: int = 1) -> library.FilmMeta:
     )
 
 
-def make_client(tmp_path: Path, *, embedder=None):
+def make_client(tmp_path: Path, *, embedder=None, justwatch=None):
     tmdb = StubTmdb()
     fake = FakeRoku()
     hub = Hub(
         tmp_path / "t.db",
         Letterboxd(lambda args: ""),
-        StubJustWatch(),
+        justwatch or StubJustWatch(),
         lambda: Roku("x", transport=fake.transport),
         ["tubi"],
         now=lambda: NOW,
@@ -180,6 +203,57 @@ def test_unknown_film_is_not_found(tmp_path: Path) -> None:
     client, _, _ = make_client(tmp_path)
     r = client.get("/api/films/999/similar")
     assert (r.status_code, r.json()["error"]) == (404, "not_found")
+
+
+def test_uncached_neighbours_get_justwatch_badges_and_are_cached(tmp_path: Path) -> None:
+    jw = FakeJustWatch({
+        "Film 201": jw_hit(201, "Film 201", 2000),
+        "Film 202": jw_hit(202, "Film 202", 2000),
+        "Film 203": jw_hit(203, "Film 203", 2000),
+    })
+    client, hub, tmdb = make_client(tmp_path, justwatch=jw)
+    tmdb.movies[203] = make_details(203, "Film 203", 2000)
+    with hub._db() as conn:
+        source = add_film(conn, 500)
+        add_film(conn, 201)
+        add_film(conn, 202)
+        # 203 has no film row: its title/year come from TMDB and the lookup creates the row.
+        library.put_tmdb_meta(conn, [make_meta(i) for i in (500, 201, 202, 203)], NOW)
+        seed_neighbors(conn, 500, content=[(i, 0.5) for i in (201, 202, 203)])
+
+    body = client.get(f"/api/films/{source}/similar").json()
+    assert [f["tmdb_id"] for f in body["similar"]] == [201, 202, 203]
+    assert [f["available"] for f in body["similar"]] == [["Tubi"], ["Tubi"], ["Tubi"]]
+    assert body["similar"][2]["film_id"] is not None
+    assert sorted(jw.search_calls) == ["Film 201", "Film 202", "Film 203"]
+    calls = len(jw.search_calls)
+
+    again = client.get(f"/api/films/{source}/similar").json()
+    assert [f["available"] for f in again["similar"]] == [["Tubi"], ["Tubi"], ["Tubi"]]
+    assert len(jw.search_calls) == calls  # served from the offer cache
+    assert sorted(jw.search_calls) == ["Film 201", "Film 202", "Film 203"]
+
+
+def test_justwatch_failure_is_null_and_no_services_is_empty(tmp_path: Path) -> None:
+    jw = FakeJustWatch(
+        {
+            "Film 201": jw_hit(201, "Film 201", 2000),
+            "Film 203": jw_hit(203, "Film 203", 2000, (NETFLIX,)),
+        },
+        fail={"Film 202"},
+    )
+    client, hub, _ = make_client(tmp_path, justwatch=jw)
+    with hub._db() as conn:
+        source = add_film(conn, 500)
+        for tmdb_id in (201, 202, 203):
+            add_film(conn, tmdb_id)
+        library.put_tmdb_meta(conn, [make_meta(i) for i in (500, 201, 202, 203)], NOW)
+        seed_neighbors(conn, 500, content=[(i, 0.5) for i in (201, 202, 203)])
+
+    response = client.get(f"/api/films/{source}/similar")
+    assert response.status_code == 200
+    body = response.json()
+    assert [f["available"] for f in body["similar"]] == [["Tubi"], None, []]
 
 
 def test_brand_new_tmdb_id_is_supported(tmp_path: Path) -> None:
