@@ -13,7 +13,7 @@ from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from test_recommend import make_details
-from tvhub import db, library
+from tvhub import db, identity, library
 from tvhub.api import create_app
 from tvhub.justwatch import JustWatchError
 from tvhub.letterboxd import Letterboxd
@@ -74,7 +74,7 @@ def make_client(tmp_path: Path, *, justwatch=None):
 
 
 def add_film(conn, tmdb_id: int, *, rating: float | None = None, justwatch_id: str | None = None) -> int:
-    film_id = library.find_or_create_film(
+    film_id = identity.find_or_create(
         conn, title=f"Film {tmdb_id}", year=2000, tmdb_id=tmdb_id,
         poster_url=f"https://img/{tmdb_id}.jpg", justwatch_id=justwatch_id,
     )

@@ -2,7 +2,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from stub_tmdb import StubTmdb
-from tvhub import db, library
+from tvhub import db, identity, library
 from tvhub.backfill import backfill_posters, backfill_tmdb, match_film
 from tvhub.tmdb import TmdbDetails, TmdbMovie
 
@@ -23,10 +23,10 @@ def test_backfill_posters_replaces_justwatch_posters_and_reruns(tmp_path: Path) 
     connect = connect_factory(tmp_path / "t.db")
     jw_poster = "https://images.justwatch.com/poster/1/s332/x.jpg"
     with connect() as conn:
-        alien = library.find_or_create_film(conn, title="Alien", year=1979, tmdb_id=348, poster_url=jw_poster)
-        bare = library.find_or_create_film(conn, title="No Poster", year=2001, tmdb_id=7, poster_url=jw_poster)
-        gone = library.find_or_create_film(conn, title="Gone", year=2002, tmdb_id=8)
-        library.find_or_create_film(conn, title="No TMDB", year=2003, letterboxd_slug="no-tmdb")
+        alien = identity.find_or_create(conn, title="Alien", year=1979, tmdb_id=348, poster_url=jw_poster)
+        bare = identity.find_or_create(conn, title="No Poster", year=2001, tmdb_id=7, poster_url=jw_poster)
+        gone = identity.find_or_create(conn, title="Gone", year=2002, tmdb_id=8)
+        identity.find_or_create(conn, title="No TMDB", year=2003, letterboxd_slug="no-tmdb")
     tmdb_poster = "https://image.tmdb.org/t/p/w342/alien.jpg"
     tmdb = StubTmdb()
     tmdb.movies[348] = TmdbDetails(348, "Alien", 1979, 117, "Ridley Scott", None, poster_url=tmdb_poster)
@@ -60,9 +60,9 @@ def test_match_accepts_original_title_by_year() -> None:
 def test_backfill_dry_run_then_apply_and_conflicts(tmp_path: Path) -> None:
     connect = connect_factory(tmp_path / "t.db")
     with connect() as conn:
-        a = library.find_or_create_film(conn, title="Stalker", year=1979, letterboxd_slug="stalker")
-        b = library.find_or_create_film(conn, title="Stalker", year=1979, letterboxd_slug="stalker-dup")
-        c = library.find_or_create_film(conn, title="Ghost Film", year=2001, letterboxd_slug="ghost")
+        a = identity.find_or_create(conn, title="Stalker", year=1979, letterboxd_slug="stalker")
+        b = identity.find_or_create(conn, title="Stalker", year=1979, letterboxd_slug="stalker-dup")
+        c = identity.find_or_create(conn, title="Ghost Film", year=2001, letterboxd_slug="ghost")
     tmdb = StubTmdb()
     tmdb.search_results["Stalker"] = [TmdbMovie(1398, "Stalker", 1979)]
 

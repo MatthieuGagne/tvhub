@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub import db, library
+from tvhub import db, identity, library
 from tvhub.lbsync import LetterboxdSync, _entry_id, parse_diary_html
 from tvhub.letterboxd import LbdError, LbdMissing, LbdNotFound
 from tvhub.models import LogRequest
@@ -81,8 +81,8 @@ def setup(tmp_path: Path):
             conn.close()
 
     with connect() as conn:
-        alien = library.find_or_create_film(conn, title="Alien", year=1979, tmdb_id=348)
-        orphan = library.find_or_create_film(conn, title="Orphan", year=None)
+        alien = identity.find_or_create(conn, title="Alien", year=1979, tmdb_id=348)
+        orphan = identity.find_or_create(conn, title="Orphan", year=None)
         e1 = library.add_diary_entry(conn, alien, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
         e2 = library.add_diary_entry(conn, orphan, LogRequest(date(2026, 12, 2)), origin="app")
     lb = FakeLetterboxd()
@@ -202,7 +202,7 @@ def test_missing_from_lbd_releases_claim(setup) -> None:
 def test_slug_conflict_marks_failed(setup) -> None:
     connect, lb, sync, (e1, _) = setup
     with connect() as conn:
-        library.find_or_create_film(conn, title="Other Alien", year=1979, letterboxd_slug="alien")
+        identity.find_or_create(conn, title="Other Alien", year=1979, letterboxd_slug="alien")
     report = sync.run()
     assert state(connect, e1)["lb_sync_state"] == "failed"
     assert "already linked to another tvhub film" in state(connect, e1)["lb_error"]
@@ -222,7 +222,7 @@ def test_edit_during_post_stays_dirty(setup) -> None:
 
 def synced_alien(connect, lb_id="https://boxd.it/abc123"):
     with connect() as conn:
-        film = library.find_or_create_film(conn, title="Alien", year=1979, tmdb_id=348, letterboxd_slug="alien")
+        film = identity.find_or_create(conn, title="Alien", year=1979, tmdb_id=348, letterboxd_slug="alien")
         entry = library.add_diary_entry(conn, film, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
         library.mark_synced(conn, entry, NOW, lb_id)
     return entry
@@ -414,7 +414,7 @@ def test_backfill_entry_ids_matches_by_film_date_and_paginates(tmp_path: Path) -
             ("pending", "Orphan", "orphan", date(2026, 12, 2), None, "pending", None),
             ("keep", "Keep", "keep", date(2026, 12, 7), 4.0, "synced", "keep-me"),
         ]:
-            film = library.find_or_create_film(conn, title=title, year=None, letterboxd_slug=slug)
+            film = identity.find_or_create(conn, title=title, year=None, letterboxd_slug=slug)
             entry_id = library.add_diary_entry(conn, film, LogRequest(watched, rating=rating), origin="app")
             if sync_state != "pending":
                 library.mark_synced(conn, entry_id, NOW, lb_id)
@@ -449,7 +449,7 @@ def test_backfill_entry_ids_matches_by_film_date_and_paginates(tmp_path: Path) -
 def test_backfill_entry_ids_stops_when_all_matched_and_dry_run(tmp_path: Path) -> None:
     connect = connect_factory(tmp_path / "t.db")
     with connect() as conn:
-        film = library.find_or_create_film(conn, title="Alien", year=1979, letterboxd_slug="alien")
+        film = identity.find_or_create(conn, title="Alien", year=1979, letterboxd_slug="alien")
         entry_id = library.add_diary_entry(conn, film, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
         library.mark_synced(conn, entry_id, NOW, None)
     lb = FakeLetterboxd()

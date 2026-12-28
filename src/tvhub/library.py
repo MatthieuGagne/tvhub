@@ -40,60 +40,6 @@ def get_film_by_tmdb(conn: sqlite3.Connection, tmdb_id: int) -> sqlite3.Row | No
     return conn.execute("SELECT * FROM film WHERE tmdb_id = ?", (tmdb_id,)).fetchone()
 
 
-_REF_COLUMNS = ("tmdb_id", "letterboxd_slug", "justwatch_id")
-
-
-def _fill_refs(conn: sqlite3.Connection, film_id: int, refs: dict[str, object]) -> None:
-    for column, value in refs.items():
-        if value is None:
-            continue
-        owner = conn.execute(
-            f"SELECT id FROM film WHERE {column} = ? AND id != ?", (value, film_id)
-        ).fetchone()
-        if owner is not None:
-            log.warning(
-                "film %d: keeping existing %s; %r is already on film %d",
-                film_id, column, value, owner["id"],
-            )
-            continue
-        conn.execute(
-            f"""UPDATE film SET {column} = ? WHERE id = ? AND {column} IS NULL
-                AND NOT EXISTS (SELECT 1 FROM film WHERE {column} = ?)""",
-            (value, film_id, value),
-        )
-
-
-def find_or_create_film(
-    conn: sqlite3.Connection, *, title: str, year: int | None, tmdb_id: int | None = None,
-    letterboxd_slug: str | None = None, justwatch_id: str | None = None, poster_url: str | None = None,
-) -> int:
-    """The only way film rows are created: reuse a row that shares any external id."""
-    refs = {"tmdb_id": tmdb_id, "letterboxd_slug": letterboxd_slug, "justwatch_id": justwatch_id}
-    for column in _REF_COLUMNS:
-        if refs[column] is None:
-            continue
-        row = conn.execute(f"SELECT id FROM film WHERE {column} = ?", (refs[column],)).fetchone()
-        if row is not None:
-            _fill_refs(conn, row["id"], refs)
-            return row["id"]
-    try:
-        cur = conn.execute(
-            """INSERT INTO film (title, year, poster_url, tmdb_id, letterboxd_slug, justwatch_id, fetched_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (title, year, poster_url, tmdb_id, letterboxd_slug, justwatch_id, STUB_FETCHED_AT),
-        )
-    except sqlite3.IntegrityError:
-        for column in _REF_COLUMNS:
-            if refs[column] is None:
-                continue
-            row = conn.execute(f"SELECT id FROM film WHERE {column} = ?", (refs[column],)).fetchone()
-            if row is not None:
-                _fill_refs(conn, row["id"], refs)
-                return row["id"]
-        raise
-    return cur.lastrowid
-
-
 def update_film_details(conn: sqlite3.Connection, film_id: int, details: "TmdbDetails", now: str) -> None:
     conn.execute(
         "UPDATE film SET title = ?, year = ?, runtime = ?, director = ?, poster_url = ?, backdrop_url = ?,"
@@ -246,10 +192,6 @@ def films_by_tmdb(conn: sqlite3.Connection, tmdb_ids: Iterable[int]) -> dict[int
         f"SELECT * FROM film WHERE tmdb_id IN ({','.join('?' * len(ids))})", ids
     ).fetchall()
     return {r["tmdb_id"]: r for r in rows}
-
-
-def set_film_tmdb_id(conn: sqlite3.Connection, film_id: int, tmdb_id: int) -> None:
-    conn.execute("UPDATE film SET tmdb_id = ? WHERE id = ?", (tmdb_id, film_id))
 
 
 def list_playlists(conn: sqlite3.Connection) -> list[sqlite3.Row]:
@@ -514,23 +456,6 @@ def is_seen_film(conn: sqlite3.Connection, film_id: int) -> bool:
         f"SELECT 1 FROM ({_SEEN_FILM_IDS}) WHERE film_id = ? LIMIT 1", (film_id,)
     ).fetchone()
     return row is not None
-
-
-def set_justwatch_match(conn: sqlite3.Connection, film_id: int, justwatch_id: str) -> None:
-    owner = conn.execute(
-        "SELECT id FROM film WHERE justwatch_id = ? AND id != ?", (justwatch_id, film_id)
-    ).fetchone()
-    if owner is not None:
-        log.warning(
-            "film %d: keeping existing justwatch_id; %r is already on film %d",
-            film_id, justwatch_id, owner["id"],
-        )
-    conn.execute(
-        """UPDATE film SET justwatch_id = CASE WHEN EXISTS(
-             SELECT 1 FROM film WHERE justwatch_id = ? AND id != ?) THEN justwatch_id ELSE ? END
-           WHERE id = ?""",
-        (justwatch_id, film_id, justwatch_id, film_id),
-    )
 
 
 def set_film_poster(conn: sqlite3.Connection, film_id: int, poster_url: str | None) -> None:
@@ -915,15 +840,6 @@ def sync_counts(conn: sqlite3.Connection) -> dict[str, int]:
     counts = {s: 0 for s in ("pending", "syncing", "synced", "failed", "dirty", "deleted")}
     counts.update({r["lb_sync_state"]: r["n"] for r in rows})
     return counts
-
-
-def set_film_slug(conn: sqlite3.Connection, film_id: int, slug: str) -> bool:
-    cur = conn.execute(
-        """UPDATE film SET letterboxd_slug = ? WHERE id = ?
-           AND NOT EXISTS (SELECT 1 FROM film WHERE letterboxd_slug = ? AND id != ?)""",
-        (slug, film_id, slug, film_id),
-    )
-    return cur.rowcount == 1
 
 
 def update_diary_entry(conn: sqlite3.Connection, entry_id: int, req: LogRequest) -> bool:

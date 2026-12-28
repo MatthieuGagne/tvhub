@@ -1,6 +1,6 @@
 from datetime import date
 
-from tvhub import db, library
+from tvhub import db, identity, library
 from tvhub.models import LogRequest
 from tvhub.reco.labels import is_hit, is_positive
 
@@ -22,10 +22,10 @@ def test_rated_history_keeps_latest_rating(tmp_path):
     conn = db.connect(tmp_path / "h.db")
     try:
         with conn:
-            fid = library.find_or_create_film(conn, title="A", year=1990, tmdb_id=10)
+            fid = identity.find_or_create(conn, title="A", year=1990, tmdb_id=10)
             library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2025, 1, 1), rating=2.0), origin="app")
             library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 6, 1), rating=4.0), origin="app")
-            library.find_or_create_film(conn, title="No tmdb", year=1990)
+            identity.find_or_create(conn, title="No tmdb", year=1990)
         rows = library.rated_history(conn)
     finally:
         conn.close()

@@ -263,7 +263,7 @@ def seed_film(
     conn = db.connect(tmp_path / "r.db")
     try:
         with conn:
-            film_id = library.find_or_create_film(conn, title=title, year=year, tmdb_id=tmdb_id)
+            film_id = identity.find_or_create(conn, title=title, year=year, tmdb_id=tmdb_id)
             if seen:
                 library.add_seen_film(conn, film_id, "test", "2026-12-01T00:00:00")
             else:
@@ -986,7 +986,7 @@ def test_abandoned_film_counts_against_its_features(tmp_path: Path):
     engine, _, _ = make_engine(tmp_path, FakeLLM([]))  # setup_tmdb() has details for TMDB id 1
     conn = db.connect(tmp_path / "r.db")
     with conn:
-        film = library.find_or_create_film(conn, title="Seed", year=1990, tmdb_id=1)
+        film = identity.find_or_create(conn, title="Seed", year=1990, tmdb_id=1)
         library.add_diary_entry(conn, film, LogRequest(watched_date=date(2026, 12, 2), rating=5.0,
                                                        tags=("abandoned",)), origin="app")
     conn.close()
@@ -1007,7 +1007,7 @@ def test_want_it_film_is_a_labelled_candidate_and_taste_input(tmp_path: Path):
     seed_film(tmp_path)
     conn = db.connect(tmp_path / "r.db")
     with conn:
-        film = library.find_or_create_film(conn, title="Wanted", year=1985, tmdb_id=501)
+        film = identity.find_or_create(conn, title="Wanted", year=1985, tmdb_id=501)
         library.record_session_answer(conn, film, "want", "2026-12-01T00:00:00+00:00")
         wants = library.want_films(conn)
     conn.close()
@@ -1035,7 +1035,7 @@ def test_want_playlist_film_is_labelled_with_its_playlist(tmp_path: Path):
     seed_film(tmp_path)
     conn = db.connect(tmp_path / "r.db")
     with conn:
-        film = library.find_or_create_film(conn, title="Deep Cut", year=1988, tmdb_id=502)
+        film = identity.find_or_create(conn, title="Deep Cut", year=1988, tmdb_id=502)
         library.add_playlist_entry(conn, library.local_playlist_id(conn, "Fantasia picks"), film, "2026-12-01T00:00:00+00:00")
     conn.close()
     [item] = engine.refresh()["items"]
@@ -1057,7 +1057,7 @@ def test_want_playlist_film_below_vote_floor_is_still_a_candidate(tmp_path: Path
     seed_film(tmp_path)
     conn = db.connect(tmp_path / "r.db")
     with conn:
-        film = library.find_or_create_film(conn, title="Obscure Cut", year=1988, tmdb_id=503)
+        film = identity.find_or_create(conn, title="Obscure Cut", year=1988, tmdb_id=503)
         library.add_playlist_entry(conn, library.local_playlist_id(conn, "Fantasia picks"), film, "2026-12-01T00:00:00+00:00")
     conn.close()
     result = engine.refresh()
@@ -1085,7 +1085,7 @@ def test_want_it_film_is_not_a_love_seed(tmp_path: Path):
     seed_film(tmp_path)
     conn = db.connect(tmp_path / "r.db")
     with conn:
-        film = library.find_or_create_film(conn, title=wanted.title, year=wanted.year, tmdb_id=501)
+        film = identity.find_or_create(conn, title=wanted.title, year=wanted.year, tmdb_id=501)
         library.record_session_answer(conn, film, "want", "2026-12-01T00:00:00+00:00")
     conn.close()
     [item] = engine.refresh()["items"]
@@ -1204,7 +1204,7 @@ def test_refill_reuses_cached_justwatch_offers(tmp_path: Path):
     seed_film(tmp_path)
     conn = db.connect(tmp_path / "r.db")
     with conn:
-        film_id = library.find_or_create_film(
+        film_id = identity.find_or_create(
             conn, title="Cached Film", year=1999, tmdb_id=301, justwatch_id="jw-cached"
         )
         identity.attach(conn, film_id, justwatch_id="jw-cached")
@@ -1368,7 +1368,7 @@ def bank_pool(
                 tmdb_id = start_id + i
                 title = f"Pool {i}"
                 slot = slots[i] if slots is not None else "gem"
-                film_id = library.find_or_create_film(conn, title=title, year=1995, tmdb_id=tmdb_id)
+                film_id = identity.find_or_create(conn, title=title, year=1995, tmdb_id=tmdb_id)
                 metas.append(
                     library.FilmMeta(tmdb_id, (), (), (), (), "1995-01-01", 7.5, 600)
                 )

@@ -9,7 +9,7 @@ from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_youtube import StubYouTube
 from stub_tmdb import StubTmdb
-from tvhub import db, library
+from tvhub import db, identity, library
 from tvhub.core import Conflict, Hub, NotFound
 from tvhub.playback import (
     POST_LAUNCH_CHANNEL_TIMEOUT_S,
@@ -41,7 +41,7 @@ TMDB_REF = f"tmdb:{SEED_TMDB}"
 
 def seed_slug(hub: Hub) -> int:
     with hub.database.connect() as conn:
-        return library.find_or_create_film(
+        return identity.find_or_create(
             conn, title=SEED_TITLE, year=SEED_YEAR, tmdb_id=SEED_TMDB, letterboxd_slug=SLUG,
         )
 
@@ -608,7 +608,7 @@ def test_current_sessions_keeps_only_two_continue_watching(env) -> None:
     hub, *_ = env
     with hub.database.connect() as conn:
         fids = [
-            library.find_or_create_film(conn, title=f"Film {i}", year=1980 + i, letterboxd_slug=f"film-{i}")
+            identity.find_or_create(conn, title=f"Film {i}", year=1980 + i, letterboxd_slug=f"film-{i}")
             for i in range(3)
         ]
         sessions = []

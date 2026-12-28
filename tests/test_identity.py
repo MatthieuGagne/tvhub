@@ -141,7 +141,7 @@ def test_backfill_apply_records_attach_conflict_instead_of_raising(conn, monkeyp
 
     def take_id(_conn, _film_id, **_):
         with conn:
-            library.set_film_tmdb_id(conn, owner, 348)
+            conn.execute("UPDATE film SET tmdb_id = 348 WHERE id = ?", (owner,))
         return [identity.Conflict("tmdb_id", 348, owner)]
 
     monkeypatch.setattr(identity, "attach", take_id)
