@@ -13,7 +13,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #195 Feedback labels and v2 cleanup | Keeps learning; removes dead code | S | #192 |
 | **Architecture: deepen shallow modules** (review 2026-12-28) ||||
 | #208 Give Letterboxd sync one owner | Sync state machine is 18 SQL fragments; HTTP and CLI apply different gates | L | — |
-| #209 Film identity in one module | Find-or-create copied; each external id attached from a different file | M | — |
 | #210 Typed API response shapes shared with the frontend | Responses are raw rows retyped by hand in `api.ts`; drift already filed in #116 | M | — |
 | #211 Move screen navigation out of App.svelte | Hottest frontend file, untested; owns the tab-depth rule and the openFilm race | M | — |
 | **Letterboxd sync correctness** ||||
