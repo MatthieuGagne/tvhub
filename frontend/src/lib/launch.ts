@@ -18,14 +18,7 @@ type Timing = {
   playerPollMs: number;
 };
 
-const DEFAULT_TIMING: Timing = {
-  verifyDelayMs: FALLBACK_TIMING.verify_delay_s * 1000,
-  channelTimeoutMs: FALLBACK_TIMING.channel_timeout_s * 1000,
-  channelPollMs: FALLBACK_TIMING.channel_poll_s * 1000,
-  playerPollMs: FALLBACK_TIMING.player_poll_s * 1000,
-};
-
-export function timingOf(a: EcpAction): Timing {
+export function timingOf(a: Partial<EcpAction>): Timing {
   return {
     verifyDelayMs: (a.verify_delay_s ?? FALLBACK_TIMING.verify_delay_s) * 1000,
     channelTimeoutMs: (a.channel_timeout_s ?? FALLBACK_TIMING.channel_timeout_s) * 1000,
@@ -33,6 +26,8 @@ export function timingOf(a: EcpAction): Timing {
     playerPollMs: (a.player_poll_s ?? FALLBACK_TIMING.player_poll_s) * 1000,
   };
 }
+
+const DEFAULT_TIMING = timingOf({});
 
 const PLAYING = new Set(['play', 'pause', 'buffer']);
 
@@ -71,8 +66,12 @@ export async function pressPostLaunchKey(
   }
 }
 
-export async function runAction(roku: RokuClient, a: EcpAction, sleep: Sleep): Promise<void> {
-  const timing = timingOf(a);
+export async function runAction(
+  roku: RokuClient,
+  a: EcpAction,
+  sleep: Sleep,
+  timing: Timing = timingOf(a),
+): Promise<void> {
   await roku.launch(a.channel_id, a.params);
   if (!a.post_launch) return;
   try {
@@ -88,9 +87,10 @@ export async function runAction(roku: RokuClient, a: EcpAction, sleep: Sleep): P
 export async function runLaunch(roku: RokuClient, res: LaunchResult, sleep: Sleep) {
   const action = res.action;
   if (!action) return null;
-  await runAction(roku, action, sleep);
+  const timing = timingOf(action);
+  await runAction(roku, action, sleep, timing);
   if (res.session_id == null) return null;
-  return verify(roku, action.channel_id, sleep, timingOf(action));
+  return verify(roku, action.channel_id, sleep, timing);
 }
 
 export async function verify(
@@ -101,7 +101,7 @@ export async function verify(
 ) {
   await sleep(timing.verifyDelayMs);
   try {
-    const [active, media] = [await roku.activeApp(), await roku.mediaPlayer()];
+    const [active, media] = await Promise.all([roku.activeApp(), roku.mediaPlayer()]);
     const ok = active?.id === channelId && PLAYING.has(media.state);
     return { ok, position_s: ok ? media.position_s : null, duration_s: ok ? media.duration_s : null };
   } catch {

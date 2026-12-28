@@ -99,6 +99,22 @@ def launch_params(plan: Plan) -> dict[str, str] | None:
     return {"contentId": plan.content_id or "", "mediaType": plan.media_type or "movie"}
 
 
+def _deep_link_plan(service_id: str, content_id: str, media_type: str) -> Plan:
+    rule = rule_for(service_id)
+    if rule.channel_id is None:
+        raise Conflict(f"{rule.name} has no Roku channel id")
+    return Plan(
+        service_id=service_id,
+        service_name=rule.name,
+        kind="deep_link",
+        channel_id=rule.channel_id,
+        content_id=content_id,
+        media_type=media_type,
+        post_launch_key=rule.post_launch_key,
+        link_source=None,
+    )
+
+
 class Playback:
     """Launch a film and verify it started playing. Depends on Hub's db/roku/now/sleep."""
 
@@ -138,18 +154,8 @@ class Playback:
                 title = library.get_toutv_title(conn, target.kind, target.slug)
                 if title is None:
                     raise NotFound(f"TOU.TV title {target.slug!r}")
-                rule = rule_for("toutv")
-                if rule.channel_id is None:
-                    raise Conflict("TOU.TV has no Roku channel id")
-                plan = Plan(
-                    service_id="toutv",
-                    service_name=rule.name,
-                    kind="deep_link",
-                    channel_id=rule.channel_id,
-                    content_id=title["slug"],
-                    media_type="movie" if target.kind == "film" else "series",
-                    post_launch_key=rule.post_launch_key,
-                    link_source=None,
+                plan = _deep_link_plan(
+                    "toutv", title["slug"], "movie" if target.kind == "film" else "series"
                 )
                 film_id = None
                 if target.kind == "film":
@@ -162,20 +168,7 @@ class Playback:
         video_id = target.video_id.strip()
         if not video_id:
             raise ValueError("video_id is empty")
-        rule = rule_for("youtube")
-        if rule.channel_id is None:
-            raise Conflict("YouTube has no Roku channel id")
-        plan = Plan(
-            service_id="youtube",
-            service_name="YouTube",
-            kind="deep_link",
-            channel_id=rule.channel_id,
-            content_id=video_id,
-            media_type="movie",
-            post_launch_key=rule.post_launch_key,
-            link_source=None,
-        )
-        return plan, None
+        return _deep_link_plan("youtube", video_id, "movie"), None
 
     def start(self, target: LaunchTarget) -> Launch:
         plan, film_id = self._resolve(target)
@@ -202,7 +195,7 @@ class Playback:
 
         return Launch(plan=plan, session_id=session_id, action=None, finish=finish)
 
-    def ecp_action(self, plan: Plan, *, verify: bool = True) -> dict:
+    def ecp_action(self, plan: Plan, *, verify: bool) -> dict:
         """What the phone sends to the Roku for `plan`, with every timing the phone needs."""
         post = None
         if plan.post_launch_key:

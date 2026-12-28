@@ -105,15 +105,6 @@ async function nativeLaunch(res: LaunchResult, onSession?: (s: Session) => void)
   }
 }
 
-async function nativePlay(
-  filmId: number,
-  plan: Plan,
-  onSession: (s: Session) => void,
-): Promise<void> {
-  const res = await api.play(filmId, plan); // session is recorded server-side first
-  await nativeLaunch(res, onSession);
-}
-
 function mapBrowserStatus(state: TvState): TvStatus {
   return state === 'remote' ? 'unreachable' : state;
 }
@@ -200,7 +191,9 @@ export const tv = {
   },
 
   play(filmId: number, plan: Plan, onSession: (s: Session) => void): Promise<void> {
-    return isNative() ? nativePlay(filmId, plan, onSession) : browserPlay(filmId, plan, onSession);
+    if (!isNative()) return browserPlay(filmId, plan, onSession);
+    // session is recorded server-side first
+    return api.play(filmId, plan).then((res) => nativeLaunch(res, onSession));
   },
 
   async toutvLaunch(kind: TouTvKind, slug: string): Promise<void> {
