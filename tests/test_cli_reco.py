@@ -45,6 +45,13 @@ def test_reco_eval_reports_hits_and_refill_overlap(tmp_path, capsys):
     assert "pool overlap  0.333 (last 2 refills)" in out
 
 
+def test_reco_eval_reports_ranker_alongside_v2(tmp_path, capsys):
+    main(["--config", str(_setup(tmp_path, [])), "reco", "eval"])
+    out = capsys.readouterr().out
+    assert "v2 baseline" in out
+    assert "ranker" in out
+
+
 def test_reco_eval_samples_only_the_crowd_catalog(tmp_path):
     conn = db.connect(_setup(tmp_path, []).with_name("t.db"))
     try:
