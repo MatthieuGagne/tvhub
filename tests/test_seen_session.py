@@ -111,6 +111,16 @@ def test_abandoned_without_rating_adds_dated_diary_entry_with_tag(tmp_path: Path
         assert answer_row(conn, out["film_id"])["status"] == "abandoned"
 
 
+def test_seen_watched_date_uses_local_date_of_hub_clock(tmp_path: Path) -> None:
+    now = "2026-12-19T02:00:00+00:00"
+    expected = datetime.fromisoformat(now).astimezone().date().isoformat()
+    hub = build_hub(tmp_path / "t.db", tmdb=make_tmdb(), now=lambda: now)
+    hub.answer_seen(101, "seen", rating=4.0)
+    with hub.database.connect() as conn:
+        entry = diary_rows(conn)[0]
+    assert entry["watched_date"] == expected
+
+
 def test_seen_without_rating_is_rejected_and_writes_nothing(tmp_path: Path) -> None:
     hub = make_hub(tmp_path)
     with pytest.raises(ValueError):

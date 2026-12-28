@@ -644,7 +644,7 @@ class Hub:
             if status in ("seen", "abandoned"):
                 tags = ("abandoned",) if status == "abandoned" else ()
                 req = LogRequest(
-                    watched_date=date.fromisoformat(now[:10]),
+                    watched_date=datetime.fromisoformat(now).astimezone().date(),
                     rating=rating,
                     review=review,
                     liked=liked,
