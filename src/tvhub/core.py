@@ -10,15 +10,15 @@ import time
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
-from dataclasses import asdict, replace
+from contextlib import AbstractContextManager
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from . import db, library
-from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode, TursoConfig
-from .deepseek import DeepSeekClient
+from . import library
+from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
+from .db import Database
 from .errors import Conflict, NotFound, SyncDisabled
 from .justwatch import JustWatch, JustWatchDetails
 from .lbsync import LetterboxdSync
@@ -148,47 +148,57 @@ def utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+@dataclass(frozen=True)
+class Providers:
+    """The external services a Hub talks to. wiring.providers builds them; tests pass stubs."""
+
+    letterboxd: Letterboxd
+    justwatch: JustWatch
+    roku: Callable[[], Roku]
+    toutv: TouTv
+    pluto: Pluto
+    tmdb: Tmdb
+    youtube: YouTube
+    deepseek: object
+
+
+@dataclass(frozen=True)
+class HubSettings:
+    services: Sequence[str] = DEFAULT_SERVICES
+    recommend: RecommendConfig = field(default_factory=RecommendConfig)
+    letterboxd_sync: bool = False
+    roku_mode: RokuMode = "direct"
+
+
 class Hub:
     def __init__(
         self,
-        db_path: Path,
-        letterboxd: Letterboxd,
-        justwatch: JustWatch,
-        roku: Callable[[], Roku],
-        seed_services: Sequence[str] = DEFAULT_SERVICES,
+        database: Database,
+        providers: Providers,
+        settings: HubSettings = HubSettings(),
         *,
         now: Callable[[], str] = utcnow,
         sleep: Callable[[float], None] = time.sleep,
-        toutv: TouTv | None = None,
-        pluto: Pluto | None = None,
-        tmdb: Tmdb | None = None,
-        youtube: YouTube | None = None,
-        deepseek: object | None = None,
-        recommend_config: RecommendConfig | None = None,
-        turso: TursoConfig | None = None,
-        letterboxd_sync: bool = False,
-        roku_mode: RokuMode = "direct",
     ) -> None:
-        self.db_path = db_path
-        self.roku_mode = roku_mode
-        self.turso = turso
-        self.letterboxd = letterboxd
-        self.justwatch = justwatch
-        self.roku = roku
-        self.seed_services = tuple(seed_services)
+        self.database = database
+        self.roku_mode = settings.roku_mode
+        self.letterboxd = providers.letterboxd
+        self.justwatch = providers.justwatch
+        self.roku = providers.roku
+        self.seed_services = tuple(settings.services)
         self.now = now
         self.sleep = sleep
-        self.lb_sync = LetterboxdSync(self._db, letterboxd, now) if letterboxd_sync else None
-        self.toutv = toutv if toutv is not None else TouTv()
-        self.pluto = pluto if pluto is not None else Pluto()
-        self.tmdb = tmdb if tmdb is not None else Tmdb(None)
-        self.youtube = youtube if youtube is not None else YouTube(None)
-        rec_config = recommend_config or RecommendConfig()
-        llm = deepseek if deepseek is not None else DeepSeekClient(model=rec_config.model)
-        self._recommend_config = rec_config
+        self.lb_sync = LetterboxdSync(self._db, self.letterboxd, now) if settings.letterboxd_sync else None
+        self.toutv = providers.toutv
+        self.pluto = providers.pluto
+        self.tmdb = providers.tmdb
+        self.youtube = providers.youtube
+        # RecommendationEngine opens its own connections (out of scope until #187); hand it the same target.
         self.recommender = RecommendationEngine(
-            db_path, justwatch, self.tmdb, llm, rec_config, now=now, turso=turso, pluto=self.pluto
+            database.path, self.justwatch, self.tmdb, providers.deepseek, settings.recommend,
+            now=now, turso=database.turso, pluto=self.pluto,
         )
+        self._recommend_config = settings.recommend
         self._neighbors: Neighbors | None = None
         self._similar_service: Similar | None = None
         self._playback = Playback(self._db, self.roku, self.now, self.sleep, self.remote)
@@ -230,14 +240,8 @@ class Hub:
         with self._db() as conn:
             return library.subscribed_ids(conn)
 
-    @contextmanager
-    def _db(self) -> Iterator[sqlite3.Connection]:
-        conn = db.connect(self.db_path, self.turso)
-        try:
-            with conn:
-                yield conn
-        finally:
-            conn.close()
+    def _db(self) -> AbstractContextManager[sqlite3.Connection]:
+        return self.database.connect()
 
     # --- startup -------------------------------------------------------------
 

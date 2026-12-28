@@ -28,3 +28,16 @@ def test_sandbox_connect_creates_a_migrated_file_and_commits(tmp_path: Path) -> 
     with target.connect() as conn:
         assert library.get_film(conn, film_id)["title"] == "Heat"
     assert not (tmp_path / "tvhub.db").exists()
+
+
+def test_hub_on_the_sandbox_never_syncs_letterboxd(tmp_path: Path) -> None:
+    config = Config(db_path=tmp_path / "tvhub.db", letterboxd_sync=True)
+    assert wiring.hub(config, sandbox=False).lb_sync is not None
+    assert wiring.hub(config, sandbox=True).lb_sync is None
+
+
+def test_hub_uses_the_chosen_target_and_roku_mode(tmp_path: Path) -> None:
+    config = Config(db_path=tmp_path / "tvhub.db", roku_mode="remote")
+    hub = wiring.hub(config, sandbox=True)
+    assert hub.database == wiring.database(config, sandbox=True)
+    assert hub.remote is True

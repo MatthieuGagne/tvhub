@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fake_roku import FakeRoku
+from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_toutv import StubTouTv
 from test_api import runner, seed_slug
@@ -23,9 +24,15 @@ def film_id(hub: Hub) -> int:
 
 
 def make_hub(tmp_path: Path, fake: FakeRoku, mode: str, services: list[str] | None = None) -> Hub:
-    return Hub(
-        tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
-        services or ["tubi"], sleep=lambda s: None, toutv=StubTouTv(), roku_mode=mode,
+    return build_hub(
+        tmp_path / "t.db",
+        services or ["tubi"],
+        letterboxd=Letterboxd(runner),
+        justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport),
+        toutv=StubTouTv(),
+        sleep=lambda s: None,
+        roku_mode=mode,
     )
 
 

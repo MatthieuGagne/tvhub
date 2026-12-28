@@ -4,10 +4,10 @@ import argparse
 from dataclasses import replace
 from datetime import date
 
-from .. import library
+from .. import library, wiring
 from ..config import Config
 from ..core import Conflict, Hub, NotFound
-from ..deepseek import DeepSeekClient, DeepSeekError
+from ..deepseek import DeepSeekError
 from ..errors import DbUnreachable
 from ..justwatch import JustWatch, JustWatchError
 from ..letterboxd import Letterboxd, LbdError, entry_runner, subprocess_runner
@@ -55,17 +55,7 @@ def make_youtube(config: Config) -> YouTube:
 
 
 def make_hub(config: Config) -> Hub:
-    return Hub(
-        config.db_path, make_letterboxd(config), make_justwatch(config), lambda: make_roku(config),
-        toutv=make_toutv(config),
-        tmdb=make_tmdb(config),
-        youtube=make_youtube(config),
-        deepseek=DeepSeekClient(model=config.recommend.model),
-        recommend_config=config.recommend,
-        turso=config.turso,
-        letterboxd_sync=config.letterboxd_sync,
-        roku_mode=config.roku_mode,
-    )
+    return wiring.hub(config, sandbox=False)
 
 
 def add_db_option(parser: argparse.ArgumentParser, *, inherit: bool = False) -> None:
@@ -170,7 +160,7 @@ def resolve_cli_ref(hub: Hub, ref: str) -> int:
     """Film id, tmdb:<id>, or a title (first search hit)."""
     cleaned = ref.strip()
     if cleaned.isdigit():
-        with hub._db() as conn:
+        with hub.database.connect() as conn:
             if library.get_film(conn, int(cleaned)) is not None:
                 return int(cleaned)
         return _resolve_by_title(hub, ref)

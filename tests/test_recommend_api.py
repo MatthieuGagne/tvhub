@@ -5,12 +5,12 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from fake_roku import FakeRoku
+from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from tvhub import db, library
 from tvhub.api import create_app
 from tvhub.config import RecommendConfig
-from tvhub.core import Hub
 from tvhub.deepseek import DeepSeekClient
 from tvhub.letterboxd import Letterboxd
 from tvhub.models import LogRequest, SearchHit, StreamOffer
@@ -116,16 +116,16 @@ def seed_loved_film(db_path: Path) -> None:
 
 def make_client(tmp_path: Path, llm, logged: list[list[str]]) -> TestClient:
     fake = FakeRoku()
-    hub = Hub(
+    hub = build_hub(
         tmp_path / "t.db",
-        Letterboxd(runner_factory(logged)),
-        SearchJustWatch(),
-        lambda: Roku("x", transport=fake.transport),
         ["tubi"],
+        letterboxd=Letterboxd(runner_factory(logged)),
+        justwatch=SearchJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport),
         sleep=lambda s: None,
         tmdb=make_tmdb(),
         deepseek=llm,
-        recommend_config=RecommendConfig(
+        recommend=RecommendConfig(
             slot_new=0, slot_gem=2, slot_classic=0,
             favourite_directors=("Test Director",), cooldown_days=30,
             chunk_size=2, pool_floor=2,
