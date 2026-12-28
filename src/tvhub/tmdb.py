@@ -240,18 +240,23 @@ class Tmdb:
     def top_rated(self, page: int) -> list[TmdbMovie]:
         return self._movies("/movie/top_rated", page=page)
 
-    def discover_with_person(self, person_id: int, min_votes: int) -> list[TmdbMovie]:
+    def discover_with_person(self, person_id: int, min_votes: int, page: int = 1) -> list[TmdbMovie]:
         return self._movies(
-            "/discover/movie", with_people=person_id, sort_by="popularity.desc", **{"vote_count.gte": min_votes}
+            "/discover/movie",
+            with_people=person_id,
+            sort_by="popularity.desc",
+            page=page,
+            **{"vote_count.gte": min_votes},
         )
 
     def discover_with_keyword(
-        self, keyword_id: int, *, min_votes: int, released_after: str | None = None
+        self, keyword_id: int, *, min_votes: int, released_after: str | None = None, page: int = 1
     ) -> list[TmdbMovie]:
         params: dict[str, Any] = {
             "with_keywords": keyword_id,
             "sort_by": "popularity.desc",
             "vote_count.gte": min_votes,
+            "page": page,
         }
         if released_after is not None:
             params["primary_release_date.gte"] = released_after
