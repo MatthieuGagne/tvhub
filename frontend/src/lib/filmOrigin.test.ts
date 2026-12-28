@@ -44,6 +44,11 @@ describe('originLabel', () => {
     expect(originLabel({ kind: 'playlist', name: '   ' })).toBe('← Playlist');
   });
 
+  it('labels a film opened from similar films with the parent title', () => {
+    expect(originLabel({ kind: 'similar', name: 'Inland Empire' })).toBe('← Inland Empire');
+    expect(originLabel({ kind: 'similar', name: '   ' })).toBe('← Film');
+  });
+
   it('labels the built-in lists and result list', () => {
     expect(originLabel({ kind: 'diary' })).toBe('← Diary');
     expect(originLabel({ kind: 'recommended' })).toBe('← Recommended');

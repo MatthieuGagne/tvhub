@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fake_roku import FakeRoku
+from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from stub_toutv import FILMS as TOUTV_FILMS, SERIES as TOUTV_SERIES, StubTouTv
@@ -24,7 +25,7 @@ NOW = "2026-12-20T00:00:00+00:00"
 
 
 def seed_slug(hub: Hub) -> int:
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         return library.find_or_create_film(
             conn, title="Night of the Living Dead", year=1968, tmdb_id=10331, letterboxd_slug=SLUG,
         )
@@ -43,9 +44,9 @@ def runner(args: list[str]) -> str:
 @pytest.fixture
 def setup(tmp_path: Path):
     fake = FakeRoku()
-    hub = Hub(
-        tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
-        ["tubi"], sleep=lambda s: None,
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), sleep=lambda s: None,
     )
     hub.startup()
     seed_slug(hub)
@@ -153,9 +154,9 @@ def test_play_returns_before_prime_post_launch_finishes(tmp_path: Path) -> None:
             settle_started.set()
             release.wait(5)
 
-    hub = Hub(
-        tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
-        lambda: Roku("x", transport=fake.transport), ["tubi", "prime"], sleep=sleep,
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi", "prime"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), sleep=sleep,
     )
     hub.startup()
     seed_slug(hub)
@@ -213,8 +214,10 @@ def test_justwatch_failure_maps_to_502(tmp_path: Path) -> None:
             raise JustWatchError("JustWatch unreachable: no route")
 
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(runner), DownJustWatch(), lambda: Roku("x", transport=fake.transport),
-              ["tubi"])
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(runner), justwatch=DownJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport),
+    )
     hub.startup()
     seed_slug(hub)
     r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:10331"})
@@ -223,8 +226,10 @@ def test_justwatch_failure_maps_to_502(tmp_path: Path) -> None:
 
 def make_client(tmp_path: Path, runner, jw: StubJustWatch | None = None) -> TestClient:
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(runner), jw or StubJustWatch(),
-              lambda: Roku("x", transport=fake.transport), ["tubi"])
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(runner),
+        justwatch=jw or StubJustWatch(), roku=lambda: Roku("x", transport=fake.transport),
+    )
     hub.startup()
     return TestClient(create_app(hub))
 
@@ -360,8 +365,10 @@ def test_search_marks_subscribed_services_and_toutv_catalog_matches(tmp_path: Pa
     tmdb = StubTmdb()
     tmdb.search_results["Tootsie"] = [TmdbMovie(10661, "Tootsie", 1982)]
     # TOU.TV is first in services, but Tubi deep-links, so Tubi comes first.
-    hub = Hub(tmp_path / "t.db", Letterboxd(runner), SearchJustWatch(),
-              lambda: Roku("x", transport=fake.transport), ["toutv", "tubi"], toutv=StubTouTv(), tmdb=tmdb)
+    hub = build_hub(
+        tmp_path / "t.db", ["toutv", "tubi"], letterboxd=Letterboxd(runner), justwatch=SearchJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), toutv=StubTouTv(), tmdb=tmdb,
+    )
     hub.startup()
     hub.refresh_toutv_titles()
     r = TestClient(create_app(hub)).get("/api/search", params={"q": "tootsie"})
@@ -374,8 +381,10 @@ def test_film_detail_offers_toutv_only_when_film_is_in_catalog(tmp_path: Path) -
 
     def detail_plan_ids(name: str, stub: StubTouTv) -> list[str]:
         fake = FakeRoku()
-        hub = Hub(tmp_path / name, Letterboxd(runner), StubJustWatch(),
-                  lambda: Roku("x", transport=fake.transport), ["tubi", "toutv"], toutv=stub)
+        hub = build_hub(
+            tmp_path / name, ["tubi", "toutv"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
+            roku=lambda: Roku("x", transport=fake.transport), toutv=stub,
+        )
         hub.startup()
         seed_slug(hub)
         r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:10331"})
@@ -391,8 +400,10 @@ def test_film_detail_stores_toutv_deep_link_and_play_creates_session(tmp_path: P
     tmdb.search_results["Night of the Living Dead"] = [TmdbMovie(10331, "Night of the Living Dead", 1968)]
     in_catalog = TouTvTitle("film", "night-of-the-living-dead", "1", "Night of the Living Dead", "", "Member")
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
-              lambda: Roku("x", transport=fake.transport), ["toutv"], toutv=StubTouTv([in_catalog]), tmdb=tmdb)
+    hub = build_hub(
+        tmp_path / "t.db", ["toutv"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), toutv=StubTouTv([in_catalog]), tmdb=tmdb,
+    )
     hub.startup()
     hub.refresh_toutv_titles()
     seed_slug(hub)
@@ -405,7 +416,7 @@ def test_film_detail_stores_toutv_deep_link_and_play_creates_session(tmp_path: P
     film_id = r.json()["film"]["id"]
     sid, plan = hub.play(film_id, "toutv", "deep_link")
     assert plan.content_id == "night-of-the-living-dead"
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         session = library.get_session(conn, sid)
     assert session["service_id"] == "toutv" and session["film_id"] == film_id
 
@@ -439,8 +450,10 @@ def test_film_lookup_by_tmdb_ref(tmp_path: Path) -> None:
         raise AssertionError(f"lbd called: {args}")
 
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(no_lbd), StubJustWatch(),
-              lambda: Roku("x", transport=fake.transport), ["tubi"], tmdb=tmdb)
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(no_lbd), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), tmdb=tmdb,
+    )
     hub.startup()
     r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:348"})
     assert r.status_code == 200
@@ -456,8 +469,10 @@ def test_film_detail_returns_french_title(tmp_path: Path) -> None:
     tmdb.movies[580175] = TmdbDetails(580175, "Another Round", 2020, 117, "Thomas Vinterberg", None)
     tmdb.french_titles[580175] = "Alcootest"
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
-              lambda: Roku("x", transport=fake.transport), ["tubi"], tmdb=tmdb)
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), tmdb=tmdb,
+    )
     hub.startup()
     r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:580175"})
     assert r.status_code == 200
@@ -469,8 +484,10 @@ def test_film_detail_omits_french_title_when_same_as_english(tmp_path: Path) -> 
     tmdb.movies[348] = TmdbDetails(348, "Alien", 1979, 117, "Ridley Scott", None)
     tmdb.french_titles[348] = "Alien"  # identical to the English title -> not surfaced
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
-              lambda: Roku("x", transport=fake.transport), ["tubi"], tmdb=tmdb)
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), tmdb=tmdb,
+    )
     hub.startup()
     r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:348"})
     assert r.status_code == 200
@@ -481,8 +498,10 @@ def test_film_lookup_tmdb_failure_maps_to_502(tmp_path: Path) -> None:
     tmdb = StubTmdb()
     tmdb.fail = True
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
-              lambda: Roku("x", transport=fake.transport), ["tubi"], tmdb=tmdb)
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), tmdb=tmdb,
+    )
     hub.startup()
     client = TestClient(create_app(hub))
     r = client.get("/api/films", params={"ref": "tmdb:999"})
@@ -495,8 +514,10 @@ def test_film_lookup_tmdb_failure_maps_to_502(tmp_path: Path) -> None:
 def test_film_lookup_by_unknown_tmdb_maps_to_404(tmp_path: Path) -> None:
     tmdb = StubTmdb()
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
-              lambda: Roku("x", transport=fake.transport), ["tubi"], tmdb=tmdb)
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), tmdb=tmdb,
+    )
     hub.startup()
     r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:999"})
     assert (r.status_code, r.json()["error"]) == (404, "not_found")
@@ -504,14 +525,16 @@ def test_film_lookup_by_unknown_tmdb_maps_to_404(tmp_path: Path) -> None:
 def test_film_lookup_by_unknown_tmdb_with_hint_is_404_and_creates_no_row(tmp_path: Path) -> None:
     tmdb = StubTmdb()
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
-              lambda: Roku("x", transport=fake.transport), ["tubi"], tmdb=tmdb)
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), tmdb=tmdb,
+    )
     hub.startup()
     r = TestClient(create_app(hub)).get(
         "/api/films", params={"ref": "tmdb:999", "title": "Hinted", "year": 2001}
     )
     assert (r.status_code, r.json()["error"]) == (404, "not_found")
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM film").fetchone()[0] == 0
 
 
@@ -519,10 +542,12 @@ def test_film_lookup_justwatch_hint_reuses_existing_film(tmp_path: Path) -> None
     tmdb = StubTmdb()
     tmdb.movies[348] = TmdbDetails(348, "Alien", 1979, 117, "Ridley Scott", None)
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
-              lambda: Roku("x", transport=fake.transport), ["tubi"], tmdb=tmdb)
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), tmdb=tmdb,
+    )
     hub.startup()
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         existing = library.find_or_create_film(conn, title="Alien", year=1979, justwatch_id="tm99")
     r = TestClient(create_app(hub)).get(
         "/api/films",
@@ -530,15 +555,17 @@ def test_film_lookup_justwatch_hint_reuses_existing_film(tmp_path: Path) -> None
     )
     assert r.status_code == 200
     assert r.json()["film"]["id"] == existing
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         rows = conn.execute("SELECT id, tmdb_id FROM film").fetchall()
     assert [(row["id"], row["tmdb_id"]) for row in rows] == [(existing, 348)]
 
 
 def test_film_lookup_without_tmdb_key_maps_to_503(tmp_path: Path) -> None:
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
-              lambda: Roku("x", transport=fake.transport), ["tubi"])
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport),
+    )
     hub.startup()
     r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:348"})
     assert (r.status_code, r.json()["error"]) == (503, "tmdb_unavailable")
@@ -747,9 +774,9 @@ def test_unknown_playlist_is_404(setup) -> None:
 
 def make_toutv_client(tmp_path: Path, stub: StubTouTv) -> tuple[TestClient, FakeRoku]:
     fake = FakeRoku()
-    hub = Hub(
-        tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
-        ["tubi"], toutv=stub,
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), toutv=stub,
     )
     hub.startup()
     return TestClient(create_app(hub)), fake
@@ -806,8 +833,10 @@ def test_toutv_refresh_replaces_cache_for_both_kinds(tmp_path: Path) -> None:
 
 def _hub_toutv(tmp_path: Path, stub_toutv: StubTouTv, tmdb: StubTmdb) -> Hub:
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(runner), StubJustWatch(),
-              lambda: Roku("x", transport=fake.transport), ["toutv"], toutv=stub_toutv, tmdb=tmdb)
+    hub = build_hub(
+        tmp_path / "t.db", ["toutv"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), toutv=stub_toutv, tmdb=tmdb,
+    )
     hub.startup()
     return hub
 
@@ -834,7 +863,7 @@ def test_refresh_matches_single_and_ambiguous_and_unmatched_titles(tmp_path: Pat
     ])
     hub = _hub_toutv(tmp_path, stub, tmdb)
     hub.refresh_toutv_titles()
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         rows = {r["slug"]: (r["tmdb_id"], r["year"], r["poster_url"])
                 for r in library.list_toutv_titles(conn, "film")}
     assert rows["tootsie"] == (10661, 1982, "https://image.tmdb.org/t/p/w342/tootsie.jpg")
@@ -855,7 +884,7 @@ def test_refresh_matches_french_translation_via_language_fr_ca(tmp_path: Path) -
     stub = StubTouTv([_film("Une éducation")])
     hub = _hub_toutv(tmp_path, stub, tmdb)
     hub.refresh_toutv_titles()
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         rows = {r["slug"]: (r["tmdb_id"], r["year"]) for r in library.list_toutv_titles(conn, "film")}
     assert rows["une-éducation"] == (12049, 2009)
 
@@ -873,7 +902,7 @@ def test_refresh_matches_quebec_only_translation_via_language_fr_ca(tmp_path: Pa
     stub = StubTouTv([_film("Alcootest", "Drame | 116 min")])
     hub = _hub_toutv(tmp_path, stub, tmdb)
     hub.refresh_toutv_titles()
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         rows = {r["slug"]: (r["tmdb_id"], r["year"]) for r in library.list_toutv_titles(conn, "film")}
     assert rows["alcootest"] == (580175, 2020)
 
@@ -888,7 +917,7 @@ def test_refresh_matches_via_original_title(tmp_path: Path) -> None:
     stub = StubTouTv([_film("Les Invasions Barbares")])
     hub = _hub_toutv(tmp_path, stub, tmdb)
     hub.refresh_toutv_titles()
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         rows = {r["slug"]: r["tmdb_id"] for r in library.list_toutv_titles(conn, "film")}
     assert rows["les-invasions-barbares"] == 11013
 
@@ -902,7 +931,7 @@ def test_refresh_matches_parenthetical_english_title(tmp_path: Path) -> None:
     stub = StubTouTv([_film("Philadelphie (Philadelphia)")])
     hub = _hub_toutv(tmp_path, stub, tmdb)
     hub.refresh_toutv_titles()
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         rows = {r["slug"]: r["tmdb_id"] for r in library.list_toutv_titles(conn, "film")}
     assert rows["philadelphie-(philadelphia)"] == 454
 
@@ -915,7 +944,7 @@ def test_refresh_matches_parenthetical_french_base(tmp_path: Path) -> None:
     stub = StubTouTv([_film("Insaisissable (Now You See Me)")])
     hub = _hub_toutv(tmp_path, stub, tmdb)
     hub.refresh_toutv_titles()
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         rows = {r["slug"]: r["tmdb_id"] for r in library.list_toutv_titles(conn, "film")}
     assert rows["insaisissable-(now-you-see-me)"] == 75656
 
@@ -927,7 +956,7 @@ def test_refresh_tmdb_error_leaves_only_that_title_unmatched(tmp_path: Path) -> 
     stub = StubTouTv([_film("Good"), _film("Bad")])
     hub = _hub_toutv(tmp_path, stub, tmdb)
     hub.refresh_toutv_titles()  # must not raise
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         rows = {r["slug"]: r["tmdb_id"] for r in library.list_toutv_titles(conn, "film")}
     assert rows == {"good": 1, "bad": None}
 
@@ -952,7 +981,7 @@ def test_refresh_runtime_unresolved_leaves_null(tmp_path: Path) -> None:
     stub = StubTouTv([_film("Heat", "Drame | 90 min")])
     hub = _hub_toutv(tmp_path, stub, tmdb)
     hub.refresh_toutv_titles()
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         rows = {r["slug"]: r["tmdb_id"] for r in library.list_toutv_titles(conn, "film")}
     assert rows["heat"] is None
 
@@ -964,7 +993,7 @@ def test_refresh_never_matches_series(tmp_path: Path) -> None:
     hub = _hub_toutv(tmp_path, stub, tmdb)
     hub.refresh_toutv_titles()
     assert tmdb.calls.count("search") == 0  # séries never matched
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         row = library.list_toutv_titles(conn, "serie")[0]
     assert row["tmdb_id"] is None
 
@@ -1090,10 +1119,10 @@ def test_db_unreachable_is_503(setup, monkeypatch) -> None:
     assert resp.json() == {"error": "db_unreachable", "detail": "turso down"}
 def make_sync_client(tmp_path: Path, run=runner, *, letterboxd_sync: bool) -> TestClient:
     fake = FakeRoku()
-    hub = Hub(
-        tmp_path / "t.db", Letterboxd(run), StubJustWatch(),
-        lambda: Roku("x", transport=fake.transport), ["tubi"],
-        sleep=lambda s: None, letterboxd_sync=letterboxd_sync,
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(run), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), sleep=lambda s: None,
+        letterboxd_sync=letterboxd_sync,
     )
     hub.startup()
     seed_slug(hub)
@@ -1147,15 +1176,14 @@ def test_sync_with_missing_lbd_returns_503(tmp_path: Path) -> None:
         raise LbdMissing(" ".join(args), "lbd not installed")
 
     fake = FakeRoku()
-    hub = Hub(
-        tmp_path / "t.db", Letterboxd(missing), StubJustWatch(),
-        lambda: Roku("x", transport=fake.transport), ["tubi"],
-        sleep=lambda s: None, letterboxd_sync=True,
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(missing), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), sleep=lambda s: None, letterboxd_sync=True,
     )
     hub.startup()
     seed_slug(hub)
     client = TestClient(create_app(hub))
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         fid = library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
         library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 16)), origin="app")
     r = client.post("/api/letterboxd/sync")
@@ -1201,10 +1229,9 @@ def test_retry_pending_removed_and_startup_syncs_pending(tmp_path: Path) -> None
         return runner(args)
 
     fake = FakeRoku()
-    hub = Hub(
-        tmp_path / "t.db", Letterboxd(run), StubJustWatch(),
-        lambda: Roku("x", transport=fake.transport), ["tubi"],
-        sleep=lambda s: None, letterboxd_sync=True,
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(run), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), sleep=lambda s: None, letterboxd_sync=True,
     )
     hub.startup()
     assert hub.letterboxd_status()["counts"]["synced"] == 1

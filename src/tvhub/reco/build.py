@@ -3,15 +3,15 @@
 import logging
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
 
 from .. import library
-from ..tmdb import Tmdb, TmdbError, TmdbNotFound
+from ..tmdb import Tmdb, TmdbError, TmdbNotFound, fetch_details
 from . import artifacts as art
-from .ease import ease_neighbors, load_movielens
+from .ease import NEIGHBOR_K, ease_neighbors, load_movielens
 from .embed import Embedder, film_text, top_k_cosine
 
 log = logging.getLogger(__name__)
@@ -30,19 +30,22 @@ class BuildReport:
 
 
 def _catalog_metas(conn: sqlite3.Connection, tmdb: Tmdb, ids: list[int], now: str) -> tuple[dict[int, library.FilmMeta], int]:
-    metas = library.get_tmdb_meta(conn, ids, library.STUB_FETCHED_AT)
-    recheck_after = (datetime.fromisoformat(now) - RECHECK_EMPTY).isoformat(timespec="seconds")
+    metas = library.get_tmdb_meta(conn, ids, None)
+    recheck_after = library.fresh_after(now, RECHECK_EMPTY)
     checked = library.tmdb_details_checked_since(conn, recheck_after)
     missing = [i for i in ids if (i not in metas or metas[i].overview is None) and i not in checked]
     for start in range(0, len(missing), TMDB_BATCH):  # commit per batch: a long first run keeps its progress
-        fetched: list[library.FilmMeta] = []
-        for tmdb_id in missing[start:start + TMDB_BATCH]:
-            try:
-                fetched.append(library.FilmMeta.from_details(tmdb.details(tmdb_id)))
-            except TmdbNotFound:
-                library.put_tmdb_miss(conn, f"details:{tmdb_id}", now)
-            except TmdbError as e:
-                log.warning("TMDB details %s skipped: %s", tmdb_id, e)
+        batch = missing[start:start + TMDB_BATCH]
+        not_found: list[int] = []
+
+        def on_error(tmdb_id: int, error: TmdbError) -> None:
+            if isinstance(error, TmdbNotFound):
+                not_found.append(tmdb_id)
+
+        details = fetch_details(tmdb, batch, on_error=on_error)
+        fetched = [library.FilmMeta.from_details(d) for d in details.values()]
+        for tmdb_id in not_found:
+            library.put_tmdb_miss(conn, f"details:{tmdb_id}", now)
         library.put_tmdb_meta(conn, fetched, now)
         conn.commit()
         metas.update((m.tmdb_id, m) for m in fetched)
@@ -58,7 +61,7 @@ def build(
     *,
     min_ratings: int = 50,
     max_items: int = 20000,
-    k: int = 50,
+    k: int = NEIGHBOR_K,
     lam: float = 500.0,
 ) -> BuildReport:
     inter = load_movielens(movielens, min_ratings=min_ratings, max_items=max_items)

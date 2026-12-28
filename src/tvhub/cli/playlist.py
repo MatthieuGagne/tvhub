@@ -2,23 +2,24 @@
 
 import argparse
 
+from .. import wiring
 from ..config import Config
 from .common import (
-    DbGroup, add_film_refs, add_yes, make_target_hub, require_yes, resolve_cli_ref, resolve_playlist, year_str,
+    add_film_refs, add_yes, require_yes, resolve_cli_ref, resolve_playlist, year_str,
 )
 
 
 def register(sub: argparse._SubParsersAction) -> None:
     playlist = sub.add_parser("playlist", help="playlists and their films (default: list)")
-    psub = DbGroup(playlist)
+    psub = playlist.add_subparsers()
     playlist.set_defaults(func=_list)
 
     def on_playlist(name: str, help: str) -> argparse.ArgumentParser:
-        leaf = psub.add(name, help=help)
+        leaf = psub.add_parser(name, help=help)
         leaf.add_argument("playlist", help="playlist id or name")
         return leaf
 
-    psub.add("list", help="list playlists").set_defaults(func=_list)
+    psub.add_parser("list", help="list playlists").set_defaults(func=_list)
 
     on_playlist("show", "the films of a playlist, in order").set_defaults(func=_show)
 
@@ -32,18 +33,18 @@ def register(sub: argparse._SubParsersAction) -> None:
     add_yes(remove)
     remove.set_defaults(func=_remove)
 
-    create = psub.add("create", help="create a local playlist")
+    create = psub.add_parser("create", help="create a local playlist")
     create.add_argument("name")
     create.add_argument("--description")
     create.add_argument("--remove-when-watched", action="store_true", help="drop films once they are watched")
     create.set_defaults(func=_create)
 
-    rename = psub.add("rename", help="rename a playlist")
+    rename = psub.add_parser("rename", help="rename a playlist")
     rename.add_argument("id", type=int)
     rename.add_argument("name")
     rename.set_defaults(func=_rename)
 
-    delete = psub.add("delete", help="delete a playlist and its entries")
+    delete = psub.add_parser("delete", help="delete a playlist and its entries")
     delete.add_argument("id", type=int)
     add_yes(delete)
     delete.set_defaults(func=_delete)
@@ -62,13 +63,13 @@ def register(sub: argparse._SubParsersAction) -> None:
 
 
 def _list(config: Config, args: argparse.Namespace) -> None:
-    for p in make_target_hub(config, args).playlists():
+    for p in wiring.hub(config, sandbox=args.sandbox).playlists():
         flag = "  (remove when watched)" if p["remove_when_watched"] else ""
         print(f"{p['id']:>4}  {p['name']}  {p['film_count']} films  {p['source']}{flag}")
 
 
 def _show(config: Config, args: argparse.Namespace) -> None:
-    hub = make_target_hub(config, args)
+    hub = wiring.hub(config, sandbox=args.sandbox)
     page = hub.playlist(resolve_playlist(hub, args.playlist))
     print(page["playlist"]["name"])
     for f in page["items"]:
@@ -77,7 +78,7 @@ def _show(config: Config, args: argparse.Namespace) -> None:
 
 
 def _add(config: Config, args: argparse.Namespace) -> None:
-    hub = make_target_hub(config, args)
+    hub = wiring.hub(config, sandbox=args.sandbox)
     playlist_id = resolve_playlist(hub, args.playlist)
     for ref in args.refs:
         film_id = resolve_cli_ref(hub, ref)
@@ -87,7 +88,7 @@ def _add(config: Config, args: argparse.Namespace) -> None:
 
 def _remove(config: Config, args: argparse.Namespace) -> None:
     require_yes(args, "playlist remove")
-    hub = make_target_hub(config, args)
+    hub = wiring.hub(config, sandbox=args.sandbox)
     playlist_id = resolve_playlist(hub, args.playlist)
     for ref in args.refs:
         film_id = resolve_cli_ref(hub, ref)
@@ -96,23 +97,25 @@ def _remove(config: Config, args: argparse.Namespace) -> None:
 
 
 def _create(config: Config, args: argparse.Namespace) -> None:
-    row = make_target_hub(config, args).create_playlist(args.name, args.description, args.remove_when_watched)
+    row = wiring.hub(config, sandbox=args.sandbox).create_playlist(
+        args.name, args.description, args.remove_when_watched
+    )
     print(f"playlist {row['id']}: {row['name']}")
 
 
 def _rename(config: Config, args: argparse.Namespace) -> None:
-    row = make_target_hub(config, args).update_playlist(args.id, args.name)
+    row = wiring.hub(config, sandbox=args.sandbox).update_playlist(args.id, args.name)
     print(f"playlist {row['id']}: {row['name']}")
 
 
 def _delete(config: Config, args: argparse.Namespace) -> None:
     require_yes(args, "playlist delete")
-    make_target_hub(config, args).delete_playlist(args.id)
+    wiring.hub(config, sandbox=args.sandbox).delete_playlist(args.id)
     print(f"playlist {args.id} deleted")
 
 
 def _move(config: Config, args: argparse.Namespace) -> None:
-    hub = make_target_hub(config, args)
+    hub = wiring.hub(config, sandbox=args.sandbox)
     playlist_id = resolve_playlist(hub, args.playlist)
     film_id = resolve_cli_ref(hub, args.ref)
     hub.move_playlist_entry(playlist_id, film_id, args.position)
@@ -120,7 +123,7 @@ def _move(config: Config, args: argparse.Namespace) -> None:
 
 
 def _note(config: Config, args: argparse.Namespace) -> None:
-    hub = make_target_hub(config, args)
+    hub = wiring.hub(config, sandbox=args.sandbox)
     playlist_id = resolve_playlist(hub, args.playlist)
     film_id = resolve_cli_ref(hub, args.ref)
     hub.set_playlist_note(playlist_id, film_id, None if args.clear else args.note)

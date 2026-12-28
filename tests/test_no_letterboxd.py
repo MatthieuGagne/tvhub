@@ -3,10 +3,10 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from fake_roku import FakeRoku
+from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from tvhub.api import create_app
-from tvhub.core import Hub
 from tvhub.letterboxd import LbdMissing, Letterboxd
 from tvhub.models import SearchHit
 from tvhub.roku import Roku
@@ -21,9 +21,11 @@ def test_whole_app_without_letterboxd(tmp_path: Path) -> None:
     hit = SearchHit("Charade", 1963, None, 4808, "tm28600")
     tmdb = StubTmdb()
     fake = FakeRoku()
-    hub = Hub(tmp_path / "t.db", Letterboxd(missing), StubJustWatch(search_results=[hit]),
-              lambda: Roku("x", transport=fake.transport),
-              ["tubi"], sleep=lambda s: None, tmdb=tmdb)
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(missing),
+        justwatch=StubJustWatch(search_results=[hit]), roku=lambda: Roku("x", transport=fake.transport),
+        sleep=lambda s: None, tmdb=tmdb,
+    )
     hub.startup()
     client = TestClient(create_app(hub))
     result = client.get("/api/search", params={"q": "charade"}).json()["items"][0]

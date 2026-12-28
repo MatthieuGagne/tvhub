@@ -1,5 +1,7 @@
 """Orchestration: the only module that combines Letterboxd, Roku and the database."""
 
+from __future__ import annotations
+
 import json
 import logging
 import re
@@ -8,32 +10,39 @@ import time
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
-from dataclasses import asdict, replace
+from contextlib import AbstractContextManager
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
-from . import db, library
-from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode, TursoConfig
-from .deepseek import DeepSeekClient
+from . import library
+from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
+from .db import Database
 from .errors import Conflict, NotFound, SyncDisabled
 from .justwatch import JustWatch, JustWatchDetails
 from .lbsync import LetterboxdSync
 from .letterboxd import Letterboxd, LbdError
-from .models import Link, LogRequest, Plan, PlanKind, RentalOffer, SearchHit, StreamOffer, TouTvKind, TouTvTitle
+from .models import (
+    Link,
+    LogRequest,
+    Plan,
+    PlanKind,
+    RentalOffer,
+    SearchHit,
+    TouTvKind,
+    TouTvTitle,
+    dump_offers,
+    load_offers,
+)
 from .playback import Playback, launch_params
 from .recommend import RecommendationEngine
-from .reco.embed import Embedder, FastEmbedder
-from .reco.neighbors import Neighbors
-from .similar import Similar
 from .remote import Remote
 from .resolver import (
     RULES,
     build_plans,
     links_from_offers,
     offered_services,
-    rank_services,
+    ranked_service_names,
     rule_for,
     where_to_watch,
 )
@@ -43,6 +52,10 @@ from .tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbUnavailable, TmdbMovie, pos
 from .toutv import TouTv, TouTvError
 from .text import plain
 from .youtube import YouTube, YouTubeError, store_video_id
+
+if TYPE_CHECKING:
+    from .reco.neighbors import Neighbors
+    from .similar import Similar
 
 log = logging.getLogger(__name__)
 
@@ -98,12 +111,8 @@ FILM_CACHE_TTL = timedelta(days=7)
 FILM_OFFER_TTL = timedelta(days=7)
 
 
-def _dump_rows(rows: Sequence[StreamOffer] | Sequence[RentalOffer]) -> str:
+def _dump_rentals(rows: Sequence[RentalOffer]) -> str:
     return json.dumps([asdict(row) for row in rows])
-
-
-def _load_offers(raw: str) -> list[StreamOffer]:
-    return [StreamOffer(**item) for item in json.loads(raw)]
 
 
 def _load_rentals(raw: str) -> list[RentalOffer]:
@@ -138,54 +147,88 @@ def utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+@dataclass(frozen=True)
+class Providers:
+    """The external services a Hub talks to. wiring.providers builds them; tests pass stubs."""
+
+    letterboxd: Letterboxd
+    justwatch: JustWatch
+    roku: Callable[[], Roku]
+    toutv: TouTv
+    pluto: Pluto
+    tmdb: Tmdb
+    youtube: YouTube
+    deepseek: object
+
+
+@dataclass(frozen=True)
+class HubSettings:
+    services: Sequence[str] = DEFAULT_SERVICES
+    recommend: RecommendConfig = field(default_factory=RecommendConfig)
+    letterboxd_sync: bool = False
+    roku_mode: RokuMode = "direct"
+
+
 class Hub:
     def __init__(
         self,
-        db_path: Path,
-        letterboxd: Letterboxd,
-        justwatch: JustWatch,
-        roku: Callable[[], Roku],
-        seed_services: Sequence[str] = DEFAULT_SERVICES,
+        database: Database,
+        providers: Providers,
+        settings: HubSettings = HubSettings(),
         *,
         now: Callable[[], str] = utcnow,
         sleep: Callable[[float], None] = time.sleep,
-        toutv: TouTv | None = None,
-        pluto: Pluto | None = None,
-        tmdb: Tmdb | None = None,
-        youtube: YouTube | None = None,
-        deepseek: object | None = None,
-        recommend_config: RecommendConfig | None = None,
-        turso: TursoConfig | None = None,
-        letterboxd_sync: bool = False,
-        roku_mode: RokuMode = "direct",
-        embedder: Callable[[], Embedder | None] | None = None,
     ) -> None:
-        self.db_path = db_path
-        self.roku_mode = roku_mode
-        self.turso = turso
-        self.letterboxd = letterboxd
-        self.justwatch = justwatch
-        self.roku = roku
-        self.seed_services = tuple(seed_services)
+        self.database = database
+        self.roku_mode = settings.roku_mode
+        self.letterboxd = providers.letterboxd
+        self.justwatch = providers.justwatch
+        self.roku = providers.roku
+        self.seed_services = tuple(settings.services)
         self.now = now
         self.sleep = sleep
-        self.lb_sync = LetterboxdSync(self._db, letterboxd, now) if letterboxd_sync else None
-        self.toutv = toutv if toutv is not None else TouTv()
-        self.pluto = pluto if pluto is not None else Pluto()
-        self.tmdb = tmdb if tmdb is not None else Tmdb(None)
-        self.youtube = youtube if youtube is not None else YouTube(None)
-        rec_config = recommend_config or RecommendConfig()
-        llm = deepseek if deepseek is not None else DeepSeekClient(model=rec_config.model)
-        self.neighbors = Neighbors(
-            self._db, self.tmdb, embedder if embedder is not None else FastEmbedder
-        )
+        self.lb_sync = LetterboxdSync(self._db, self.letterboxd, now) if settings.letterboxd_sync else None
+        self.toutv = providers.toutv
+        self.pluto = providers.pluto
+        self.tmdb = providers.tmdb
+        self.youtube = providers.youtube
+        self._recommend_config = settings.recommend
+        self._neighbors: Neighbors | None = None
+        self._similar_service: Similar | None = None
+        # RecommendationEngine opens its own connections (out of scope until #187); hand it the same target.
         self.recommender = RecommendationEngine(
-            db_path, justwatch, self.tmdb, llm, rec_config, now=now, turso=turso, pluto=self.pluto,
-            neighbors=self.neighbors,
+            database.path, self.justwatch, self.tmdb, providers.deepseek, settings.recommend,
+            now=now, turso=database.turso, pluto=self.pluto, neighbors=self.neighbors,
         )
-        self.similar_service = Similar(self._db, self.neighbors, self.tmdb, justwatch, self.now, rec_config)
         self._playback = Playback(self._db, self.roku, self.now, self.sleep, self.remote)
         self._remote = Remote(self._db, self.roku, self.remote)
+
+    @property
+    def neighbors(self) -> Neighbors:
+        if self._neighbors is None:
+            from .reco.embed import FastEmbedder
+            from .reco.neighbors import Neighbors
+
+            self._neighbors = Neighbors(self._db, self.tmdb, FastEmbedder)
+        return self._neighbors
+
+    @neighbors.setter
+    def neighbors(self, value: Neighbors) -> None:
+        self._neighbors = value
+
+    @property
+    def similar_service(self) -> Similar:
+        if self._similar_service is None:
+            from .similar import Similar
+
+            self._similar_service = Similar(
+                self._db, self.neighbors, self.tmdb, self.justwatch, self.now, self._recommend_config
+            )
+        return self._similar_service
+
+    @similar_service.setter
+    def similar_service(self, value: Similar) -> None:
+        self._similar_service = value
 
     @property
     def remote(self) -> bool:
@@ -196,14 +239,8 @@ class Hub:
         with self._db() as conn:
             return library.subscribed_ids(conn)
 
-    @contextmanager
-    def _db(self) -> Iterator[sqlite3.Connection]:
-        conn = db.connect(self.db_path, self.turso)
-        try:
-            with conn:
-                yield conn
-        finally:
-            conn.close()
+    def _db(self) -> AbstractContextManager[sqlite3.Connection]:
+        return self.database.connect()
 
     # --- startup -------------------------------------------------------------
 
@@ -291,9 +328,7 @@ class Hub:
             ]
             links = current + stored.get(hit.tmdb_id, [])
             french = offered_services([o for o in offers if o.french_audio])
-            names = tuple(
-                rule_for(s).name + (" VF" if s in french else "") for s, _ in rank_services(subscribed, links, offered)
-            )
+            names = tuple(ranked_service_names(subscribed, links, offered, french=french))
             hits.append(replace(hit, available=names))
         return hits, has_more, end_cursor
 
@@ -348,8 +383,8 @@ class Hub:
     ) -> dict:
         return self.film(self.resolve_ref(ref, title, year, justwatch_id))
 
-    def similar(self, film_id: int | None = None, *, tmdb_id: int | None = None) -> dict:
-        return self.similar_service.for_film(film_id, tmdb_id=tmdb_id)
+    def similar(self, film_id: int) -> dict:
+        return self.similar_service.for_film(film_id)
 
     def film(self, film_id: int) -> dict:
         with self._db() as conn:
@@ -386,19 +421,19 @@ class Hub:
                 film["justwatch_id"] = match.id
         if film["justwatch_id"]:
             now = self.now()
-            fresh_after = (datetime.fromisoformat(now) - FILM_OFFER_TTL).isoformat(timespec="seconds")
+            cutoff = library.fresh_after(now, FILM_OFFER_TTL)
             with self._db() as conn:
-                cached = library.get_film_offer_row(conn, film["justwatch_id"], fresh_after)
+                cached = library.get_film_offer_row(conn, film["justwatch_id"], cutoff)
             if cached is not None and cached["details"] is not None and cached["rentals"] is not None:
-                offers = _load_offers(cached["offers"])
+                offers = load_offers(cached["offers"])
                 jw, rentals = _load_details(cached["details"]), _load_rentals(cached["rentals"])
             else:
                 title = self.justwatch.title(film["justwatch_id"])
                 offers, jw, rentals = title.offers, title.details, title.rentals
                 with self._db() as conn:
                     library.put_film_offer(
-                        conn, film["justwatch_id"], _dump_rows(offers), now,
-                        details=_dump_details(jw), rentals=_dump_rows(rentals),
+                        conn, film["justwatch_id"], dump_offers(offers), now,
+                        details=_dump_details(jw), rentals=_dump_rentals(rentals),
                     )
         else:
             offers, jw, rentals = [], JustWatchDetails(), []

@@ -9,9 +9,8 @@ import sqlite3
 import threading
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -21,16 +20,16 @@ from .config import RecommendConfig, TursoConfig
 from .deepseek import DeepSeekError
 from .errors import Conflict, NotFound
 from .justwatch import JustWatch
-from .models import Link, LogRequest, StreamOffer
+from .models import Link, LogRequest, StreamOffer, dump_offers, load_offers
 from .pools import DISCOVER_PAGES, SEED_LIMIT, gather
 from .pluto import Pluto
 from .reco.neighbors import Neighbors
 from .reco.retrieve import NEIGHBOUR_SEEDS, PER_SEED, neighbour_candidates, rotate
-from .resolver import offered_services, rank_services, rule_for
+from .resolver import offered_services, ranked_service_names
 from .slots import SLOTS, Slot, classify, fill, slot_sizes
 from .taste import DiaryFilm, build_weights, love_seeds, normalized_fits
 from .text import plain
-from .tmdb import Tmdb, TmdbError, TmdbMovie
+from .tmdb import Tmdb, TmdbError, TmdbMovie, fetch_details
 
 log = logging.getLogger(__name__)
 
@@ -163,7 +162,6 @@ REFRESH_TIMEOUT = timedelta(minutes=15)
 META_MAX_AGE = timedelta(days=30)
 # Days before a cached negative TMDB search result is retried.
 TMDB_MISS_MAX_AGE = timedelta(days=1)
-META_WORKERS = 8
 
 DROP_REASONS: tuple[str, ...] = ("excluded", "unresolved", "unavailable", "below_floor", "duplicate")
 
@@ -219,22 +217,17 @@ def resolve_pick(justwatch: JustWatch, title: str, year: int | None) -> Resolved
     return found[0] if found is not None else None
 
 
-def _dump_offers(offers: Sequence[StreamOffer]) -> str:
-    return json.dumps([asdict(offer) for offer in offers])
-
-
-def _load_offers(raw: str) -> list[StreamOffer]:
-    return [StreamOffer(**item) for item in json.loads(raw)]
-
-
 def cache_pick_offers(
     conn: sqlite3.Connection,
     resolved: ResolvedFilm,
     offers: Sequence[StreamOffer],
     now: str,
 ) -> int:
-    """Cache JustWatch offers and link the film row to its JustWatch id; returns the film id."""
-    library.put_film_offer(conn, resolved.justwatch_id, _dump_offers(offers), now)
+    """Cache JustWatch offers and link the film row to its JustWatch id; returns the film id.
+
+    The caller commits (once before any following network call, or once after a batch).
+    """
+    library.put_film_offer(conn, resolved.justwatch_id, dump_offers(offers), now)
     return link_resolved_film(conn, resolved)
 
 
@@ -251,7 +244,6 @@ def link_resolved_film(conn: sqlite3.Connection, resolved: ResolvedFilm) -> int:
     library.set_justwatch_match(conn, film_id, resolved.justwatch_id)
     if resolved.poster_url is not None:
         library.set_film_poster(conn, film_id, resolved.poster_url)
-    conn.commit()
     return film_id
 
 
@@ -297,7 +289,7 @@ class RecommendationEngine:
             return library.subscribed_ids(conn)
 
     def _future(self, days: int) -> str:
-        return (datetime.fromisoformat(self.now()) + timedelta(days=days)).isoformat(timespec="seconds")
+        return library.fresh_after(self.now(), -days)
 
     # --- persistence ---------------------------------------------------------
 
@@ -650,25 +642,14 @@ class RecommendationEngine:
         if not wanted:
             return {}
         now = self.now()
-        fresh_after = (datetime.fromisoformat(now) - META_MAX_AGE).isoformat(timespec="seconds")
         with self._db() as conn:
-            cached = library.get_tmdb_meta(conn, wanted, fresh_after)
+            cached = library.get_tmdb_meta(conn, wanted, library.fresh_after(now, META_MAX_AGE))
         missing = [tmdb_id for tmdb_id in wanted if tmdb_id not in cached]
         if missing:
-            def fetch(tmdb_id: int) -> library.FilmMeta | None:
-                try:
-                    details = self.tmdb.details(tmdb_id)
-                    self._posters[details.tmdb_id] = details.poster_url
-                    return library.FilmMeta.from_details(details)
-                except TmdbError as e:
-                    log.warning("TMDB details %s skipped: %s", tmdb_id, e)
-                    return None
-
             fetched: dict[int, library.FilmMeta] = {}
-            with ThreadPoolExecutor(max_workers=META_WORKERS) as executor:
-                for meta in executor.map(fetch, missing):
-                    if meta is not None:
-                        fetched[meta.tmdb_id] = meta
+            for details in fetch_details(self.tmdb, missing).values():
+                self._posters[details.tmdb_id] = details.poster_url
+                fetched[details.tmdb_id] = library.FilmMeta.from_details(details)
             if fetched:
                 with self._db() as conn:
                     library.put_tmdb_meta(conn, list(fetched.values()), now)
@@ -878,9 +859,7 @@ class RecommendationEngine:
             degraded = True
 
         miss_now = self.now()
-        miss_fresh_after = (
-            datetime.fromisoformat(miss_now) - TMDB_MISS_MAX_AGE
-        ).isoformat(timespec="seconds")
+        miss_fresh_after = library.fresh_after(miss_now, TMDB_MISS_MAX_AGE)
         resolved_proposals: list[tuple[int, TmdbMovie]] = []
         proposed_ids: set[int] = set()
         with self._db() as conn:
@@ -1121,7 +1100,7 @@ class RecommendationEngine:
         raw = library.get_film_offer(conn, film["justwatch_id"], fresh_after)
         if raw is None:
             return None
-        offers = _load_offers(raw)
+        offers = load_offers(raw)
         resolved = ResolvedFilm(
             tmdb_id=candidate.tmdb_id,
             title=film["title"],
@@ -1144,9 +1123,9 @@ class RecommendationEngine:
         poster = self._fetch_poster(candidate.tmdb_id)
         resolved = replace(resolved, poster_url=poster)
         # Link the film row so the next refill reads these offers from cache instead of JustWatch;
-        # this commits, releasing the write lock before the next JustWatch network call.
-        library.put_film_offer(conn, resolved.justwatch_id, _dump_offers(offers), self.now())
-        self._film_for(conn, resolved)
+        # commit here, releasing the write lock before the next JustWatch network call.
+        self._film_ids[resolved.tmdb_id] = cache_pick_offers(conn, resolved, offers, self.now())
+        conn.commit()
         return resolved, list(offers)
 
     def _pool_row(
@@ -1178,7 +1157,7 @@ class RecommendationEngine:
             code_score=candidate.code_score,
             llm_rank_score=None,
             reason=label,
-            available=", ".join(rule_for(sid).name for sid in avail) or None,
+            available=", ".join(avail) or None,
             gathered_at=self.now(),
         )
 
@@ -1186,6 +1165,7 @@ class RecommendationEngine:
         film_id = self._film_ids.get(resolved.tmdb_id)
         if film_id is None:
             film_id = self._film_ids[resolved.tmdb_id] = link_resolved_film(conn, resolved)
+            conn.commit()
         return film_id
 
     def _ranked_services(
@@ -1197,7 +1177,7 @@ class RecommendationEngine:
         ]
         if resolved.tmdb_id is not None:
             links += library.links_by_tmdb(conn, [resolved.tmdb_id]).get(resolved.tmdb_id, [])
-        return tuple(sid for sid, _ in rank_services(subscribed, links, set(resolved.available)))
+        return tuple(ranked_service_names(subscribed, links, set(resolved.available)))
 
     def _rank_pool(
         self, rows: Sequence[library.PoolRow], *, degraded: bool = False

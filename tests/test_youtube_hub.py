@@ -3,10 +3,10 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from fake_roku import FakeRoku
+from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_youtube import StubYouTube
 from tvhub.api import create_app
-from tvhub.core import Hub
 from tvhub.letterboxd import Letterboxd
 from tvhub.models import YouTubeVideo
 from tvhub.resolver import rule_for
@@ -19,9 +19,9 @@ def runner(args: list[str]) -> str:
 
 def make_client(tmp_path: Path, stub: StubYouTube) -> tuple[TestClient, FakeRoku]:
     fake = FakeRoku()
-    hub = Hub(
-        tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
-        ["tubi"], youtube=stub, sleep=lambda s: None,
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), youtube=stub, sleep=lambda s: None,
     )
     hub.startup()
     return TestClient(create_app(hub)), fake
@@ -79,9 +79,10 @@ def test_youtube_launch_deep_links_837_as_movie(tmp_path: Path) -> None:
 
 def test_youtube_launch_remote_carries_post_launch_action(tmp_path: Path) -> None:
     fake = FakeRoku()
-    hub = Hub(
-        tmp_path / "t.db", Letterboxd(runner), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
-        ["tubi"], youtube=StubYouTube(), sleep=lambda s: None, roku_mode="remote",
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), youtube=StubYouTube(), sleep=lambda s: None,
+        roku_mode="remote",
     )
     hub.startup()
     client = TestClient(create_app(hub))

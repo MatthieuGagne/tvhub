@@ -1,18 +1,20 @@
 """MovieLens interactions and EASE item-item neighbours (Steck 2019), for the weekly job only."""
 
+from __future__ import annotations
+
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import httpx
-import numpy as np
-import pandas as pd
-from scipy import linalg, sparse
-
-from .embed import top_k_rows
+if TYPE_CHECKING:
+    import numpy as np
+    import pandas as pd
+    from scipy import sparse
 
 MOVIELENS_URL = "https://files.grouplens.org/datasets/movielens/ml-32m.zip"
 POSITIVE_RATING = 4.0
+NEIGHBOR_K = 50
 
 
 @dataclass(frozen=True)
@@ -22,6 +24,8 @@ class Interactions:
 
 
 def download_movielens(dest: Path) -> Path:
+    import httpx
+
     # httpx trusts certifi's roots: grouplens chains to emSign, missing from some system stores.
     with httpx.stream("GET", MOVIELENS_URL, follow_redirects=True, timeout=120) as r, dest.open("wb") as f:
         r.raise_for_status()
@@ -31,6 +35,8 @@ def download_movielens(dest: Path) -> Path:
 
 
 def _read(z: zipfile.ZipFile, name: str, **kwargs) -> pd.DataFrame:
+    import pandas as pd
+
     member = next(n for n in z.namelist() if n.endswith(f"/{name}"))
     with z.open(member) as f:
         return pd.read_csv(f, **kwargs)
@@ -39,6 +45,9 @@ def _read(z: zipfile.ZipFile, name: str, **kwargs) -> pd.DataFrame:
 def load_movielens(
     zip_path: Path, *, min_ratings: int = 50, max_items: int = 20000
 ) -> Interactions:
+    import numpy as np
+    from scipy import sparse
+
     with zipfile.ZipFile(zip_path) as z:
         ratings = _read(
             z, "ratings.csv", usecols=["userId", "movieId", "rating"],
@@ -60,8 +69,13 @@ def load_movielens(
     return Interactions(matrix, items)
 
 
-def ease_neighbors(matrix: sparse.csr_matrix, *, lam: float = 500.0, k: int = 50) -> tuple[np.ndarray, np.ndarray]:
+def ease_neighbors(matrix: sparse.csr_matrix, *, lam: float = 500.0, k: int = NEIGHBOR_K) -> tuple[np.ndarray, np.ndarray]:
     """Top-k EASE weights per item: row i lists the items i most supports, best first."""
+    import numpy as np
+    from scipy import linalg
+
+    from .embed import top_k_rows
+
     # One n×n float32 buffer reused in place: at 20k films each extra copy is 1.6 GB.
     gram = (matrix.T @ matrix).toarray()
     gram[np.diag_indices_from(gram)] += lam

@@ -3,19 +3,15 @@ from pathlib import Path
 import pytest
 
 from fake_roku import FakeRoku
+from hubs import build_hub, no_lbd
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from tvhub import library
 from tvhub.cli.common import resolve_cli_ref
-from tvhub.core import Hub
 from tvhub.letterboxd import Letterboxd
 from tvhub.models import SearchHit
 from tvhub.roku import Roku
 from tvhub.tmdb import TmdbDetails
-
-
-def no_lbd(args: list[str]) -> str:
-    raise AssertionError(f"lbd called: {args}")
 
 
 @pytest.fixture
@@ -23,12 +19,12 @@ def env(tmp_path: Path):
     tmdb = StubTmdb()
     tmdb.movies[348] = TmdbDetails(348, "Alien", 1979, 117, "Ridley Scott", None)
     jw = StubJustWatch()
-    hub = Hub(
+    hub = build_hub(
         tmp_path / "t.db",
-        Letterboxd(no_lbd),
-        jw,
-        lambda: Roku("x", transport=FakeRoku().transport),
         ["tubi"],
+        letterboxd=Letterboxd(no_lbd),
+        justwatch=jw,
+        roku=lambda: Roku("x", transport=FakeRoku().transport),
         sleep=lambda _: None,
         tmdb=tmdb,
     )
@@ -38,7 +34,7 @@ def env(tmp_path: Path):
 
 def test_resolve_cli_ref_accepts_film_id(env) -> None:
     hub, _ = env
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         film_id = library.find_or_create_film(conn, title="Heat", year=1995)
     assert resolve_cli_ref(hub, str(film_id)) == film_id
 
@@ -83,10 +79,10 @@ def test_resolve_cli_ref_exits_when_no_search_hits(env) -> None:
 
 def test_resolve_cli_ref_passes_justwatch_hint(env) -> None:
     hub, jw = env
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         existing = library.find_or_create_film(conn, title="Alien", year=1979, justwatch_id="tm-1")
     jw.search_results = [SearchHit("Alien", 1979, None, 348, "tm-1")]
     assert resolve_cli_ref(hub, "alien") == existing
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         rows = conn.execute("SELECT id, tmdb_id FROM film").fetchall()
     assert [(r["id"], r["tmdb_id"]) for r in rows] == [(existing, 348)]

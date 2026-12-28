@@ -7,7 +7,7 @@ import numpy as np
 
 NEIGHBOR = np.dtype([("id", "<i4"), ("score", "<f2")])
 DIMS = 384
-_CHUNK = 100
+_CHUNK = 1000
 
 
 def pack_neighbors(ids: np.ndarray, scores: np.ndarray) -> bytes:
@@ -45,7 +45,6 @@ def _insert(conn: sqlite3.Connection, sql: str, width: int, rows: Iterable[tuple
         if batch:
             values = ", ".join(["(" + ", ".join(["?"] * width) + ")"] * len(batch))
             conn.execute(sql.format(rows=values), [v for row in batch for v in row])
-            conn.commit()
             batch.clear()
 
     for row in rows:
@@ -53,6 +52,7 @@ def _insert(conn: sqlite3.Connection, sql: str, width: int, rows: Iterable[tuple
         if len(batch) >= _CHUNK:
             flush()
     flush()
+    conn.commit()
 
 
 def write_neighbors(conn: sqlite3.Connection, version: int, rows: Iterable[tuple[int, bytes | None, bytes | None]]) -> None:

@@ -40,7 +40,6 @@ let destroy: (() => void) | null = null;
 
 beforeEach(() => {
   vi.spyOn(api, 'filmSimilar').mockResolvedValue({ seen: false, similar: [], loved: [] });
-  vi.spyOn(api, 'filmSimilarByTmdb').mockResolvedValue({ seen: false, similar: [], loved: [] });
 });
 
 afterEach(() => {
