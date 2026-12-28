@@ -23,13 +23,14 @@ from .justwatch import JustWatch
 from .models import Link, LogRequest, StreamOffer, dump_offers, load_offers
 from .pools import DISCOVER_PAGES, SEED_LIMIT, gather
 from .pluto import Pluto
+from .reco.labels import is_positive
 from .reco.neighbors import Neighbors
 from .reco.retrieve import NEIGHBOUR_SEEDS, PER_SEED, neighbour_candidates, rotate
 from .resolver import offered_services, ranked_service_names
 from .slots import SLOTS, Slot, classify, fill, slot_sizes
 from .taste import DiaryFilm, build_weights, love_seeds, normalized_fits
 from .text import plain
-from .tmdb import Tmdb, TmdbError, TmdbMovie, fetch_details
+from .tmdb import Tmdb, TmdbError, TmdbMovie, _year, fetch_details
 
 log = logging.getLogger(__name__)
 
@@ -51,12 +52,6 @@ def _as_year(value: Any) -> int | None:
         return value
     if isinstance(value, str) and value.strip().isdigit():
         return int(value.strip())
-    return None
-
-
-def _year_of(release_date: str | None) -> int | None:
-    if release_date and len(release_date) >= 4 and release_date[:4].isdigit():
-        return int(release_date[:4])
     return None
 
 
@@ -791,7 +786,6 @@ class RecommendationEngine:
             seeds = rotate(
                 library.seed_films(conn), index, SEED_LIMIT, key=lambda r: r["tmdb_id"]
             )
-            positives = library.positive_tmdb_ids(conn)
             want_rows = library.want_films(conn)
             existing_pool = library.pool_film_ids(conn)
         wants = {row["tmdb_id"]: row for row in want_rows}
@@ -814,21 +808,24 @@ class RecommendationEngine:
         if gathered is None:
             raise ValueError("TMDB unavailable: cannot refill the pool")
         movies, gather_excluded, love_origin = gathered
+        all_neighbours: set[int] = set()
         neighbour_ids: dict[int, float] = {}
-        if self.neighbors is not None and positives:
-            neighbour_seeds = rotate(positives, index, NEIGHBOUR_SEEDS, salt=1)
-            neighbour_ids = neighbour_candidates(
-                (self.neighbors.for_film(t) for t in neighbour_seeds), PER_SEED
-            )
-        neighbour_excluded = {t for t in neighbour_ids if t in excluded_tmdb}
-        for tmdb_id in neighbour_excluded:
-            del neighbour_ids[tmdb_id]
+        if self.neighbors is not None:
+            positives = [
+                f.meta.tmdb_id
+                for f in diary_films
+                if not f.want and is_positive(f.rating, f.liked, f.abandoned)
+            ]
+            if positives:
+                neighbour_seeds = rotate(positives, index, NEIGHBOUR_SEEDS, salt=1)
+                found = neighbour_candidates(
+                    (self.neighbors.for_film(t) for t in neighbour_seeds), PER_SEED
+                )
+                all_neighbours = set(found)
+                neighbour_ids = {t: s for t, s in found.items() if t not in excluded_tmdb}
+        neighbour_excluded = all_neighbours - set(neighbour_ids)
         with self._db() as conn:
-            library.log_refill(
-                conn,
-                self.now(),
-                set(movies) | gather_excluded | set(neighbour_ids) | neighbour_excluded,
-            )
+            library.log_refill(conn, self.now(), set(movies) | gather_excluded | all_neighbours)
         drops: Counter[str] = Counter({reason: 0 for reason in DROP_REASONS})
         drops["excluded"] += len(gather_excluded) + len(neighbour_excluded - gather_excluded)
         loved_keywords = {
@@ -915,7 +912,7 @@ class RecommendationEngine:
             candidates[tmdb_id] = Candidate(
                 tmdb_id,
                 movie.title,
-                movie.year if movie.year is not None else _year_of(meta.release_date),
+                movie.year if movie.year is not None else _year(meta.release_date),
                 meta,
                 slot,
                 "tmdb",
