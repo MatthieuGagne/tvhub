@@ -13,15 +13,13 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #194 Mood prompt | Steerable feed | L | #190, #192 |
 | #195 Feedback labels and v2 cleanup | Keeps learning; removes dead code | S | #192 |
 | **Architecture: deepen shallow modules** (review 2026-12-28) ||||
-| #205 One entry point that builds a configured tvhub | Ends the four database-target rules; gives #181's fix a home and every later refactor one test fixture | M | — |
-| #206 One module records a watch | Four call sites log a watch with different side writes; the playlist-removal rule is hidden in SQL | M | #205 |
+| #206 One module records a watch | Four call sites log a watch with different side writes; the playlist-removal rule is hidden in SQL | M | — |
 | #207 One way to start playback on the TV | Callers chain five Hub methods; the CLI already got the remote branch wrong (#201) | M | — |
 | #208 Give Letterboxd sync one owner | Sync state machine is 18 SQL fragments; HTTP and CLI apply different gates | L | — |
 | #209 Film identity in one module | Find-or-create copied; each external id attached from a different file | M | — |
 | #210 Typed API response shapes shared with the frontend | Responses are raw rows retyped by hand in `api.ts`; drift already filed in #116 | M | — |
 | #211 Move screen navigation out of App.svelte | Hottest frontend file, untested; owns the tab-depth rule and the openFilm race | M | — |
 | **Letterboxd sync correctness** ||||
-| #181 `tvhub --db local` writes into the Turso replica file | Data safety: any `--db local` write can corrupt the prod replica on this machine; small config/CLI fix | S | — |
 | #175 Clearing a rating or review in tvhub leaves the old one on Letterboxd | Same edit sync as #138; one API probe for how to clear a field, then a `_patch_body` fix. #162's `--clear-review` needs it | S | — |
 | #204 HTTP Letterboxd sync result drops the updated and deleted counts | The app can't report edits or deletions that reached Letterboxd | S | — |
 | **Quick UX wins** ||||
