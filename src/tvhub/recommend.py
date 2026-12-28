@@ -364,7 +364,6 @@ class RecommendationEngine:
                 library.clear_mood_pool(conn)
 
     def clear_mood(self) -> dict:
-        self._return_undrained_to_pool()
         with self._db() as conn:
             library.delete_mood(conn)
             library.clear_mood_pool(conn)
@@ -532,10 +531,14 @@ class RecommendationEngine:
             library.set_recommendation_feedback(conn, item_id, status, now)
             expires_at = None if status in ("seen", "dismissed") else self._future(self.config.cooldown_days)
             library.upsert_recommendation_exclusion(conn, item["film_id"], status, now, expires_at)
-            has_mood, remaining = library.mood_batch_item_remaining(conn, item_id)
+            has_mood, remaining, batch_mood = library.mood_batch_item_remaining(conn, item_id)
             if has_mood and not remaining:
                 mood_row = library.get_mood(conn)
-                if mood_row is not None and mood_row["once"]:
+                if (
+                    mood_row is not None
+                    and mood_row["once"]
+                    and mood_row["prompt"] == batch_mood
+                ):
                     library.delete_mood(conn)
                     library.clear_mood_pool(conn)
         with self._db() as conn:
@@ -1312,9 +1315,7 @@ class RecommendationEngine:
         subscribed = self._subscribed_ids()
         excluded_tmdb, excluded_titles = self._collect_exclusions()
         with self._db() as conn:
-            existing_pool = {
-                row["film_id"] for row in library.pool_films(conn, "", pool="mood")
-            }
+            existing_pool = library.pool_film_ids(conn)
         diary_films = self._diary_films(())
         weights = build_weights(diary_films)
         today = datetime.fromisoformat(self.now()).date()

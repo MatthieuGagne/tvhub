@@ -316,6 +316,9 @@ def test_clear_mood_returns_to_normal_pool(tmp_path):
     engine, tmdb, jw, llm = mood_engine(tmp_path, NORMAL_RESPONSES + [MOOD_PARSE, MOOD_RANK])
     engine.refresh()  # normal batch and pool
     normal_title = engine.latest()["items"][0]["title"]
+    beta = add_movie(tmdb, 102, "Beta", 2001, votes=600, avg=8.5)
+    tmdb.movies[102] = replace(tmdb.movies[102], genres=("Horror",))
+    tmdb.discover_results = [tmdb.recs[1][0], beta]
     engine.set_mood("scary horror", once=False)
     engine.run_mood()
     assert engine.latest()["batch"]["mood"] == "scary horror"
@@ -351,6 +354,18 @@ def test_once_mood_clears_after_all_items_answered(tmp_path):
     engine.feedback(item_id, "dismissed")
     result = engine.latest()
     assert result["mood"] is None
+
+
+def test_feedback_for_stale_mood_batch_does_not_clear_current_mood(tmp_path):
+    engine, tmdb, jw, llm = mood_engine(tmp_path)
+    engine.set_mood("scary horror", once=True)
+    engine.run_mood()
+    stale_item_id = engine.latest()["items"][0]["id"]
+    engine.set_mood("classic westerns", once=True)
+    engine.feedback(stale_item_id, "dismissed")
+    result = engine.latest()
+    assert result["mood"] is not None
+    assert result["mood"]["prompt"] == "classic westerns"
 
 
 def batch_stats(result: dict) -> dict:

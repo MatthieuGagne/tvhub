@@ -961,21 +961,21 @@ def set_batch_mood(conn: sqlite3.Connection, batch_id: int, mood: str) -> None:
     conn.execute("UPDATE recommendation_batch SET mood = ? WHERE id = ?", (mood, batch_id))
 
 
-def mood_batch_item_remaining(conn: sqlite3.Connection, item_id: int) -> tuple[bool, bool]:
-    """(batch has a mood, an unanswered item remains in that batch)."""
+def mood_batch_item_remaining(conn: sqlite3.Connection, item_id: int) -> tuple[bool, bool, str | None]:
+    """(batch has a mood, an unanswered item remains in that batch, the batch's mood prompt)."""
     row = conn.execute(
         "SELECT b.mood FROM recommendation_item i JOIN recommendation_batch b ON b.id = i.batch_id "
         "WHERE i.id = ?",
         (item_id,),
     ).fetchone()
     if row is None or row["mood"] is None:
-        return False, False
+        return False, False, None
     left = conn.execute(
         "SELECT COUNT(*) FROM recommendation_item WHERE batch_id = "
         "(SELECT batch_id FROM recommendation_item WHERE id = ?) AND feedback IS NULL",
         (item_id,),
     ).fetchone()[0]
-    return True, left > 0
+    return True, left > 0, row["mood"]
 
 
 def finish_recommendation_batch(
