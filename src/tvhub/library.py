@@ -732,18 +732,6 @@ def close_open_sessions(conn: sqlite3.Connection, status: str, now: str) -> None
     conn.execute("UPDATE play_session SET status = ?, ended_at = ? WHERE status = 'playing'", (status, now))
 
 
-def close_unfinished_sessions(
-    conn: sqlite3.Connection, film_id: int, now: str, except_id: int | None = None
-) -> int:
-    """Close every unfinished session of the film except `except_id`; they are finished now."""
-    cur = conn.execute(
-        "UPDATE play_session SET status = 'finished', ended_at = ? "
-        "WHERE film_id = ? AND status = 'unfinished' AND id IS NOT ?",
-        (now, film_id, except_id),
-    )
-    return cur.rowcount
-
-
 def finish_film_sessions(conn: sqlite3.Connection, film_id: int, now: str) -> int:
     """Finish the film's open and unfinished sessions: it was just logged as watched."""
     cur = conn.execute(
@@ -786,6 +774,19 @@ def add_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, ori
     if "abandoned" not in req.tags:
         remove_watched_from_playlists(conn, film_id)
     return entry_id
+
+
+def insert_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str) -> int:
+    """Insert a new diary entry row; the caller applies the rewatch and playlist rules."""
+    cur = conn.execute(
+        """INSERT INTO diary_entry (film_id, watched_date, rating, liked, rewatch, review_text, tags, origin)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            film_id, req.watched_date.isoformat(), req.rating, int(req.liked), int(req.rewatch),
+            req.review, ",".join(req.tags) or None, origin,
+        ),
+    )
+    return cur.lastrowid
 
 
 def log_result(conn: sqlite3.Connection, entry_id: int) -> dict:

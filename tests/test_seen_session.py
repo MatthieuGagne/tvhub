@@ -4,9 +4,11 @@ from pathlib import Path
 
 import pytest
 
+from hubs import build_hub
 from stub_tmdb import StubTmdb
 from tvhub import db, library, seen_session, wiring
 from tvhub.cli import main
+from tvhub.resolver import RULES
 from tvhub.tmdb import TmdbDetails, TmdbError, TmdbMovie
 
 NOW = datetime(2026, 12, 19, 20, 30, tzinfo=timezone.utc)
@@ -20,6 +22,10 @@ def make_tmdb() -> StubTmdb:
     )
     tmdb.movies[102] = TmdbDetails(102, "Goodfellas", 1990, 146, "Martin Scorsese", None)
     return tmdb
+
+
+def make_hub(tmp_path: Path, tmdb: StubTmdb | None = None):
+    return build_hub(tmp_path / "t.db", tmdb=tmdb if tmdb is not None else make_tmdb(), now=lambda: NOW_ISO)
 
 
 @pytest.fixture
@@ -37,107 +43,148 @@ def diary_rows(conn):
     return conn.execute("SELECT * FROM diary_entry ORDER BY id").fetchall()
 
 
-def test_film_row_gets_details_from_tmdb(conn) -> None:
-    out = seen_session.answer(conn, make_tmdb(), 101, "not_seen", now=NOW)
-    film = library.get_film(conn, out["film_id"])
-    assert (film["title"], film["year"], film["poster_url"]) == (
-        "Casino", 1995, "https://img/casino.jpg"
-    )
-    assert film["tmdb_id"] == 101
-    assert out == {"film_id": film["id"], "title": "Casino", "status": "not_seen", "diary_entry_id": None}
+def seen_rows(conn) -> list[tuple]:
+    return [tuple(r) for r in conn.execute("SELECT film_id, source, added_at FROM seen_film ORDER BY film_id")]
 
 
-def test_seen_with_rating_review_and_liked_adds_diary_entry(conn) -> None:
-    out = seen_session.answer(
-        conn, make_tmdb(), 101, "seen", rating=4.5, review="Great", liked=True, now=NOW
-    )
-    entries = diary_rows(conn)
-    assert len(entries) == 1
-    entry = entries[0]
-    assert out["diary_entry_id"] == entry["id"]
-    assert entry["film_id"] == out["film_id"]
-    assert entry["watched_date"] == "2026-12-19"
-    assert entry["rating"] == 4.5
-    assert entry["review_text"] == "Great"
-    assert entry["liked"] == 1
-    assert entry["tags"] is None
-    assert entry["origin"] == "app"
-    assert entry["lb_sync_state"] == "pending"
-    answer = answer_row(conn, out["film_id"])
-    assert (answer["status"], answer["answered_at"]) == ("seen", NOW_ISO)
+def test_film_row_gets_details_from_tmdb(tmp_path: Path) -> None:
+    hub = make_hub(tmp_path)
+    out = hub.answer_seen(101, "not_seen")
+    with hub.database.connect() as conn:
+        film = library.get_film(conn, out["film_id"])
+        assert (film["title"], film["year"], film["poster_url"]) == (
+            "Casino", 1995, "https://img/casino.jpg"
+        )
+        assert film["tmdb_id"] == 101
+        assert out == {"film_id": film["id"], "title": "Casino", "status": "not_seen", "diary_entry_id": None}
 
 
-def test_abandoned_without_rating_adds_dated_diary_entry_with_tag(conn) -> None:
-    out = seen_session.answer(conn, make_tmdb(), 101, "abandoned", now=NOW)
-    entries = diary_rows(conn)
-    assert len(entries) == 1
-    entry = entries[0]
-    assert out["diary_entry_id"] == entry["id"]
-    assert entry["watched_date"] == "2026-12-19"
-    assert entry["rating"] is None
-    assert entry["tags"] == "abandoned"
-    assert entry["origin"] == "app"
-    assert entry["lb_sync_state"] == "pending"
-    assert answer_row(conn, out["film_id"])["status"] == "abandoned"
+def test_seen_with_rating_review_and_liked_adds_diary_entry(tmp_path: Path) -> None:
+    hub = make_hub(tmp_path)
+    out = hub.answer_seen(101, "seen", rating=4.5, review="Great", liked=True)
+    with hub.database.connect() as conn:
+        entries = diary_rows(conn)
+        assert len(entries) == 1
+        entry = entries[0]
+        assert out["diary_entry_id"] == entry["id"]
+        assert entry["film_id"] == out["film_id"]
+        assert entry["watched_date"] == "2026-12-19"
+        assert entry["rating"] == 4.5
+        assert entry["review_text"] == "Great"
+        assert entry["liked"] == 1
+        assert entry["tags"] is None
+        assert entry["origin"] == "app"
+        assert entry["lb_sync_state"] == "pending"
+        assert seen_rows(conn) == [(out["film_id"], "diary", NOW_ISO)]
+        answer = answer_row(conn, out["film_id"])
+        assert (answer["status"], answer["answered_at"]) == ("seen", NOW_ISO)
 
 
-def test_seen_without_rating_is_rejected_and_writes_nothing(conn) -> None:
+def test_seen_answer_finishes_the_films_sessions(tmp_path: Path) -> None:
+    hub = make_hub(tmp_path)
+    with hub.database.connect() as conn:
+        library.sync_services(conn, RULES, ["tubi"])
+        film_id = library.find_or_create_film(conn, title="Casino", year=1995, tmdb_id=101)
+        playing = library.create_session(conn, film_id, "tubi", "open", NOW_ISO)
+        unfinished = library.create_session(conn, film_id, "tubi", "open", NOW_ISO)
+        library.close_session(conn, unfinished, "unfinished", NOW_ISO)
+    hub.answer_seen(101, "seen", rating=4.0)
+    with hub.database.connect() as conn:
+        assert library.get_session(conn, playing)["status"] == "finished"
+        assert library.get_session(conn, unfinished)["status"] == "finished"
+
+
+def test_abandoned_without_rating_adds_dated_diary_entry_with_tag(tmp_path: Path) -> None:
+    hub = make_hub(tmp_path)
+    out = hub.answer_seen(101, "abandoned")
+    with hub.database.connect() as conn:
+        entries = diary_rows(conn)
+        assert len(entries) == 1
+        entry = entries[0]
+        assert out["diary_entry_id"] == entry["id"]
+        assert entry["watched_date"] == "2026-12-19"
+        assert entry["rating"] is None
+        assert entry["tags"] == "abandoned"
+        assert entry["origin"] == "app"
+        assert entry["lb_sync_state"] == "pending"
+        assert seen_rows(conn) == [(out["film_id"], "diary", NOW_ISO)]
+        assert answer_row(conn, out["film_id"])["status"] == "abandoned"
+
+
+def test_seen_watched_date_uses_local_date_of_hub_clock(tmp_path: Path) -> None:
+    now = "2026-12-19T02:00:00+00:00"
+    expected = datetime.fromisoformat(now).astimezone().date().isoformat()
+    hub = build_hub(tmp_path / "t.db", tmdb=make_tmdb(), now=lambda: now)
+    hub.answer_seen(101, "seen", rating=4.0)
+    with hub.database.connect() as conn:
+        entry = diary_rows(conn)[0]
+    assert entry["watched_date"] == expected
+
+
+def test_seen_without_rating_is_rejected_and_writes_nothing(tmp_path: Path) -> None:
+    hub = make_hub(tmp_path)
     with pytest.raises(ValueError):
-        seen_session.answer(conn, make_tmdb(), 101, "seen", now=NOW)
-    assert diary_rows(conn) == []
-    assert conn.execute("SELECT COUNT(*) FROM film").fetchone()[0] == 0
-    assert conn.execute("SELECT COUNT(*) FROM seen_session_answer").fetchone()[0] == 0
+        hub.answer_seen(101, "seen")
+    with hub.database.connect() as conn:
+        assert diary_rows(conn) == []
+        assert conn.execute("SELECT COUNT(*) FROM film").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM seen_session_answer").fetchone()[0] == 0
 
 
-def test_vague_marks_seen_film_source_session_without_diary_entry(conn) -> None:
-    out = seen_session.answer(conn, make_tmdb(), 101, "vague", now=NOW)
-    assert out["diary_entry_id"] is None
-    assert diary_rows(conn) == []
-    seen = library.list_seen_films(conn)
-    assert [(r["film_id"], r["source"], r["added_at"]) for r in seen] == [
-        (out["film_id"], "session", NOW_ISO)
-    ]
-    assert answer_row(conn, out["film_id"])["status"] == "vague"
+def test_vague_marks_seen_film_source_session_without_diary_entry(tmp_path: Path) -> None:
+    hub = make_hub(tmp_path)
+    out = hub.answer_seen(101, "vague")
+    with hub.database.connect() as conn:
+        assert out["diary_entry_id"] is None
+        assert diary_rows(conn) == []
+        assert seen_rows(conn) == [(out["film_id"], "session", NOW_ISO)]
+        assert answer_row(conn, out["film_id"])["status"] == "vague"
 
 
-def test_not_seen_writes_only_the_answer_row(conn) -> None:
-    out = seen_session.answer(conn, make_tmdb(), 101, "not_seen", now=NOW)
-    assert out["diary_entry_id"] is None
-    assert diary_rows(conn) == []
-    assert library.list_seen_films(conn) == []
-    wl = library.local_playlist_id(conn, library.WATCHLIST)
-    assert library.playlist_entries(conn, wl) == []
-    assert [tuple(r) for r in conn.execute("SELECT film_id, status, answered_at FROM seen_session_answer")] == [
-        (out["film_id"], "not_seen", NOW_ISO)
-    ]
+def test_not_seen_writes_only_the_answer_row(tmp_path: Path) -> None:
+    hub = make_hub(tmp_path)
+    out = hub.answer_seen(101, "not_seen")
+    with hub.database.connect() as conn:
+        assert out["diary_entry_id"] is None
+        assert diary_rows(conn) == []
+        assert seen_rows(conn) == []
+        wl = library.local_playlist_id(conn, library.WATCHLIST)
+        assert library.playlist_entries(conn, wl) == []
+        assert [tuple(r) for r in conn.execute("SELECT film_id, status, answered_at FROM seen_session_answer")] == [
+            (out["film_id"], "not_seen", NOW_ISO)
+        ]
 
 
-def test_want_adds_to_local_playlist_and_reuses_it(conn) -> None:
-    tmdb = make_tmdb()
-    first = seen_session.answer(conn, tmdb, 101, "want", now=NOW)
-    second = seen_session.answer(conn, tmdb, 102, "want", now=NOW)
+def test_want_adds_to_local_playlist_and_reuses_it(tmp_path: Path) -> None:
+    hub = make_hub(tmp_path)
+    first = hub.answer_seen(101, "want")
+    second = hub.answer_seen(102, "want")
     assert first["film_id"] != second["film_id"]
-    playlists = library.list_playlists(conn)
-    assert [(p["name"], p["source"]) for p in playlists] == [(library.WATCHLIST, "local")]
-    entries = library.playlist_entries(conn, playlists[0]["id"])
-    assert [e["tmdb_id"] for e in entries] == [101, 102]
-    assert answer_row(conn, first["film_id"])["status"] == "want"
-    assert answer_row(conn, second["film_id"])["status"] == "want"
+    with hub.database.connect() as conn:
+        playlists = library.list_playlists(conn)
+        assert [(p["name"], p["source"]) for p in playlists] == [(library.WATCHLIST, "local")]
+        entries = library.playlist_entries(conn, playlists[0]["id"])
+        assert [e["tmdb_id"] for e in entries] == [101, 102]
+        assert answer_row(conn, first["film_id"])["status"] == "want"
+        assert answer_row(conn, second["film_id"])["status"] == "want"
 
 
-def test_seen_answer_removes_from_watchlist(conn) -> None:
-    tmdb = make_tmdb()
-    seen_session.answer(conn, tmdb, 101, "want", now=NOW)
-    seen_session.answer(conn, tmdb, 101, "seen", rating=4.0, now=NOW)
-    wl = library.local_playlist_id(conn, library.WATCHLIST)
-    assert library.playlist_entries(conn, wl) == []
+def test_seen_answer_removes_from_watchlist(tmp_path: Path) -> None:
+    hub = make_hub(tmp_path)
+    hub.answer_seen(101, "want")
+    hub.answer_seen(101, "seen", rating=4.0)
+    with hub.database.connect() as conn:
+        wl = library.local_playlist_id(conn, library.WATCHLIST)
+        assert library.playlist_entries(conn, wl) == []
 
 
-def test_unknown_status_is_rejected(conn) -> None:
+def test_unknown_status_is_rejected(tmp_path: Path) -> None:
+    hub = make_hub(tmp_path)
     with pytest.raises(ValueError):
-        seen_session.answer(conn, make_tmdb(), 101, "bogus", now=NOW)
-    assert conn.execute("SELECT COUNT(*) FROM film").fetchone()[0] == 0
-    assert conn.execute("SELECT COUNT(*) FROM seen_session_answer").fetchone()[0] == 0
+        hub.answer_seen(101, "bogus")
+    with hub.database.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM film").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM seen_session_answer").fetchone()[0] == 0
 
 
 def test_record_session_answer_upserts(conn) -> None:
@@ -162,34 +209,38 @@ def movie(tmdb: StubTmdb, tmdb_id: int, title: str, year: int, director: str, ge
     tmdb.movies[tmdb_id] = TmdbDetails(tmdb_id, title, year, 100, director, None, genres=genres)
 
 
-def test_excluded_film_ids_skips_both_want_and_not_seen(conn) -> None:
-    tmdb = make_tmdb()
-    not_seen = seen_session.answer(conn, tmdb, 101, "not_seen", now=NOW)
-    want = seen_session.answer(conn, tmdb, 102, "want", now=NOW)
-    tmdb_ids, titles = library.excluded_film_ids(conn, include_recommendation_exclusions_after=NOW_ISO)
+def test_excluded_film_ids_skips_both_want_and_not_seen(tmp_path: Path) -> None:
+    hub = make_hub(tmp_path)
+    not_seen = hub.answer_seen(101, "not_seen")
+    want = hub.answer_seen(102, "want")
+    with hub.database.connect() as conn:
+        tmdb_ids, titles = library.excluded_film_ids(conn, include_recommendation_exclusions_after=NOW_ISO)
     assert want["film_id"] != not_seen["film_id"]
     assert 102 not in tmdb_ids and "goodfellas" not in titles
     assert 101 not in tmdb_ids and "casino" not in titles
 
 
-def test_candidates_excludes_known_films_and_respects_limit(conn) -> None:
+def test_candidates_excludes_known_films_and_respects_limit(tmp_path: Path) -> None:
     tmdb = make_tmdb()
     for fid in (201, 202, 203, 204, 501, 502, 503, 504):
         movie(tmdb, fid, f"Film {fid}", 1980, "Dir", ("Horror",))
+    hub = make_hub(tmp_path, tmdb)
     # diary
-    in_diary = seen_session.answer(conn, tmdb, 201, "seen", rating=4.0, now=NOW)
+    in_diary = hub.answer_seen(201, "seen", rating=4.0)
     # seen_film
-    in_seen = seen_session.answer(conn, tmdb, 202, "vague", now=NOW)
+    in_seen = hub.answer_seen(202, "vague")
     # any session answer
-    answered = seen_session.answer(conn, tmdb, 203, "not_seen", now=NOW)
+    answered = hub.answer_seen(203, "not_seen")
     # Watchlist entry (even without an answer row, e.g. a legacy entry)
-    want = seen_session.answer(conn, tmdb, 204, "want", now=NOW)
-    conn.execute("DELETE FROM seen_session_answer WHERE film_id = ?", (want["film_id"],))
+    want = hub.answer_seen(204, "want")
+    with hub.database.connect() as conn:
+        conn.execute("DELETE FROM seen_session_answer WHERE film_id = ?", (want["film_id"],))
     tmdb.discover_results = [
         TmdbMovie(fid, f"Film {fid}", 1980, 7.0, 5000) for fid in (201, 202, 203, 204, 501, 502, 503, 504)
     ]
     assert in_diary["film_id"] and in_seen["film_id"] and answered["film_id"]
-    out = seen_session.candidates(conn, tmdb, genre="horror", decade=1980, limit=2)
+    with hub.database.connect() as conn:
+        out = seen_session.candidates(conn, tmdb, genre="horror", decade=1980, limit=2)
     assert [c["tmdb_id"] for c in out] == [501, 502]
 
 
@@ -227,15 +278,17 @@ def test_candidates_unknown_genre_lists_valid_names(conn) -> None:
     assert "western" in str(exc.value)
 
 
-def test_candidates_without_theme_uses_the_pool_from_five_star_seeds(conn) -> None:
+def test_candidates_without_theme_uses_the_pool_from_five_star_seeds(tmp_path: Path) -> None:
     tmdb = make_tmdb()
     movie(tmdb, 101, "Casino", 1995, "Martin Scorsese", ("Drama", "Crime"))
     movie(tmdb, 500, "Pool Film", 2001, "Some Director", ("Drama",))
-    seed = seen_session.answer(conn, tmdb, 101, "seen", rating=5.0, now=NOW)
+    hub = make_hub(tmp_path, tmdb)
+    seed = hub.answer_seen(101, "seen", rating=5.0)
     assert seed["film_id"]
     tmdb.recs[101] = [TmdbMovie(500, "Pool Film", 2001, 8.0, 6000)]
     tmdb.top = []
-    out = seen_session.candidates(conn, tmdb)
+    with hub.database.connect() as conn:
+        out = seen_session.candidates(conn, tmdb)
     assert out == [{
         "tmdb_id": 500, "title": "Pool Film", "year": 2001,
         "director": "Some Director", "genres": ["Drama"],
@@ -243,13 +296,15 @@ def test_candidates_without_theme_uses_the_pool_from_five_star_seeds(conn) -> No
     assert "recommendations" in tmdb.calls
 
 
-def test_candidates_without_theme_raises_when_tmdb_is_down(conn) -> None:
+def test_candidates_without_theme_raises_when_tmdb_is_down(tmp_path: Path) -> None:
     tmdb = make_tmdb()
     movie(tmdb, 101, "Casino", 1995, "Martin Scorsese", ("Drama", "Crime"))
-    seen_session.answer(conn, tmdb, 101, "seen", rating=5.0, now=NOW)
+    hub = make_hub(tmp_path, tmdb)
+    hub.answer_seen(101, "seen", rating=5.0)
     tmdb.fail = True
     with pytest.raises(TmdbError):
-        seen_session.candidates(conn, tmdb)
+        with hub.database.connect() as conn:
+            seen_session.candidates(conn, tmdb)
 
 
 def write_config(tmp_path: Path) -> str:
