@@ -659,7 +659,8 @@ def test_record_progress(env) -> None:
 
 def test_log_saves_to_diary_and_finishes_session(env) -> None:
     hub, _, runner, _ = env
-    session_id, _ = hub.play(film_id(hub), "tubi", "open")
+    fid = film_id(hub)
+    session_id, _ = hub.play(fid, "tubi", "open")
     calls_before = len(runner.calls)
     result = hub.log(session_id, LogRequest(date(2026, 12, 16), rating=4.0, liked=True))
     assert result["lb_sync_state"] == "pending"
@@ -668,6 +669,9 @@ def test_log_saves_to_diary_and_finishes_session(env) -> None:
     assert hub.letterboxd_status()["counts"]["pending"] == 1
     s = hub.session(session_id)
     assert (s["status"], s["diary_entry_id"]) == ("finished", result["diary_entry_id"])
+    with hub.database.connect() as conn:
+        seen = conn.execute("SELECT source FROM seen_film WHERE film_id = ?", (fid,)).fetchone()
+    assert seen["source"] == "diary"
     with pytest.raises(Conflict):
         hub.log(session_id, LogRequest(date(2026, 12, 16)))
 
@@ -685,6 +689,16 @@ def test_log_closes_earlier_unfinished_sessions(env) -> None:
     assert hub.session(later)["diary_entry_id"] == result["diary_entry_id"]
     assert hub.current_sessions()["continue_watching"] == []
     assert len(hub.diary()["items"]) == 1
+
+
+def test_log_finishes_other_playing_session_of_the_same_film(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    target, _ = hub.play(fid, "tubi", "open")
+    other, _ = hub.play(fid, "tubi", "open")
+    hub.log(target, LogRequest(date(2026, 12, 16)))
+    assert hub.session(other)["status"] == "finished"
+    assert hub.session(other)["diary_entry_id"] is None
 
 
 def test_sync_letterboxd_reports_failures_then_posts(env) -> None:

@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal
 
-from . import library
+from . import library, watch
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
 from .db import Database
 from .errors import Conflict, NotFound, SyncDisabled
@@ -608,18 +608,16 @@ class Hub:
     def log(self, session_id: int, req: LogRequest) -> dict:
         with self._db() as conn:
             session = self._open_session(conn, session_id)
-            entry_id = library.add_diary_entry(conn, session["film_id"], req, origin="app")
-            library.close_session(conn, session_id, "finished", self.now(), entry_id)
-            library.close_unfinished_sessions(conn, session["film_id"], self.now(), except_id=session_id)
+            entry_id = watch.record_watch(
+                conn, session["film_id"], req, watch.FromSession(session_id), self.now()
+            )
             return library.log_result(conn, entry_id)
 
     def log_film(self, film_id: int, req: LogRequest) -> dict:
         with self._db() as conn:
             if library.get_film(conn, film_id) is None:
                 raise NotFound(f"film {film_id}")
-            entry_id = library.add_diary_entry(conn, film_id, req, origin="app")
-            library.add_seen_film(conn, film_id, "diary", self.now())
-            library.finish_film_sessions(conn, film_id, self.now())
+            entry_id = watch.record_watch(conn, film_id, req, watch.Manual(), self.now())
             return library.log_result(conn, entry_id)
 
     def sync_letterboxd(self) -> dict:

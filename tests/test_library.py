@@ -227,29 +227,6 @@ def test_unfinished_sessions_lists_each_film_once(conn) -> None:
     assert [r["id"] for r in library.unfinished_sessions(conn)] == [sb, sa]  # most recent first
 
 
-def test_close_unfinished_sessions(conn) -> None:
-    with conn:
-        fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
-        s1 = library.create_session(conn, fid, "tubi", "open", NOW)
-        library.close_session(conn, s1, "unfinished", NOW)
-        s2 = library.create_session(conn, fid, "tubi", "open", LATER)
-        library.close_session(conn, s2, "unfinished", LATER)
-        n = library.close_unfinished_sessions(conn, fid, LATER, except_id=s1)
-    assert n == 1
-    assert library.get_session(conn, s1)["status"] == "unfinished"
-    assert library.get_session(conn, s2)["status"] == "finished"
-
-
-def test_close_unfinished_sessions_without_exception_closes_all(conn) -> None:
-    with conn:
-        fid = library.find_or_create_film(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
-        s1 = library.create_session(conn, fid, "tubi", "open", NOW)
-        library.close_session(conn, s1, "unfinished", NOW)
-        n = library.close_unfinished_sessions(conn, fid, LATER)
-    assert n == 1
-    assert library.unfinished_sessions(conn) == []
-
-
 def test_delete_unfinished_sessions_keeps_finished(conn) -> None:
     with conn:
         a = library.find_or_create_film(conn, title="Alien", year=1979, letterboxd_slug="alien")
