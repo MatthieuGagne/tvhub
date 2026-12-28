@@ -1,0 +1,134 @@
+"""Learner features and leave-one-out taste profiles."""
+
+import math
+from collections import defaultdict
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+from ..library import FilmMeta
+from ..taste import DiaryFilm, Weights, _avg, _decade, _w, build_weights
+from . import labels
+
+FEATURE_NAMES: tuple[str, ...] = (
+    "crowd_pos_max",
+    "crowd_pos_mean",
+    "crowd_neg_max",
+    "crowd_neg_mean",
+    "content_pos_max",
+    "content_pos_mean",
+    "content_neg_max",
+    "content_neg_mean",
+    "director_fit",
+    "cast_fit",
+    "keyword_fit",
+    "genre_mean",
+    "decade_fit",
+    "age_years",
+    "log_votes",
+    "vote_average",
+)
+
+NAN = float("nan")
+
+
+@dataclass(frozen=True)
+class Profile:
+    positive: frozenset[int]
+    negative: frozenset[int]
+    weights: Weights
+    genres: dict[str, float]
+
+    @classmethod
+    def from_films(cls, films: Sequence[DiaryFilm]) -> "Profile":
+        positive: set[int] = set()
+        negative: set[int] = set()
+        genre_acc: dict[str, list[float]] = defaultdict(list)
+        for f in films:
+            label = labels.diary_label(f)
+            if label is None:
+                continue
+            target = label[0]
+            if target == 1:
+                positive.add(f.meta.tmdb_id)
+            elif target == 0:
+                negative.add(f.meta.tmdb_id)
+            score = _w(f)
+            if score is None:
+                continue
+            for genre in f.meta.genres:
+                genre_acc[genre].append(score)
+        genres = {g: sum(v) / len(v) for g, v in genre_acc.items()}
+        return cls(
+            positive=frozenset(positive),
+            negative=frozenset(negative),
+            weights=build_weights(films),
+            genres=genres,
+        )
+
+
+def _affinity(
+    neighbors: Sequence[tuple[int, float]] | None, ids: frozenset[int]
+) -> tuple[float, float]:
+    if neighbors is None:
+        return NAN, NAN
+    hits = [(i, s) for i, s in neighbors if i in ids]
+    if not hits:
+        return NAN, NAN
+    scores = [s for _, s in hits]
+    return max(scores), sum(scores) / len(scores)
+
+
+def film_features(
+    meta: FilmMeta,
+    profile: Profile,
+    neighbors: tuple[list[tuple[int, float]], list[tuple[int, float]]] | None,
+    *,
+    this_year: int,
+) -> list[float]:
+    crowd, content = neighbors if neighbors is not None else (None, None)
+    w = profile.weights
+
+    directors = [w.directors[p] for p, _ in meta.directors if p in w.directors]
+    cast = sorted((w.cast[p] for p, _ in meta.cast if p in w.cast), reverse=True)[:3]
+    keywords = sorted((w.keywords[k] for k, _ in meta.keywords if k in w.keywords), reverse=True)[:5]
+    genres = [profile.genres[g] for g in meta.genres if g in profile.genres]
+    decade = _decade(meta)
+    decade_fit = w.decades.get(decade, 0.0) if decade is not None else 0.0
+    if meta.release_date and meta.release_date[:4].isdigit():
+        age_years = float(this_year - int(meta.release_date[:4]))
+    else:
+        age_years = NAN
+
+    return [
+        *_affinity(crowd, profile.positive),
+        *_affinity(crowd, profile.negative),
+        *_affinity(content, profile.positive),
+        *_affinity(content, profile.negative),
+        max(directors, default=0.0),
+        _avg(cast),
+        _avg(keywords),
+        _avg(genres),
+        decade_fit,
+        age_years,
+        math.log1p(meta.vote_count),
+        meta.vote_average,
+    ]
+
+
+def training_rows(
+    films: Sequence[DiaryFilm],
+    neighbors_of: Callable[[int], tuple | None],
+    *,
+    this_year: int,
+) -> list[tuple[list[float], int, float]]:
+    rows: list[tuple[list[float], int, float]] = []
+    for film in films:
+        label = labels.diary_label(film)
+        if label is None:
+            continue
+        profile = Profile.from_films([f for f in films if f is not film])
+        features = film_features(
+            film.meta, profile, neighbors_of(film.meta.tmdb_id), this_year=this_year
+        )
+        rows.append((features, label[0], label[1]))
+    return rows

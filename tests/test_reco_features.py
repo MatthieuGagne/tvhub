@@ -1,0 +1,38 @@
+import math
+from tvhub.library import FilmMeta
+from tvhub.reco.features import FEATURE_NAMES, Profile, film_features, training_rows
+from tvhub.taste import DiaryFilm
+
+
+def meta(tmdb_id, *, kw=1, director=(9, "D"), genres=("Horror",), year="1990-01-01", votes=5000, avg=7.0):
+    return FilmMeta(tmdb_id, (director,), (), ((kw, f"k{kw}"),), genres, year, avg, votes)
+
+
+def test_missing_neighbors_are_nan_and_feature_order_is_fixed():
+    p = Profile.from_films([])
+    row = film_features(meta(1), p, None, this_year=2026)
+    assert len(row) == len(FEATURE_NAMES)
+    assert all(math.isnan(row[i]) for i in range(8))
+    assert row[FEATURE_NAMES.index("age_years")] == 36
+
+
+def test_crowd_affinity_uses_positives_and_negatives():
+    p = Profile.from_films([DiaryFilm(meta(10), 5.0, False), DiaryFilm(meta(20), 1.5, False)])
+    neighbors = ([(10, 0.8), (20, 0.3)], [])
+    row = film_features(meta(99), p, neighbors, this_year=2026)
+    idx = {n: i for i, n in enumerate(FEATURE_NAMES)}
+    assert row[idx["crowd_pos_max"]] == 0.8 and row[idx["crowd_pos_mean"]] == 0.8
+    assert row[idx["crowd_neg_max"]] == 0.3 and row[idx["crowd_neg_mean"]] == 0.3
+
+
+def test_leave_one_out_never_uses_own_rating():
+    films = [DiaryFilm(meta(1), 5.0, False), DiaryFilm(meta(2), 1.5, False)]
+    neighbors = {1: ([(2, 0.9)], []), 2: ([(1, 0.9)], [])}
+    rows_a = training_rows(films, neighbors.get, this_year=2026)
+    flipped = [DiaryFilm(meta(1), 1.0, False), DiaryFilm(meta(2), 1.5, False)]
+    rows_b = training_rows(flipped, neighbors.get, this_year=2026)
+    # film 1's own label changed but its own feature row must be identical
+    assert rows_a[0][0] == rows_b[0][0] or all(
+        (x != x and y != y) or x == y for x, y in zip(rows_a[0][0], rows_b[0][0])
+    )
+    assert rows_a[0][1:] == (1, 1.5) and rows_b[0][1:] == (0, 1.0)
