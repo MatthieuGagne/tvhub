@@ -2,15 +2,12 @@
 
 import argparse
 import json
-import sqlite3
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import datetime
 
-from .. import db, seen_session
+from .. import seen_session, wiring
 from ..backfill import backfill_posters, backfill_tmdb
 from ..config import Config
-from .common import check_rating, make_tmdb, year_str
+from .common import check_rating, year_str
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -36,20 +33,10 @@ def register(sub: argparse._SubParsersAction) -> None:
     answer.set_defaults(func=_answer)
 
 
-def _connect(config: Config):
-    @contextmanager
-    def connect() -> Iterator[sqlite3.Connection]:
-        conn = db.connect(config.db_path, config.turso)
-        try:
-            with conn:
-                yield conn
-        finally:
-            conn.close()
-    return connect
-
-
 def _backfill_tmdb(config: Config, args: argparse.Namespace) -> None:
-    result = backfill_tmdb(_connect(config), make_tmdb(config), apply=args.apply)
+    result = backfill_tmdb(
+        wiring.database(config, sandbox=args.sandbox).connect, wiring.tmdb(config), apply=args.apply
+    )
     for m in result.matched:
         print(
             f"{m.film_id}  {m.title} ({year_str(m.year)}) -> "
@@ -72,7 +59,7 @@ def _backfill_tmdb(config: Config, args: argparse.Namespace) -> None:
 
 
 def _backfill_posters(config: Config, args: argparse.Namespace) -> None:
-    result = backfill_posters(_connect(config), make_tmdb(config))
+    result = backfill_posters(wiring.database(config, sandbox=args.sandbox).connect, wiring.tmdb(config))
     if result.failed:
         print("FAILED")
         for film_id, title, error in result.failed:
@@ -85,10 +72,10 @@ def _print_json(value: object) -> None:
 
 
 def _seen_candidates(config: Config, args: argparse.Namespace) -> None:
-    with _connect(config)() as conn:
+    with wiring.database(config, sandbox=args.sandbox).connect() as conn:
         result = seen_session.candidates(
             conn,
-            make_tmdb(config),
+            wiring.tmdb(config),
             genre=args.genre,
             decade=args.decade,
             person=args.person,
@@ -100,10 +87,10 @@ def _seen_candidates(config: Config, args: argparse.Namespace) -> None:
 def _answer(config: Config, args: argparse.Namespace) -> None:
     rating = check_rating(args.rating)
     now = datetime.now().astimezone()
-    with _connect(config)() as conn:
+    with wiring.database(config, sandbox=args.sandbox).connect() as conn:
         result = seen_session.answer(
             conn,
-            make_tmdb(config),
+            wiring.tmdb(config),
             args.tmdb_id,
             args.status,
             rating=rating,

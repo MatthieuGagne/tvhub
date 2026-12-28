@@ -3,17 +3,13 @@ from pathlib import Path
 import pytest
 
 from fake_roku import FakeRoku
+from hubs import build_hub, no_lbd
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from tvhub import library
-from tvhub.core import Hub
 from tvhub.letterboxd import Letterboxd
 from tvhub.roku import Roku
 from tvhub.tmdb import TmdbDetails
-
-
-def no_lbd(args: list[str]) -> str:
-    raise AssertionError(f"lbd called: {args}")
 
 
 @pytest.fixture
@@ -21,8 +17,10 @@ def hub(tmp_path: Path):
     tmdb = StubTmdb()
     tmdb.movies[348] = TmdbDetails(348, "Alien", 1979, 117, "Ridley Scott", None)
     fake = FakeRoku()
-    h = Hub(tmp_path / "t.db", Letterboxd(no_lbd), StubJustWatch(), lambda: Roku("x", transport=fake.transport),
-            ["tubi"], sleep=lambda s: None, tmdb=tmdb)
+    h = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(no_lbd), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), sleep=lambda s: None, tmdb=tmdb,
+    )
     h.startup()
     return h, tmdb
 
@@ -54,7 +52,7 @@ def test_tmdb_down_uses_hints(hub) -> None:
 
 def test_letterboxd_link_is_never_a_ref(hub) -> None:
     h, _ = hub
-    with h._db() as conn:
+    with h.database.connect() as conn:
         library.find_or_create_film(conn, title="Heat", year=1995, letterboxd_slug="heat")
     with pytest.raises(ValueError, match="Search by title"):
         h.resolve_ref("https://letterboxd.com/film/heat/")
@@ -62,7 +60,7 @@ def test_letterboxd_link_is_never_a_ref(hub) -> None:
 
 def test_stale_film_row_refreshes_from_the_details_call(hub) -> None:
     h, tmdb = hub
-    with h._db() as conn:
+    with h.database.connect() as conn:
         fid = library.find_or_create_film(conn, title="Old", year=1900, tmdb_id=348)
     film = h.film(fid)["film"]
     assert (film["title"], film["year"], film["runtime"], film["director"]) == ("Alien", 1979, 117, "Ridley Scott")
@@ -73,7 +71,7 @@ def test_stale_film_row_refreshes_from_the_details_call(hub) -> None:
 def test_find_or_create_keeps_ref_owned_by_other_row(hub, caplog) -> None:
     h, _ = hub
     with caplog.at_level("WARNING", logger="tvhub.library"):
-        with h._db() as conn:
+        with h.database.connect() as conn:
             a = library.find_or_create_film(conn, title="A", year=2000, justwatch_id="tm1")
             b = library.find_or_create_film(conn, title="B", year=2001, tmdb_id=5)
             c = library.find_or_create_film(conn, title="B", year=2001, tmdb_id=5, justwatch_id="tm1")
@@ -84,7 +82,7 @@ def test_find_or_create_keeps_ref_owned_by_other_row(hub, caplog) -> None:
 
 def test_find_or_create_never_duplicates(hub) -> None:
     h, _ = hub
-    with h._db() as conn:
+    with h.database.connect() as conn:
         a = library.find_or_create_film(conn, title="X", year=2000, justwatch_id="tm1")
         b = library.find_or_create_film(conn, title="X", year=2000, tmdb_id=5, justwatch_id="tm1")
         c = library.find_or_create_film(conn, title="X", year=2000, tmdb_id=5)
@@ -93,10 +91,10 @@ def test_find_or_create_never_duplicates(hub) -> None:
 
 def test_justwatch_hint_reuses_film_without_tmdb_id(hub) -> None:
     h, _ = hub
-    with h._db() as conn:
+    with h.database.connect() as conn:
         existing = library.find_or_create_film(conn, title="Alien", year=1979, justwatch_id="tm99")
     resolved = h.resolve_ref("tmdb:348", title="Alien", year=1979, justwatch_id="tm99")
     assert resolved == existing
-    with h._db() as conn:
+    with h.database.connect() as conn:
         rows = conn.execute("SELECT id, tmdb_id FROM film").fetchall()
     assert [(r["id"], r["tmdb_id"]) for r in rows] == [(existing, 348)]

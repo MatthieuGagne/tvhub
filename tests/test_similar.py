@@ -9,12 +9,12 @@ from fastapi.testclient import TestClient
 
 from fake_embedder import FakeEmbedder
 from fake_roku import FakeRoku
+from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from test_recommend import make_details
 from tvhub import db, library
 from tvhub.api import create_app
-from tvhub.core import Hub
 from tvhub.justwatch import JustWatchError
 from tvhub.letterboxd import Letterboxd
 from tvhub.models import LogRequest, SearchHit, StreamOffer
@@ -59,12 +59,12 @@ def make_meta(tmdb_id: int, keyword: int = 1) -> library.FilmMeta:
 def make_client(tmp_path: Path, *, justwatch=None):
     tmdb = StubTmdb()
     fake = FakeRoku()
-    hub = Hub(
+    hub = build_hub(
         tmp_path / "t.db",
-        Letterboxd(lambda args: ""),
-        justwatch or StubJustWatch(),
-        lambda: Roku("x", transport=fake.transport),
         ["tubi"],
+        letterboxd=Letterboxd(lambda args: ""),
+        justwatch=justwatch or StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport),
         now=lambda: NOW,
         sleep=lambda s: None,
         tmdb=tmdb,
@@ -103,7 +103,7 @@ def seed_neighbors(conn, source_tmdb: int, crowd=(), content=()) -> None:
 
 def test_unseen_film_returns_scored_neighbours_and_loved_diary_films(tmp_path: Path) -> None:
     client, hub, _ = make_client(tmp_path)
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         source = add_film(conn, 500)
         film_ids = {}
         for tmdb_id in range(201, 216):
@@ -137,7 +137,7 @@ def test_unseen_film_returns_scored_neighbours_and_loved_diary_films(tmp_path: P
 
 def test_seen_film_has_no_loved_block(tmp_path: Path) -> None:
     client, hub, _ = make_client(tmp_path)
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         source = add_film(conn, 500, rating=5.0)
         for tmdb_id in range(201, 206):
             add_film(conn, tmdb_id, rating=5.0 if tmdb_id == 205 else None)
@@ -152,7 +152,7 @@ def test_seen_film_has_no_loved_block(tmp_path: Path) -> None:
 
 def test_seen_and_dismissed_neighbours_are_excluded(tmp_path: Path) -> None:
     client, hub, _ = make_client(tmp_path)
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         source = add_film(conn, 500)
         for tmdb_id in range(201, 206):
             add_film(conn, tmdb_id)
@@ -172,7 +172,7 @@ def test_seen_and_dismissed_neighbours_are_excluded(tmp_path: Path) -> None:
 
 def test_fewer_than_three_neighbours_hides_block_one(tmp_path: Path) -> None:
     client, hub, _ = make_client(tmp_path)
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         source = add_film(conn, 500)
         for tmdb_id in range(201, 205):
             add_film(conn, tmdb_id)
@@ -192,7 +192,7 @@ def test_fewer_than_three_neighbours_hides_block_one(tmp_path: Path) -> None:
 
 def test_no_active_version_returns_empty_without_error(tmp_path: Path) -> None:
     client, hub, _ = make_client(tmp_path)
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         source = add_film(conn, 500)
     response = client.get(f"/api/films/{source}/similar")
     assert response.status_code == 200
@@ -213,7 +213,7 @@ def test_uncached_neighbours_get_justwatch_badges_and_are_cached(tmp_path: Path)
     })
     client, hub, tmdb = make_client(tmp_path, justwatch=jw)
     tmdb.movies[203] = make_details(203, "Film 203", 2000)
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         source = add_film(conn, 500)
         add_film(conn, 201)
         add_film(conn, 202)
@@ -243,7 +243,7 @@ def test_justwatch_failure_is_null_and_no_services_is_empty(tmp_path: Path) -> N
         fail={"Film 202"},
     )
     client, hub, _ = make_client(tmp_path, justwatch=jw)
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         source = add_film(conn, 500)
         for tmdb_id in (201, 202, 203):
             add_film(conn, tmdb_id)
@@ -259,8 +259,8 @@ def test_justwatch_failure_is_null_and_no_services_is_empty(tmp_path: Path) -> N
 def test_brand_new_tmdb_id_is_supported(tmp_path: Path) -> None:
     fake = FakeEmbedder()
     client, hub, tmdb = make_client(tmp_path)
-    hub.neighbors = Neighbors(hub._db, tmdb, lambda: fake)
-    with hub._db() as conn:
+    hub.neighbors = Neighbors(hub.database.connect, tmdb, lambda: fake)
+    with hub.database.connect() as conn:
         source = add_film(conn, 500)
         for tmdb_id in range(201, 205):
             add_film(conn, tmdb_id)
@@ -268,7 +268,7 @@ def test_brand_new_tmdb_id_is_supported(tmp_path: Path) -> None:
     for tmdb_id, keyword in ((500, "zombie"), *((i, "zombie") for i in range(201, 205))):
         tmdb.movies[tmdb_id] = make_details(tmdb_id, f"Film {tmdb_id}", 2020, keywords=((1, keyword),))
     tmdb.recs[500] = [TmdbMovie(i, f"Film {i}", 2020, 7.0, 500, "2020-01-01") for i in range(201, 205)]
-    with hub._db() as conn:
+    with hub.database.connect() as conn:
         version = art.create_version(conn, NOW)
         vectors = FakeEmbedder().embed([
             film_text(library.FilmMeta.from_details(tmdb.movies[i])) for i in range(201, 205)

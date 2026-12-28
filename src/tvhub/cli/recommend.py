@@ -2,8 +2,8 @@
 
 import argparse
 
+from .. import wiring
 from ..config import Config
-from .common import make_hub
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -30,14 +30,14 @@ def _print(body: dict) -> None:
 
 
 def _refresh(config: Config, args: argparse.Namespace) -> None:
-    hub = make_hub(config)
+    hub = wiring.hub(config, sandbox=args.sandbox)
     hub.startup()
     body = hub.refresh_recommendations()
     _print(body)
 
 
 def _show(config: Config, args: argparse.Namespace) -> None:
-    hub = make_hub(config)
+    hub = wiring.hub(config, sandbox=args.sandbox)
     body = hub.recommendations()
     if body.get("status") == "failed" and body.get("last_error"):
         print(f"Last refresh failed: {body['last_error']}")

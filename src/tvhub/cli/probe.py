@@ -3,10 +3,10 @@
 import argparse
 import time
 
+from .. import wiring
 from ..config import Config
 from ..playback import press_post_launch_key, wait_for_channel
 from ..roku import Roku, RokuError, discover
-from .common import make_roku
 
 POLL_INTERVAL_S = 2.0
 KEY_INTERVAL_S = 0.5
@@ -44,7 +44,7 @@ def _discover(config: Config, args: argparse.Namespace) -> None:
 
 
 def _info(config: Config, args: argparse.Namespace) -> None:
-    roku = make_roku(config)
+    roku = wiring.roku(config)
     info = roku.device_info()
     for key in ("model-name", "friendly-device-name", "software-version", "software-build"):
         print(f"{key}: {info.get(key, '?')}")
@@ -67,7 +67,7 @@ def _poll(roku: Roku, seconds: int) -> None:
 
 
 def _launch(config: Config, args: argparse.Namespace) -> None:
-    roku = make_roku(config)
+    roku = wiring.roku(config)
     params = {"contentId": args.content_id, "mediaType": args.media_type} if args.content_id else None
     roku.launch(args.channel, params)
     print(f"launched {args.channel} {params or ''}")
@@ -85,7 +85,7 @@ def _launch(config: Config, args: argparse.Namespace) -> None:
 
 
 def _keys(config: Config, args: argparse.Namespace) -> None:
-    roku = make_roku(config)
+    roku = wiring.roku(config)
     for key in args.keys:
         roku.keypress(key)
         print(f"pressed {key}")
@@ -93,4 +93,4 @@ def _keys(config: Config, args: argparse.Namespace) -> None:
 
 
 def _watch(config: Config, args: argparse.Namespace) -> None:
-    _poll(make_roku(config), args.seconds)
+    _poll(wiring.roku(config), args.seconds)

@@ -13,10 +13,22 @@ from .common import EXPECTED_ERRORS
 COMMANDS = (probe, letterboxd, jw, play, recommend, reco, serve, films, diary, playlist, seen)
 
 
+SANDBOX_HELP = "use the Sandbox (<db_path stem>.sandbox.db next to db_path), never the Live database"
+
+
+class _SandboxParser(argparse.ArgumentParser):
+    """Every subcommand parser accepts --sandbox; an omitted flag keeps the value parsed above it."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.add_argument("--sandbox", action="store_true", default=argparse.SUPPRESS, help=SANDBOX_HELP)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="tvhub")
     parser.add_argument("--config", type=Path, default=Path(os.environ.get("TVHUB_CONFIG", "config.toml")))
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    parser.add_argument("--sandbox", action="store_true", help=SANDBOX_HELP)
+    sub = parser.add_subparsers(dest="cmd", required=True, parser_class=_SandboxParser)
     for command in COMMANDS:
         command.register(sub)
     args = parser.parse_args(argv)

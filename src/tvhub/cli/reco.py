@@ -5,9 +5,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import db
+from .. import wiring
 from ..config import Config
-from .common import make_tmdb
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -32,13 +31,10 @@ def _eval(config: Config, args: argparse.Namespace) -> None:
         v2_scorer,
     )
 
-    conn = db.connect(config.db_path, config.turso)
-    try:
+    with wiring.database(config, sandbox=args.sandbox).connect() as conn:
         history = load_history(conn)
         catalog = load_catalog(conn)
         refills = library.refill_candidates(conn)
-    finally:
-        conn.close()
     m = evaluate(history, catalog, v2_scorer)
     overlap = pool_overlap(refills)
     print(f"v2 baseline — {m.positives} held-out hits ({N_FOLDS}-fold, {NEGATIVES} sampled unseen films each)")
@@ -58,12 +54,9 @@ def _build(config: Config, args: argparse.Namespace) -> None:
     from ..reco.embed import FastEmbedder
 
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    conn = db.connect(config.db_path, config.turso)
-    try:
+    with wiring.database(config, sandbox=args.sandbox).connect() as conn:
         with tempfile.TemporaryDirectory() as tmp:
             path = args.movielens or download_movielens(Path(tmp) / "ml-32m.zip")
-            report = build(conn, make_tmdb(config), FastEmbedder(), path, now)
-    finally:
-        conn.close()
+            report = build(conn, wiring.tmdb(config), FastEmbedder(), path, now)
     print(f"version {report.version}: {report.crowd_films} crowd, {report.content_films} content, "
           f"{report.fetched} fetched from TMDB")

@@ -1,6 +1,8 @@
 import sqlite3
 import threading
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -523,6 +525,32 @@ def connect(path: Path, turso: TursoConfig | None = None) -> "sqlite3.Connection
         init_schema(conn)
         _schema_ready.add(key)
     return conn
+
+
+@dataclass(frozen=True)
+class Database:
+    """A database target: the Live database or the Sandbox (see GLOSSARY.md)."""
+
+    path: Path
+    turso: TursoConfig | None = None
+    sandbox: bool = False
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        """A connection that commits when the block ends cleanly, rolls back otherwise, and closes."""
+        conn = connect(self.path, self.turso)
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    def describe(self) -> str:
+        if self.sandbox:
+            return f"the Sandbox ({self.path})"
+        if self.turso is not None:
+            return f"the Live database (Turso {self.turso.url})"
+        return f"the Live database ({self.path})"
 
 
 class Row:

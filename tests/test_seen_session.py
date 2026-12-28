@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from stub_tmdb import StubTmdb
-from tvhub import db, library, seen_session
-from tvhub.cli import films, main
+from tvhub import db, library, seen_session, wiring
+from tvhub.cli import main
 from tvhub.tmdb import TmdbDetails, TmdbError, TmdbMovie
 
 NOW = datetime(2026, 12, 19, 20, 30, tzinfo=timezone.utc)
@@ -259,7 +259,7 @@ def write_config(tmp_path: Path) -> str:
 
 
 def run_cli(monkeypatch: pytest.MonkeyPatch, tmdb: StubTmdb, cfg: str, *argv: str) -> None:
-    monkeypatch.setattr(films, "make_tmdb", lambda config: tmdb)
+    monkeypatch.setattr(wiring, "tmdb", lambda config: tmdb)
     main(["--config", cfg, *argv])
 
 
