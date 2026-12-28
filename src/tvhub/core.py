@@ -34,7 +34,7 @@ from .models import (
     dump_offers,
     load_offers,
 )
-from .playback import Playback, launch_params
+from .playback import Launch, LaunchTarget, Playback, launch_params
 from .recommend import RecommendationEngine
 from .remote import Remote
 from .resolver import (
@@ -472,6 +472,9 @@ class Hub:
         }
 
     # --- playback ------------------------------------------------------------
+
+    def start(self, target: LaunchTarget) -> Launch:
+        return self._playback.start(target)
 
     def play(self, film_id: int, service_id: str, kind: PlanKind) -> tuple[int, Plan]:
         return self._playback.play(film_id, service_id, kind)
