@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
+import lightgbm as lgb
 import pytest
 
 from stub_justwatch import StubJustWatch
@@ -14,6 +15,9 @@ from tvhub import db, library
 from tvhub.config import RecommendConfig
 from tvhub.deepseek import DeepSeekError
 from tvhub.models import LogRequest, SearchHit, StreamOffer
+from tvhub.reco import artifacts as art
+from tvhub.reco import ranker as reco_ranker
+from tvhub.reco.features import FEATURE_NAMES, Profile, film_features
 from tvhub.reco.neighbors import NeighborSet
 from tvhub.reco.retrieve import NEIGHBOUR_SEEDS
 from tvhub.recommend import (
@@ -22,7 +26,6 @@ from tvhub.recommend import (
     RecommendationEngine,
     parse_proposals,
     parse_ranking,
-    rank_score,
     resolve_pick,
     titles_match,
 )
@@ -82,19 +85,11 @@ def test_parse_proposals_missing_list_raises():
         parse_proposals({"proposals": "nope"})
 
 
-def test_rank_score_bounds():
-    assert (rank_score(1, 4), rank_score(4, 4), rank_score(1, 1)) == (100.0, 0.0, 100.0)
-    assert rank_score(2, 4) == pytest.approx(100.0 * (1 - 1 / 3))
-
-
-def test_candidate_code_score_clamps_and_blends_rank():
+def test_candidate_score_is_its_taste_score():
     meta = library.FilmMeta(1, (), (), (), (), "1990-01-01", 7.0, 500)
-    ranked = Candidate(1, "A", 1990, meta, "gem", "tmdb", 80.0, 15.0, 60.0, "r")
-    assert ranked.code_score == 95.0
-    assert ranked.score == 77.5
-    clamped = Candidate(1, "A", 1990, meta, "gem", "tmdb", 95.0, 15.0, None, "")
-    assert clamped.code_score == 100.0
-    assert clamped.score == 100.0
+    candidate = Candidate(1, "A", 1990, meta, "gem", "tmdb", 80.06, "r")
+    assert candidate.code_score == 80.06
+    assert candidate.score == 80.1
 
 
 TUBI = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1")
@@ -283,6 +278,22 @@ def batch_stats(result: dict) -> dict:
     return stats
 
 
+def store_ranker(db_path: Path, now: str) -> str:
+    rows = [([1.0, 0.0] + [0.0] * (len(FEATURE_NAMES) - 2), 1, 1.0) for _ in range(20)]
+    rows += [([0.0, 1.0] + [0.0] * (len(FEATURE_NAMES) - 2), 0, 1.0) for _ in range(20)]
+    model = reco_ranker.train(rows).model_to_string()
+    conn = db.connect(db_path)
+    try:
+        with conn:
+            version = conn.execute(
+                "INSERT INTO reco_version (created_at) VALUES (?)", (now,)
+            ).lastrowid
+        art.put_model(conn, int(version), model, {"ndcg": 0.5, "hit_rate": 0.5}, now)
+    finally:
+        conn.close()
+    return model
+
+
 class FakeNeighbors:
     def __init__(self, by_film):
         self.by_film, self.calls = by_film, []
@@ -355,18 +366,17 @@ def test_refresh_fills_slots_and_saves_score_parts(tmp_path: Path):
     items = result["items"]
     assert Counter(i["slot"] for i in items) == {"new": 1, "gem": 2, "classic": 1}
     assert [i["title"] for i in items] == ["Hidden Gem", "Second Gem", "Fresh One", "Old Classic"]
-    assert [i["score"] for i in items] == [100.0, 75.0, 50.0, 50.0]
+    assert [i["score"] for i in items] == [100.0, 100.0, 0.0, 0.0]
     assert {i["title"]: i["vote_count"] for i in items} == {
         "Fresh One": 120, "Hidden Gem": 500, "Old Classic": 9000, "Second Gem": 700,
     }
     for item in items:
         assert item["taste_score"] is not None
-        assert item["director_boost"] == 0.0
-        assert item["llm_rank_score"] is not None
+        assert item["director_boost"] is None
+        assert item["llm_rank_score"] is None
+        assert item["ranker_fit"] is None
+        assert item["score"] == round(item["pool_score"], 1)
         assert item["vote_average"] is not None
-    assert {i["title"]: i["llm_rank_score"] for i in items} == {
-        "Fresh One": 100.0, "Hidden Gem": 100.0, "Second Gem": 50.0, "Old Classic": 100.0,
-    }
     stats = batch_stats(result)
     assert stats["slots"] == {"new": 1, "gem": 2, "classic": 1}
     assert stats["degraded"] is False
@@ -397,7 +407,8 @@ def test_unavailable_shortlist_falls_through_to_unranked_candidates(tmp_path: Pa
     assert result["batch"]["status"] == "ok"
     [item] = result["items"]
     assert item["title"] in {"Gem 3", "Gem 4"}
-    assert item["llm_rank_score"] == 0.0
+    assert item["llm_rank_score"] is None
+    assert item["reason"] == "Directed by Dir · crime, drama"
     assert batch_stats(result)["drops"]["unavailable"] == 3
 
 
@@ -428,7 +439,8 @@ def test_loved_film_label_needs_two_shared_keywords_and_adds_no_boost(tmp_path: 
     items = {i["title"]: i for i in engine.refresh()["items"]}
     assert items["Close Kin"]["reason"] == "Because you loved Lost Highway · a"
     assert items["Loose Kin"]["reason"] == "b"
-    assert all(i["director_boost"] == 0.0 for i in items.values())
+    assert all(i["director_boost"] is None for i in items.values())
+    assert all(i["score"] == round(i["pool_score"], 1) for i in items.values())
 
 
 def test_deepseek_down_still_builds_batch_with_note(tmp_path: Path):
@@ -442,6 +454,112 @@ def test_deepseek_down_still_builds_batch_with_note(tmp_path: Path):
     assert all(i["llm_rank_score"] is None for i in result["items"])
     assert all(i["reason"].startswith("Directed by Dir · crime, drama") for i in result["items"])
     assert batch_stats(result)["degraded"] is True
+
+
+def test_deepseek_ranking_order_changes_only_reasons_not_scores(tmp_path: Path):
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        chunk_size=2, pool_floor=2,
+    )
+
+    def run(base: Path, ranking: list[dict]) -> dict[str, dict]:
+        base.mkdir()
+        tmdb = setup_tmdb()
+        llm = FakeLLM([
+            {"proposals": []},
+            {"ranking": {"new": [], "gem": ranking, "classic": []}},
+        ])
+        engine, _, _ = make_engine(base, llm, tmdb=tmdb, config=cfg)
+        seed_film(base)
+        return {i["title"]: i for i in engine.refresh()["items"]}
+
+    first = run(tmp_path / "a", [
+        {"id": 101, "reason": "alpha first"},
+        {"id": 102, "reason": "beta second"},
+    ])
+    second = run(tmp_path / "b", [
+        {"id": 102, "reason": "beta first"},
+        {"id": 101, "reason": "alpha second"},
+    ])
+    assert set(first) == set(second) == {"Alpha", "Beta"}
+    for title in first:
+        assert first[title]["score"] == second[title]["score"]
+        assert first[title]["pool_score"] == second[title]["pool_score"]
+        assert first[title]["llm_rank_score"] is None
+        assert first[title]["ranker_fit"] is None
+    assert first["Alpha"]["reason"] == "alpha first"
+    assert second["Alpha"]["reason"] == "alpha second"
+    assert first["Beta"]["reason"] == "beta second"
+    assert second["Beta"]["reason"] == "beta first"
+
+
+def test_deepseek_ranking_failure_keeps_scored_cards_with_code_reasons(tmp_path: Path):
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        chunk_size=2, pool_floor=2,
+    )
+    llm = FakeLLM([{"proposals": []}, DeepSeekError("ranking down")])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=setup_tmdb(), config=cfg)
+    seed_film(tmp_path)
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    assert result["batch"]["note"] == "AI ranking unavailable: ranked by taste only."
+    assert batch_stats(result)["degraded"] is True
+    items = result["items"]
+    assert {i["title"] for i in items} == {"Alpha", "Beta"}
+    for item in items:
+        assert item["llm_rank_score"] is None
+        assert item["reason"] == "Directed by Dir · crime, drama"
+        assert item["score"] == round(item["pool_score"], 1)
+        assert item["ranker_fit"] is None
+
+
+def test_refill_scores_candidates_with_active_ranker_model(tmp_path: Path):
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=2, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        chunk_size=2, pool_floor=2,
+    )
+    llm = FakeLLM([
+        {"proposals": []},
+        {"ranking": {"new": [], "gem": [
+            {"id": 101, "reason": "alpha reason"},
+            {"id": 102, "reason": "beta reason"},
+        ], "classic": []}},
+    ])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=setup_tmdb(), config=cfg)
+    seed_film(tmp_path)
+    model = store_ranker(tmp_path / "r.db", engine.now())
+    result = engine.refresh()
+    assert result["batch"]["status"] == "ok"
+    assert result["batch"]["note"] is None
+    items = result["items"]
+    assert {i["title"] for i in items} == {"Alpha", "Beta"}
+    profile = Profile.from_films(engine._diary_films([]))
+    booster = lgb.Booster(model_str=model)
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        metas = library.get_tmdb_meta(conn, [101, 102], None)
+        neighbors = {tid: art.neighbors(conn, tid) for tid in (101, 102)}
+        saved = {
+            row["tmdb_id"]: row["ranker_fit"]
+            for row in conn.execute(
+                "SELECT i.ranker_fit, f.tmdb_id FROM recommendation_item i "
+                "JOIN film f ON f.id = i.film_id"
+            ).fetchall()
+        }
+    finally:
+        conn.close()
+    by_title = {"Alpha": 101, "Beta": 102}
+    for item in items:
+        tmdb_id = by_title[item["title"]]
+        features = film_features(
+            metas[tmdb_id], profile, neighbors[tmdb_id], this_year=2026
+        )
+        expected = round(100.0 * reco_ranker.predict(booster, [features])[0], 1)
+        assert item["pool_score"] == expected
+        assert item["ranker_fit"] == expected
+        assert item["score"] == expected
+        assert saved[tmdb_id] == expected
 
 
 def test_zero_picks_fails_with_drop_counts(tmp_path: Path):
@@ -975,7 +1093,7 @@ def test_persist_batches_item_and_exclusion_inserts(tmp_path: Path, monkeypatch,
     exclusion_inserts = [sql for sql in final if "INSERT INTO recommendation_exclusion" in sql]
     pool_deletes = [sql for sql in final if "DELETE FROM recommendation_pool" in sql]
     assert len(item_inserts) == 1
-    assert item_inserts[0].count("?") == 18 * count
+    assert item_inserts[0].count("?") == 19 * count
     assert len(exclusion_inserts) == 1
     assert exclusion_inserts[0].count("?") == 4 * count
     assert len(pool_deletes) == 1
@@ -1159,7 +1277,7 @@ def test_refill_banks_available_candidates(tmp_path: Path):
     assert {r["tmdb_id"] for r in rows} == set(tubi_ids)
     for row in rows:
         assert row["available"] == "Tubi"
-        assert row["llm_rank_score"] is not None
+        assert row["llm_rank_score"] is None
         assert row["reason"] == "pool fit"
         assert row["gathered_at"] == "2026-12-20T12:00:00+00:00"
     assert len(jw.search_calls) <= cfg.refill_budget

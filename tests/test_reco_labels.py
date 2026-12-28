@@ -91,7 +91,7 @@ def test_load_training_combines_diary_and_feedback_labels(tmp_path):
                         position=pos, film_id=fid, title=title, year=1990, poster_url=None,
                         available=None, source="tmdb", score=50.0, pool_score=None, llm_confidence=None,
                         reason="r", slot="gem", taste_score=50.0, director_boost=0.0,
-                        llm_rank_score=None, vote_average=7.0, vote_count=500,
+                        llm_rank_score=None, vote_average=7.0, vote_count=500, ranker_fit=None,
                     )
                 )
             library.add_recommendation_items(conn, batch, items)

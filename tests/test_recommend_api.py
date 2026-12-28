@@ -14,6 +14,9 @@ from tvhub.config import RecommendConfig
 from tvhub.deepseek import DeepSeekClient
 from tvhub.letterboxd import Letterboxd
 from tvhub.models import LogRequest, SearchHit, StreamOffer
+from tvhub.reco import artifacts as art
+from tvhub.reco import ranker as reco_ranker
+from tvhub.reco.features import FEATURE_NAMES
 from tvhub.roku import Roku
 from tvhub.tmdb import TmdbDetails, TmdbMovie
 
@@ -171,13 +174,43 @@ def test_recommendations_include_slots_and_stats(tmp_path: Path) -> None:
     alpha = body["items"][0]
     assert alpha["slot"] == "gem"
     assert alpha["taste_score"] is not None
-    assert alpha["llm_rank_score"] is not None
+    assert alpha["llm_rank_score"] is None
+    assert alpha["ranker_fit"] is None
     assert alpha["vote_average"] == 8.5
     assert alpha["vote_count"] == 600
     stats = body["batch"]["stats"]
     assert isinstance(stats, dict)
     assert isinstance(stats["drops"], dict)
     assert stats["degraded"] is False
+
+
+def test_recommendations_expose_ranker_fit_when_model_active(tmp_path: Path) -> None:
+    logged: list[list[str]] = []
+    client = make_client(tmp_path, FakeLLM(RESPONSES), logged)
+    rows = [([1.0, 0.0] + [0.0] * (len(FEATURE_NAMES) - 2), 1, 1.0) for _ in range(20)]
+    rows += [([0.0, 1.0] + [0.0] * (len(FEATURE_NAMES) - 2), 0, 1.0) for _ in range(20)]
+    model = reco_ranker.train(rows).model_to_string()
+    conn = db.connect(tmp_path / "t.db")
+    try:
+        with conn:
+            version = conn.execute(
+                "INSERT INTO reco_version (created_at) VALUES (?)",
+                ("2026-12-20T00:00:00+00:00",),
+            ).lastrowid
+        art.put_model(
+            conn, int(version), model, {"ndcg": 0.5, "hit_rate": 0.5},
+            "2026-12-20T00:00:00+00:00",
+        )
+    finally:
+        conn.close()
+    client.post("/api/recommendations/refresh")
+    body = client.get("/api/recommendations").json()
+    assert len(body["items"]) == 2
+    for item in body["items"]:
+        assert "ranker_fit" in item
+        assert item["ranker_fit"] is not None
+        assert item["ranker_fit"] == item["pool_score"]
+        assert item["score"] == round(item["ranker_fit"], 1)
 
 
 def test_feedback_not_seen_moves_item_to_maybe_later(tmp_path: Path) -> None:

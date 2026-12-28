@@ -1088,6 +1088,7 @@ class ItemRow(NamedTuple):
     llm_rank_score: float | None
     vote_average: float | None
     vote_count: int | None
+    ranker_fit: float | None
 
 
 _RECOMMENDATION_ITEM_CHUNK_ROWS = 100
@@ -1095,7 +1096,7 @@ _RECOMMENDATION_ITEM_CHUNK_ROWS = 100
 _INSERT_RECOMMENDATION_ITEM = """INSERT INTO recommendation_item
     (batch_id, position, film_id, title, year, poster_url, available,
      source, score, pool_score, llm_confidence, reason,
-     slot, taste_score, director_boost, llm_rank_score, vote_average, vote_count)
+     slot, taste_score, director_boost, llm_rank_score, vote_average, vote_count, ranker_fit)
     VALUES {rows}"""
 
 
@@ -1105,7 +1106,7 @@ def add_recommendation_items(
     """Insert a batch's items in chunked multi-row statements (one round trip per chunk on Turso)."""
     for start in range(0, len(rows), _RECOMMENDATION_ITEM_CHUNK_ROWS):
         chunk = rows[start : start + _RECOMMENDATION_ITEM_CHUNK_ROWS]
-        placeholders = ", ".join(["(" + ", ".join(["?"] * 18) + ")"] * len(chunk))
+        placeholders = ", ".join(["(" + ", ".join(["?"] * 19) + ")"] * len(chunk))
         conn.execute(
             _INSERT_RECOMMENDATION_ITEM.format(rows=placeholders),
             [value for row in chunk for value in (batch_id, *row)],
