@@ -1,9 +1,10 @@
 """Weekly job: MovieLens crowd neighbours + content neighbours, written as a new active version."""
 
+import json
 import logging
 import sqlite3
-from dataclasses import dataclass
-from datetime import timedelta
+from dataclasses import asdict, dataclass, fields
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +28,69 @@ class BuildReport:
     crowd_films: int
     content_films: int
     fetched: int
+    model: bool = False
+
+
+def _year(now: str) -> int:
+    try:
+        return datetime.fromisoformat(now).year
+    except ValueError:
+        return date.today().year
+
+
+def _active_metrics(conn: sqlite3.Connection):
+    from . import evaluate
+
+    row = art.active_model(conn)
+    if row is None:
+        return None
+    stored = json.loads(row["metrics"])
+    return evaluate.Metrics(**{f.name: stored[f.name] for f in fields(evaluate.Metrics)})
+
+
+def _train_and_gate(conn: sqlite3.Connection, version: int, now: str) -> bool:
+    from . import evaluate, labels, ranker
+    from .features import training_rows_from_labelled
+
+    try:
+        history = evaluate.load_history(conn)
+        labelled = labels.load_training(conn)
+        if not history or not labelled:
+            log.info("ranker: no training history for version %s; skipping model", version)
+            return False
+        ids = art.crowd_catalog(conn)
+        metas = library.get_tmdb_meta(conn, ids)
+        catalog = [metas[i] for i in ids if i in metas]
+        if not catalog:
+            log.warning("ranker: empty crowd catalog for version %s; skipping model", version)
+            return False
+        this_year = _year(now)
+        neighbors_of = lambda i: art.neighbors(conn, i)
+        active = _active_metrics(conn)
+        v2_metrics = evaluate.evaluate(history, catalog, evaluate.v2_scorer)
+        ranker_metrics = evaluate.evaluate(
+            history,
+            catalog,
+            lambda train: ranker.ranker_scorer(train, neighbors_of, this_year=this_year),
+        )
+        passed, reason = ranker.gate(ranker_metrics, v2_metrics, active)
+        if not passed:
+            log.warning("ranker not promoted for version %s: %s", version, reason)
+            return False
+        rows = training_rows_from_labelled(labelled, history, neighbors_of, this_year=this_year)
+        if not rows:
+            log.warning("ranker: no training rows for version %s; skipping model", version)
+            return False
+        booster = ranker.train(rows)
+        metrics = asdict(ranker_metrics)
+        metrics["v2_hit_rate"] = v2_metrics.hit_rate
+        metrics["v2_ndcg"] = v2_metrics.ndcg
+        art.put_model(conn, version, booster.model_to_string(), metrics, now)
+        log.info("ranker promoted for version %s", version)
+        return True
+    except Exception:
+        log.warning("ranker training failed for version %s; keeping previous model", version, exc_info=True)
+        return False
 
 
 def _catalog_metas(conn: sqlite3.Connection, tmdb: Tmdb, ids: list[int], now: str) -> tuple[dict[int, library.FilmMeta], int]:
@@ -88,4 +152,5 @@ def build(
         ((int(i), art.pack_vector(v)) for i, v in zip(ids, vectors)),
         now,
     )
-    return BuildReport(version, len(crowd), len(content), fetched)
+    model = _train_and_gate(conn, version, now)
+    return BuildReport(version, len(crowd), len(content), fetched, model)

@@ -132,3 +132,22 @@ def training_rows(
         )
         rows.append((features, label[0], label[1]))
     return rows
+
+
+def training_rows_from_labelled(
+    labelled: Sequence[tuple[FilmMeta, tuple[int, float]]],
+    profile_films: Sequence[DiaryFilm],
+    neighbors_of: Callable[[int], tuple | None],
+    *,
+    this_year: int,
+) -> list[tuple[list[float], int, float]]:
+    """Training rows for diary and feedback-only labels: diary films stay leave-one-out."""
+    rows = training_rows(profile_films, neighbors_of, this_year=this_year)
+    covered = {f.meta.tmdb_id for f in profile_films if labels.diary_label(f) is not None}
+    profile = Profile.from_films(profile_films)
+    for meta, (target, weight) in labelled:
+        if meta.tmdb_id in covered:
+            continue
+        features = film_features(meta, profile, neighbors_of(meta.tmdb_id), this_year=this_year)
+        rows.append((features, target, weight))
+    return rows

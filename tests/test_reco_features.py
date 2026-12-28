@@ -1,6 +1,12 @@
 import math
 from tvhub.library import FilmMeta
-from tvhub.reco.features import FEATURE_NAMES, Profile, film_features, training_rows
+from tvhub.reco.features import (
+    FEATURE_NAMES,
+    Profile,
+    film_features,
+    training_rows,
+    training_rows_from_labelled,
+)
 from tvhub.taste import DiaryFilm
 
 
@@ -36,3 +42,19 @@ def test_leave_one_out_never_uses_own_rating():
         (x != x and y != y) or x == y for x, y in zip(rows_a[0][0], rows_b[0][0])
     )
     assert rows_a[0][1:] == (1, 1.5) and rows_b[0][1:] == (0, 1.0)
+
+
+def test_training_rows_from_labelled_keeps_leave_one_out_and_uses_full_profile_for_feedback():
+    films = [DiaryFilm(meta(1), 5.0, False), DiaryFilm(meta(2), 2.0, False)]
+    neighbors = {1: ([(2, 0.9)], []), 2: ([(1, 0.9)], [])}
+
+    def neighbors_of(tmdb_id):
+        return ([(1, 0.8)], []) if tmdb_id == 3 else neighbors.get(tmdb_id)
+
+    labelled = [(meta(1), (1, 1.5)), (meta(2), (0, 1.0)), (meta(3), (0, 1.0))]
+    rows = training_rows_from_labelled(labelled, films, neighbors_of, this_year=2026)
+    assert rows[:2] == training_rows(films, neighbors_of, this_year=2026)
+    feedback = rows[2]
+    assert feedback[1:] == (0, 1.0)
+    idx = {name: i for i, name in enumerate(FEATURE_NAMES)}
+    assert feedback[0][idx["crowd_pos_max"]] == 0.8
