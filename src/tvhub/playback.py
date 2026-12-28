@@ -202,11 +202,6 @@ class Playback:
 
         return Launch(plan=plan, session_id=session_id, action=None, finish=finish)
 
-    def play(self, film_id: int, service_id: str, kind: PlanKind) -> tuple[int, Plan]:
-        launch = self.start(FilmTarget(film_id, service_id, kind))
-        assert launch.session_id is not None
-        return launch.session_id, launch.plan
-
     def ecp_action(self, plan: Plan, *, verify: bool = True) -> dict:
         """What the phone sends to the Roku for `plan`, with every timing the phone needs."""
         post = None

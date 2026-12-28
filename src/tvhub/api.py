@@ -17,6 +17,7 @@ from .justwatch import JustWatchError
 from .letterboxd import LbdError, LbdMissing
 from .library import PlaylistSort
 from .models import LogRequest
+from .playback import FilmTarget, Launch, TouTvTarget, YouTubeTarget
 from .roku import RokuControlDisabled, RokuError, RokuUnreachable
 from .tmdb import TmdbError, TmdbNotFound, TmdbUnavailable
 from .toutv import TouTvError
@@ -27,6 +28,12 @@ def _page_limit(limit: int | None, maximum: int) -> int:
     if limit is None:
         return 30
     return min(max(limit, 1), maximum)
+
+
+def _launch_response(launch: Launch, background: BackgroundTasks) -> dict:
+    if launch.finish is not None:
+        background.add_task(launch.finish)
+    return {"plan": launch.plan, "session_id": launch.session_id, "action": launch.action}
 
 
 class PlayBody(BaseModel):
@@ -189,12 +196,9 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
 
     @app.post("/api/films/{film_id}/play")
     def play(film_id: int, body: PlayBody, background: BackgroundTasks) -> dict:
-        session_id, plan = hub.play(film_id, body.service_id, body.kind)
-        if hub.remote:
-            return {"session_id": session_id, "plan": plan, "action": hub.ecp_action(plan)}
-        background.add_task(hub.post_launch, plan)
-        background.add_task(hub.verify_launch, session_id, plan)
-        return {"session_id": session_id, "plan": plan}
+        return _launch_response(
+            hub.start(FilmTarget(film_id, body.service_id, body.kind)), background
+        )
 
     @app.get("/api/sessions/current")
     def current_sessions() -> dict:
@@ -332,8 +336,10 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.refresh_toutv_titles()
 
     @app.post("/api/toutv/titles/{kind}/{slug}/launch")
-    def toutv_launch(kind: Literal["film", "serie"], slug: str) -> dict:
-        return hub.launch_toutv(kind, slug)
+    def toutv_launch(
+        kind: Literal["film", "serie"], slug: str, background: BackgroundTasks
+    ) -> dict:
+        return _launch_response(hub.start(TouTvTarget(kind, slug)), background)
 
     @app.get("/api/youtube/search")
     def youtube_search(q: str = "", cursor: str | None = None, limit: int | None = None) -> dict:
@@ -341,10 +347,7 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
 
     @app.post("/api/youtube/videos/{video_id}/launch")
     def youtube_launch(video_id: str, background: BackgroundTasks) -> dict:
-        result = hub.launch_youtube(video_id)
-        if not hub.remote:
-            background.add_task(hub.post_launch, result.pop("plan"))
-        return result
+        return _launch_response(hub.start(YouTubeTarget(video_id)), background)
 
     @app.get("/api/devices")
     def devices() -> list[dict]:

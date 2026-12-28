@@ -6,7 +6,8 @@ from fake_roku import FakeRoku
 from hubs import build_hub, no_lbd
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
-from tvhub import library
+from tvhub import library, wiring
+from tvhub.cli import main
 from tvhub.cli.common import resolve_cli_ref
 from tvhub.letterboxd import Letterboxd
 from tvhub.models import SearchHit
@@ -86,3 +87,44 @@ def test_resolve_cli_ref_passes_justwatch_hint(env) -> None:
     with hub.database.connect() as conn:
         rows = conn.execute("SELECT id, tmdb_id FROM film").fetchall()
     assert [(r["id"], r["tmdb_id"]) for r in rows] == [(existing, 348)]
+
+
+def _cli_play_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str):
+    fake = FakeRoku()
+    hub = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(no_lbd), justwatch=StubJustWatch(),
+        roku=lambda: Roku("x", transport=fake.transport), sleep=lambda s: None, roku_mode=mode,
+    )
+    hub.startup()
+    with hub.database.connect() as conn:
+        library.find_or_create_film(
+            conn, title="Night of the Living Dead", year=1968, tmdb_id=10331,
+            letterboxd_slug="night-of-the-living-dead",
+        )
+    hub.film_detail("tmdb:10331")
+    monkeypatch.setattr(wiring, "hub", lambda config, sandbox: hub)
+    config = tmp_path / "config.toml"
+    config.write_text(f'db_path = "{(tmp_path / "t.db").as_posix()}"\n', encoding="utf-8")
+    return hub, fake, config
+
+
+def test_play_cli_direct_launches_and_verifies(tmp_path: Path, monkeypatch, capsys) -> None:
+    hub, fake, config = _cli_play_fixture(tmp_path, monkeypatch, "direct")
+    fake.state = "play"
+    fake.calls.clear()
+    main(["--config", str(config), "--sandbox", "play", "tmdb:10331"])
+    assert "playing ✓" in capsys.readouterr().out
+    assert ("POST", "/launch/41468?contentId=675222&mediaType=movie") in fake.calls
+    assert hub.current_sessions()["open"]["launch_check"] == "ok"
+
+
+def test_play_cli_remote_does_not_touch_the_tv_or_record_a_check(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    hub, fake, config = _cli_play_fixture(tmp_path, monkeypatch, "remote")
+    fake.calls.clear()
+    main(["--config", str(config), "--sandbox", "play", "tmdb:10331"])
+    out = capsys.readouterr().out
+    assert "remote" in out and "phone" in out
+    assert fake.calls == []
+    assert hub.current_sessions()["open"]["launch_check"] == "pending"
