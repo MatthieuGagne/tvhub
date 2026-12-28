@@ -443,11 +443,7 @@ def _migrate_v16(conn: Any) -> None:
 
 
 def _migrate_v17(conn: Any) -> None:
-    """Log each refill's gathered TMDB ids, before exclusions, to measure pool freshness (#188)."""
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS recommendation_refill "
-        "(id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, candidates TEXT NOT NULL)"
-    )
+    """Log each refill's gathered TMDB ids, before exclusions, to measure pool freshness (#188); table comes from SCHEMA."""
     conn.execute("UPDATE schema_version SET version = 17")
 
 

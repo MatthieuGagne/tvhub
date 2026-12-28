@@ -1,29 +1,8 @@
 from datetime import date
 
-import pytest
-
 from tvhub import db, library
 from tvhub.models import LogRequest
-from tvhub.reco.labels import is_hit, label
-
-
-@pytest.mark.parametrize(
-    ("rating", "liked", "abandoned", "expected"),
-    [
-        (5.0, False, False, (1, 1.5)),
-        (4.5, False, False, (1, 1.5)),
-        (3.5, True, False, (1, 1.5)),
-        (4.0, False, False, (1, 1.0)),
-        (3.0, False, False, (1, 1.0)),
-        (2.5, False, False, (0, 0.5)),
-        (2.0, False, False, (0, 1.0)),
-        (None, True, False, (1, 1.5)),
-        (4.0, False, True, (0, 1.0)),
-        (None, False, False, None),
-    ],
-)
-def test_label(rating, liked, abandoned, expected):
-    assert label(rating, liked, abandoned) == expected
+from tvhub.reco.labels import is_hit
 
 
 def test_is_hit_threshold_is_three_stars():

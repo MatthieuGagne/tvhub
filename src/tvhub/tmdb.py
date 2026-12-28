@@ -2,6 +2,8 @@
 
 import logging
 import re
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
@@ -9,8 +11,11 @@ import httpx
 
 from .ratelimit import RateLimiter
 
+log = logging.getLogger(__name__)
+
 BASE_URL = "https://api.themoviedb.org/3"
 TIMEOUT_S = 15.0
+META_WORKERS = 8
 CAST_LIMIT = 5
 # Trailer choice: official English, official French, then anything else.
 TRAILER_LANGUAGES = ("en", "fr")
@@ -280,3 +285,27 @@ class Tmdb:
     def search_person(self, name: str) -> int | None:
         results = self._get("/search/person", query=name).get("results") or []
         return int(results[0]["id"]) if results and results[0].get("id") is not None else None
+
+
+def fetch_details(
+    tmdb: Tmdb,
+    tmdb_ids: Iterable[int],
+    *,
+    on_error: Callable[[int, TmdbError], None] | None = None,
+) -> dict[int, TmdbDetails]:
+    """Fetch TMDB details concurrently; log and skip failures (or pass them to `on_error`)."""
+    ids = list(dict.fromkeys(tmdb_ids))
+    if not ids:
+        return {}
+
+    def fetch(tmdb_id: int) -> TmdbDetails | None:
+        try:
+            return tmdb.details(tmdb_id)
+        except TmdbError as e:
+            log.warning("TMDB details %s skipped: %s", tmdb_id, e)
+            if on_error is not None:
+                on_error(tmdb_id, e)
+            return None
+
+    with ThreadPoolExecutor(max_workers=min(META_WORKERS, len(ids))) as executor:
+        return {detail.tmdb_id: detail for detail in executor.map(fetch, ids) if detail is not None}

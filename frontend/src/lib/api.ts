@@ -354,7 +354,6 @@ export const api = {
   },
   filmById: (id: number) => call<FilmDetail>('GET', `/api/films/${id}`),
   filmSimilar: (id: number) => call<FilmSimilar>('GET', `/api/films/${id}/similar`),
-  filmSimilarByTmdb: (tmdbId: number) => call<FilmSimilar>('GET', `/api/films/tmdb/${tmdbId}/similar`),
   search: (q: string, cursor?: string | null) => {
     const p = new URLSearchParams({ q });
     if (cursor) p.set('cursor', cursor);

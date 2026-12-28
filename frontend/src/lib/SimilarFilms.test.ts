@@ -36,7 +36,7 @@ const unseen: FilmSimilar = {
   ],
 };
 
-function render(props: { filmId: number | null; tmdbId: number | null; onopen: (open: unknown) => void }) {
+function render(props: { filmId: number | null; onopen: (open: unknown) => void }) {
   const component = mount(SimilarFilms, { target: document.body, props });
   destroy = () => unmount(component);
   flushSync();
@@ -46,7 +46,7 @@ describe('SimilarFilms', () => {
   it('shows both blocks for an unseen film and opens a tapped neighbour', async () => {
     vi.spyOn(api, 'filmSimilar').mockResolvedValue(unseen);
     const onopen = vi.fn();
-    render({ filmId: 7, tmdbId: 500, onopen });
+    render({ filmId: 7, onopen });
     expect(document.body.textContent).not.toContain('If you like this');
     expect(document.body.textContent).toContain('Finding similar films…');
 
@@ -73,7 +73,7 @@ describe('SimilarFilms', () => {
 
   it('uses the past-tense heading and hides the loved block for a seen film', async () => {
     vi.spyOn(api, 'filmSimilar').mockResolvedValue({ ...unseen, seen: true });
-    render({ filmId: 7, tmdbId: 500, onopen: () => {} });
+    render({ filmId: 7, onopen: () => {} });
 
     await vi.waitFor(() => expect(document.body.textContent).toContain('If you liked this, you could also watch…'));
     expect(document.body.textContent).not.toContain('If you like this, you could also watch…');
@@ -83,7 +83,7 @@ describe('SimilarFilms', () => {
 
   it('hides both blocks when the response has no films', async () => {
     vi.spyOn(api, 'filmSimilar').mockResolvedValue({ seen: false, similar: [], loved: [] });
-    render({ filmId: 7, tmdbId: 500, onopen: () => {} });
+    render({ filmId: 7, onopen: () => {} });
 
     await vi.waitFor(() => expect(api.filmSimilar).toHaveBeenCalledWith(7));
     flushSync();
@@ -91,11 +91,12 @@ describe('SimilarFilms', () => {
     expect(document.body.textContent).not.toContain('loved…');
   });
 
-  it('loads by TMDB id when no film id is known', async () => {
-    const byTmdb = vi.spyOn(api, 'filmSimilarByTmdb').mockResolvedValue(unseen);
-    render({ filmId: null, tmdbId: 500, onopen: () => {} });
+  it('stays idle without a film id', async () => {
+    const byId = vi.spyOn(api, 'filmSimilar').mockResolvedValue(unseen);
+    render({ filmId: null, onopen: () => {} });
 
-    await vi.waitFor(() => expect(byTmdb).toHaveBeenCalledWith(500));
-    await vi.waitFor(() => expect(document.body.textContent).toContain('Alpha'));
+    expect(document.body.textContent).not.toContain('Finding similar films…');
+    await Promise.resolve();
+    expect(byId).not.toHaveBeenCalled();
   });
 });

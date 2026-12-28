@@ -293,6 +293,20 @@ def rank_services(order: Sequence[str], links: list[Link], offered: set[str]) ->
     return direct + open_only
 
 
+def ranked_service_names(
+    order: Sequence[str],
+    links: list[Link],
+    offered: set[str],
+    *,
+    french: set[str] | None = None,
+) -> list[str]:
+    """Display names of the subscribed services ranked for a film, " VF" when French audio."""
+    return [
+        rule_for(service_id).name + (" VF" if french and service_id in french else "")
+        for service_id, _ in rank_services(order, links, offered)
+    ]
+
+
 def build_plans(services: list[ServiceState], links: list[Link], offered: set[str]) -> list[Plan]:
     playable = {s.id: s for s in services if s.subscribed and s.channel_id is not None}
     order = sorted(playable, key=lambda sid: playable[sid].priority)
