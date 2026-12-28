@@ -5,10 +5,7 @@ import pytest
 from tvhub.config import DEFAULT_FAVOURITE_DIRECTORS, Config, RecommendConfig, load_config
 
 
-def test_missing_file_gives_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("TMDB_API_KEY", raising=False)
-    monkeypatch.delenv("YOUTUBE_API_KEY", raising=False)
-    monkeypatch.delenv("YOUTUBE_RELEVANCE_LANGUAGE", raising=False)
+def test_missing_file_gives_defaults(tmp_path: Path) -> None:
     cfg = load_config(tmp_path / "nope.toml", env_file=tmp_path / "none.env")
     assert cfg == Config()
     assert cfg.port == 8765

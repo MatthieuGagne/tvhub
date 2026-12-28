@@ -183,10 +183,6 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     def film_similar(film_id: int) -> dict:
         return hub.similar(film_id)
 
-    @app.get("/api/films/tmdb/{tmdb_id}/similar")
-    def film_similar_by_tmdb(tmdb_id: int) -> dict:
-        return hub.similar(tmdb_id=tmdb_id)
-
     @app.get("/api/search")
     def search(q: str = "", cursor: str | None = None, limit: int | None = None) -> dict:
         return hub.search_paged(q, cursor, _page_limit(limit, 50))

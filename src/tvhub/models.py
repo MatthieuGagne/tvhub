@@ -1,4 +1,6 @@
-from dataclasses import dataclass
+import json
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 from datetime import date
 from typing import Literal
 
@@ -49,6 +51,14 @@ class StreamOffer:
     service_name: str  # JustWatch package clearName
     target_url: str  # the service's own URL for the title
     french_audio: bool = False  # JustWatch lists "fr" audio; False also when JustWatch lists no languages
+
+
+def dump_offers(offers: Sequence[StreamOffer]) -> str:
+    return json.dumps([asdict(offer) for offer in offers])
+
+
+def load_offers(raw: str) -> list[StreamOffer]:
+    return [StreamOffer(**item) for item in json.loads(raw)]
 
 
 RentalKind = Literal["rent", "buy"]

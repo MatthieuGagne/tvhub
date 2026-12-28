@@ -86,6 +86,10 @@ class Config:
     toutv_rate_rps: float = 2.0
 
 
+# Every secret `_secret` reads; tests clear them all so a developer's shell never leaks into a run.
+SECRET_ENV_VARS = ("TMDB_API_KEY", "YOUTUBE_API_KEY", "YOUTUBE_RELEVANCE_LANGUAGE", "TVHUB_API_TOKEN", "TURSO_AUTH_TOKEN")
+
+
 def _secret(name: str, env_file: Path) -> str | None:
     return os.environ.get(name) or read_dotenv(env_file).get(name) or None
 

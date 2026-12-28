@@ -5,7 +5,7 @@ import logging
 import sqlite3
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Literal, NamedTuple
 
 from .models import Link, LogRequest, ServiceState, TouTvKind, TouTvTitle
@@ -15,6 +15,12 @@ from .text import plain
 log = logging.getLogger(__name__)
 
 STUB_FETCHED_AT = "1970-01-01T00:00:00+00:00"
+
+
+def fresh_after(now: str, days: int | timedelta) -> str:
+    delta = days if isinstance(days, timedelta) else timedelta(days=days)
+    return (datetime.fromisoformat(now) - delta).isoformat(timespec="seconds")
+
 
 WATCHLIST = "Watchlist"
 
@@ -157,15 +163,20 @@ def _json_pairs(value: str) -> tuple[tuple[int, str], ...]:
     return tuple((int(i), str(n)) for i, n in json.loads(value))
 
 
-def get_tmdb_meta(conn: sqlite3.Connection, ids: Iterable[int], fresh_after: str) -> dict[int, FilmMeta]:
+def get_tmdb_meta(
+    conn: sqlite3.Connection, ids: Iterable[int], fresh_after: str | None = None
+) -> dict[int, FilmMeta]:
     ids = list(ids)
     out: dict[int, FilmMeta] = {}
     for start in range(0, len(ids), 500):
         chunk = ids[start:start + 500]
-        rows = conn.execute(
-            f"SELECT * FROM tmdb_meta WHERE fetched_at > ? AND tmdb_id IN ({','.join('?' * len(chunk))})",
-            (fresh_after, *chunk),
-        ).fetchall()
+        placeholders = ",".join("?" * len(chunk))
+        if fresh_after is None:
+            sql, params = f"SELECT * FROM tmdb_meta WHERE tmdb_id IN ({placeholders})", chunk
+        else:
+            sql = f"SELECT * FROM tmdb_meta WHERE fetched_at > ? AND tmdb_id IN ({placeholders})"
+            params = [fresh_after, *chunk]
+        rows = conn.execute(sql, params).fetchall()
         for r in rows:
             out[r["tmdb_id"]] = FilmMeta(
                 r["tmdb_id"],
@@ -424,20 +435,8 @@ def count_diary(conn: sqlite3.Connection) -> int:
 
 
 def rated_history(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    """One row per diary film with a tmdb_id: latest non-null rating, liked, abandoned."""
-    return conn.execute(
-        """SELECT f.tmdb_id,
-                  (SELECT d2.rating FROM diary_entry d2
-                    WHERE d2.film_id = f.id AND d2.rating IS NOT NULL
-                      AND d2.lb_sync_state != 'deleted'
-                    ORDER BY d2.watched_date DESC, d2.id DESC LIMIT 1) AS rating,
-                  MAX(d.liked) AS liked,
-                  MAX(CASE WHEN ',' || COALESCE(d.tags, '') || ',' LIKE '%,abandoned,%' THEN 1 ELSE 0 END)
-                    AS abandoned
-           FROM diary_entry d JOIN film f ON f.id = d.film_id
-           WHERE d.lb_sync_state != 'deleted' AND f.tmdb_id IS NOT NULL
-           GROUP BY f.id"""
-    ).fetchall()
+    """Diary films with a tmdb_id: latest non-null rating, liked, abandoned."""
+    return [r for r in watched_films(conn) if r["tmdb_id"] is not None]
 
 
 def watched_films(conn: sqlite3.Connection) -> list[sqlite3.Row]:
@@ -469,6 +468,11 @@ def seed_films(conn: sqlite3.Connection, limit: int) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+_SEEN_FILM_IDS = (
+    "SELECT film_id FROM diary_entry WHERE lb_sync_state != 'deleted' UNION SELECT film_id FROM seen_film"
+)
+
+
 def excluded_film_ids(
     conn: sqlite3.Connection,
     *,
@@ -484,10 +488,7 @@ def excluded_film_ids(
     - include_session_answers: seen-session answers
     - include_recommendation_exclusions_after: the recommender's TTL exclusions, cutoff `now`
     """
-    sources = [
-        "SELECT film_id FROM diary_entry WHERE lb_sync_state != 'deleted'",
-        "SELECT film_id FROM seen_film",
-    ]
+    sources = [_SEEN_FILM_IDS]
     params: list[object] = []
     if include_want:
         sources.append(
@@ -510,9 +511,7 @@ def excluded_film_ids(
 
 def is_seen_film(conn: sqlite3.Connection, film_id: int) -> bool:
     row = conn.execute(
-        "SELECT 1 FROM diary_entry WHERE film_id = ? AND lb_sync_state != 'deleted' "
-        "UNION SELECT 1 FROM seen_film WHERE film_id = ? LIMIT 1",
-        (film_id, film_id),
+        f"SELECT 1 FROM ({_SEEN_FILM_IDS}) WHERE film_id = ? LIMIT 1", (film_id,)
     ).fetchone()
     return row is not None
 
