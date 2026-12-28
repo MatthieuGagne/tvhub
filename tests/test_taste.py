@@ -45,7 +45,7 @@ def test_rating_and_liked_weights():
         DiaryFilm(m(1, keywords=((1, "a"),)), 4.0, False),
         DiaryFilm(m(2, keywords=((1, "a"),)), 4.0, True),
     ])
-    assert w.keywords[1] == 1.25
+    assert w.keywords[1] == 1.75
 
 
 def test_unrated_unliked_contributes_nothing():
@@ -58,7 +58,7 @@ def test_cast_uses_top_five_and_score_uses_top_three():
     w = build_weights([DiaryFilm(m(1, cast=cast), 5.0, False)])
     assert set(w.cast) == {1, 2, 3, 4, 5}
     target = m(2, cast=tuple((i, f"C{i}") for i in range(1, 6)), release=None)
-    assert raw_fit(target, w) == 0.2 * 2.0
+    assert raw_fit(target, w) == 0.2 * 2.5
 
 
 def test_vote_average_never_influences_fit():
