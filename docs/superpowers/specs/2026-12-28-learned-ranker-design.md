@@ -48,7 +48,7 @@ own label never reaches its features.
 | Diary 3–4★ | 1 | 1.0 |
 | Diary 2.5★ | 0 | 0.5 |
 | Diary ≤ 2★ or abandoned | 0 | 1.0 |
-| Card marked Seen with a rating | by rating, as above | |
+| Card marked Seen | 1 | 1.0 (seen_session_answer stores no rating) |
 | Card dismissed "weak fit" | 0 | 1.0 |
 | Dismissed "already known", Maybe later, no feedback | not used | |
 
