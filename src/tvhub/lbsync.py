@@ -3,13 +3,11 @@
 import html
 import json
 import re
-from collections.abc import Callable
-from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import date
 
 from . import identity
-from .letterboxd import LbdNotFound, Letterboxd
+from .letterboxd import LbdNotFound
 from .models import LogRequest
 
 

@@ -671,7 +671,7 @@ def test_log_saves_to_diary_and_finishes_session(env) -> None:
     session_id = start_session(hub, fid)
     calls_before = len(runner.calls)
     result = hub.log(session_id, LogRequest(date(2026, 12, 16), rating=4.0, liked=True))
-    assert result["lb_sync_state"] == "pending"
+    assert result["lb_sync_state"] == "synced"
     assert set(result) == {"diary_entry_id", "lb_sync_state"}
     assert [args[0] for args in runner.calls[calls_before:]] == ["log"]
     assert hub.letterboxd_status()["counts"]["synced"] == 1

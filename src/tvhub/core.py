@@ -605,18 +605,18 @@ class Hub:
             entry_id = watch.record_watch(
                 conn, session["film_id"], req, watch.FromSession(session_id), self.now()
             )
-            result = library.log_result(conn, entry_id)
         self._diary_changed()
-        return result
+        with self._db() as conn:
+            return library.log_result(conn, entry_id)
 
     def log_film(self, film_id: int, req: LogRequest) -> dict:
         with self._db() as conn:
             if library.get_film(conn, film_id) is None:
                 raise NotFound(f"film {film_id}")
             entry_id = watch.record_watch(conn, film_id, req, watch.Manual(), self.now())
-            result = library.log_result(conn, entry_id)
         self._diary_changed()
-        return result
+        with self._db() as conn:
+            return library.log_result(conn, entry_id)
 
     def answer_seen(
         self, tmdb_id: int, status: str, *, rating: float | None = None,

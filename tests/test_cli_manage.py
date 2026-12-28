@@ -82,7 +82,9 @@ def test_destructive_commands_refuse_without_yes(cli, capsys, argv) -> None:
     assert query("SELECT lb_sync_state FROM diary_entry")[0]["lb_sync_state"] == before
 
 
-def test_diary_add_syncs_inline_when_enabled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_diary_add_syncs_inline_when_enabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
     called: list[list[str]] = []
 
     def run(args: list[str]) -> str:
@@ -103,6 +105,7 @@ def test_diary_add_syncs_inline_when_enabled(tmp_path: Path, monkeypatch: pytest
     conn.close()
     main(["--config", str(config), "diary", "add", str(heat)])
     assert any(args[0] == "log" for args in called)
+    assert "synced" in capsys.readouterr().out
     conn = db.connect(tmp_path / "t.db")
     state = conn.execute("SELECT lb_sync_state FROM diary_entry").fetchone()[0]
     conn.close()
