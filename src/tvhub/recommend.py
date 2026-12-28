@@ -941,16 +941,18 @@ class RecommendationEngine:
                 )
                 checked = 0
                 for c in in_slot:
-                    if (
-                        checked >= budget[slot]
-                        or banked_per_slot[slot] >= target[slot]
-                        or len(banked) >= self.config.pool_target
-                    ):
+                    if banked_per_slot[slot] >= target[slot] or len(banked) >= self.config.pool_target:
                         break
                     if c.tmdb_id in used or c.tmdb_id in existing_pool_tmdb:
                         continue
-                    checked += 1
-                    found = self._resolve_for_refill(conn, c, fresh_after)
+                    # The budget caps JustWatch lookups only: cached offers are free, so known-unavailable
+                    # top scorers cannot starve the rest of the slot refill after refill.
+                    cached = self._cached_offers(conn, c, fresh_after)
+                    if cached is None:
+                        if checked >= budget[slot]:
+                            continue
+                        checked += 1
+                    found = cached or self._lookup_offers(conn, c)
                     if found is None:
                         drops["unresolved"] += 1
                         continue
@@ -1007,23 +1009,30 @@ class RecommendationEngine:
             log.warning("no TMDB poster for %s: %s", tmdb_id, e)
             return None
 
-    def _resolve_for_refill(
+    def _cached_offers(
         self, conn: sqlite3.Connection, candidate: Candidate, fresh_after: str
     ) -> tuple[ResolvedFilm, list[StreamOffer]] | None:
+        """Offers from the fresh offer cache, or None when a JustWatch lookup is needed."""
         film = library.get_film_by_tmdb(conn, candidate.tmdb_id)
-        if film is not None and film["justwatch_id"] is not None:
-            raw = library.get_film_offer(conn, film["justwatch_id"], fresh_after)
-            if raw is not None:
-                offers = _load_offers(raw)
-                resolved = ResolvedFilm(
-                    tmdb_id=candidate.tmdb_id,
-                    title=film["title"],
-                    year=film["year"],
-                    justwatch_id=film["justwatch_id"],
-                    available=tuple(sorted(offered_services(offers))),
-                    poster_url=film["poster_url"] or self._fetch_poster(candidate.tmdb_id),
-                )
-                return resolved, offers
+        if film is None or film["justwatch_id"] is None:
+            return None
+        raw = library.get_film_offer(conn, film["justwatch_id"], fresh_after)
+        if raw is None:
+            return None
+        offers = _load_offers(raw)
+        resolved = ResolvedFilm(
+            tmdb_id=candidate.tmdb_id,
+            title=film["title"],
+            year=film["year"],
+            justwatch_id=film["justwatch_id"],
+            available=tuple(sorted(offered_services(offers))),
+            poster_url=film["poster_url"] or self._fetch_poster(candidate.tmdb_id),
+        )
+        return resolved, offers
+
+    def _lookup_offers(
+        self, conn: sqlite3.Connection, candidate: Candidate
+    ) -> tuple[ResolvedFilm, list[StreamOffer]] | None:
         found = _resolve_pick_offers(self.justwatch, candidate.title, candidate.year)
         if found is None:
             return None
@@ -1033,8 +1042,9 @@ class RecommendationEngine:
         poster = self._fetch_poster(candidate.tmdb_id)
         resolved = replace(resolved, poster_url=poster)
         library.put_film_offer(conn, resolved.justwatch_id, _dump_offers(offers), self.now())
-        # Release the write lock before the next JustWatch network call keeps it open.
-        conn.commit()
+        # Link the film row so the next refill reads these offers from cache instead of JustWatch;
+        # this commits, releasing the write lock before the next JustWatch network call.
+        self._film_for(conn, resolved)
         return resolved, list(offers)
 
     def _pool_row(
@@ -1045,21 +1055,7 @@ class RecommendationEngine:
         avail: tuple[str, ...],
         existing_pool: set[int],
     ) -> library.PoolRow | None:
-        film_id = self._film_ids.get(resolved.tmdb_id)
-        if film_id is None:
-            film_id = library.find_or_create_film(
-                conn,
-                title=resolved.title,
-                year=resolved.year,
-                tmdb_id=resolved.tmdb_id,
-                justwatch_id=resolved.justwatch_id,
-                poster_url=resolved.poster_url,
-            )
-            library.set_justwatch_match(conn, film_id, resolved.justwatch_id)
-            if resolved.poster_url is not None:
-                library.set_film_poster(conn, film_id, resolved.poster_url)
-            conn.commit()
-            self._film_ids[resolved.tmdb_id] = film_id
+        film_id = self._film_for(conn, resolved)
         if film_id in existing_pool:
             return None
         if candidate.want is not None:
@@ -1083,6 +1079,25 @@ class RecommendationEngine:
             available=", ".join(rule_for(sid).name for sid in avail) or None,
             gathered_at=self.now(),
         )
+
+    def _film_for(self, conn: sqlite3.Connection, resolved: ResolvedFilm) -> int:
+        """Film row for a resolved film, linked to its JustWatch id so its offers stay cache-reachable."""
+        film_id = self._film_ids.get(resolved.tmdb_id)
+        if film_id is None:
+            film_id = library.find_or_create_film(
+                conn,
+                title=resolved.title,
+                year=resolved.year,
+                tmdb_id=resolved.tmdb_id,
+                justwatch_id=resolved.justwatch_id,
+                poster_url=resolved.poster_url,
+            )
+            library.set_justwatch_match(conn, film_id, resolved.justwatch_id)
+            if resolved.poster_url is not None:
+                library.set_film_poster(conn, film_id, resolved.poster_url)
+            conn.commit()
+            self._film_ids[resolved.tmdb_id] = film_id
+        return film_id
 
     def _ranked_services(
         self, conn: sqlite3.Connection, resolved: ResolvedFilm, offers: list[StreamOffer], subscribed: Sequence[str]

@@ -1606,3 +1606,35 @@ def test_refill_allocates_pool_target_per_slot(tmp_path: Path):
         conn.close()
     assert Counter(r["slot"] for r in rows) == {"new": 1, "gem": 1, "classic": 1}
     assert len(jw.search_calls) <= cfg.refill_budget
+
+
+def test_refill_budget_skips_cached_unavailable_films(tmp_path: Path):
+    """Known-unavailable top scorers come from cache and no longer eat the JustWatch budget."""
+    tmdb = StubTmdb()
+    tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
+    recs = []
+    specs = []
+    for i in range(3):
+        tmdb_id = 410 + i
+        title = f"Gem {i}"
+        recs.append(add_movie(tmdb, tmdb_id, title, 1995, votes=600, release_date="1995-01-01"))
+        specs.append((tmdb_id, title, 1995, (TUBI,) if i == 2 else ()))
+    tmdb.recs[1] = recs
+    jw = FakeJustWatch(jw_hits(*specs))
+    ranking = {"ranking": {"new": [], "gem": [{"id": 412, "reason": "fit"}], "classic": []}}
+    llm = FakeLLM([{"proposals": []}, ranking, {"proposals": []}, ranking])
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=1, slot_classic=0, pool_target=1, chunk_size=1,
+        refill_budget=2, favourite_directors=(), cooldown_days=30,
+    )
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb, justwatch=jw, config=cfg)
+    seed_film(tmp_path)
+    engine._refill()
+    engine._refill()
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        rows = library.pool_films(conn, "2000-01-01")
+    finally:
+        conn.close()
+    assert [r["tmdb_id"] for r in rows] == [412]
+    assert len(jw.search_calls) == 3
