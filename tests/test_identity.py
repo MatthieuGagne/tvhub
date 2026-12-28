@@ -2,7 +2,12 @@ from pathlib import Path
 
 import pytest
 
+from fake_roku import FakeRoku
+from hubs import build_hub, no_lbd
+from stub_justwatch import StubJustWatch
 from tvhub import db, identity, library
+from tvhub.letterboxd import Letterboxd
+from tvhub.roku import Roku
 from tvhub.resolver import RULES
 from tvhub.tmdb import TmdbDetails, TmdbError
 from stub_tmdb import StubTmdb
@@ -84,3 +89,44 @@ def test_resolve_tmdb_outage_uses_hints_and_requires_them(conn) -> None:
         assert (film["title"], film["year"], film["tmdb_id"]) == ("Hinted", 2001, 999)
         with pytest.raises(TmdbError):
             identity.resolve_tmdb(conn, tmdb, 1000, now=NOW)
+
+
+def _hub(tmp_path: Path, jw_id: str | None = "tm1"):
+    tmdb = StubTmdb()
+    tmdb.movies[348] = TmdbDetails(348, "Alien", 1979, 117, "Ridley Scott", None)
+    fake = FakeRoku()
+    h = build_hub(
+        tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(no_lbd),
+        justwatch=StubJustWatch(jw_id=jw_id),
+        roku=lambda: Roku("x", transport=fake.transport), sleep=lambda s: None, tmdb=tmdb,
+    )
+    h.startup()
+    return h, tmdb
+
+
+def test_film_does_not_show_a_justwatch_id_owned_by_another_film(tmp_path: Path) -> None:
+    h, _ = _hub(tmp_path, jw_id="tm1")
+    with h.database.connect() as conn:
+        owner = identity.find_or_create(conn, title="Owner", year=2000, justwatch_id="tm1")
+        fid = identity.find_or_create(conn, title="Alien", year=1979, tmdb_id=348)
+    film = h.film(fid)["film"]
+    assert film["justwatch_id"] is None
+    with h.database.connect() as conn:
+        assert library.get_film(conn, fid)["justwatch_id"] is None
+        assert library.get_film(conn, owner)["justwatch_id"] == "tm1"
+
+
+def test_resolve_ref_creates_and_refetches_through_identity(tmp_path: Path) -> None:
+    h, tmdb = _hub(tmp_path, jw_id=None)
+    fid = h.resolve_ref("tmdb:348", title="Alien", year=1979, justwatch_id="tm99")
+    with h.database.connect() as conn:
+        film = library.get_film(conn, fid)
+    assert (film["title"], film["tmdb_id"], film["justwatch_id"]) == ("Alien", 348, "tm99")
+    assert tmdb.calls == ["details"]
+
+
+def test_answer_seen_still_raises_during_tmdb_outage(tmp_path: Path) -> None:
+    h, tmdb = _hub(tmp_path)
+    tmdb.fail = True
+    with pytest.raises(TmdbError):
+        h.answer_seen(999, "not_seen")
