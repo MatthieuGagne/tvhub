@@ -24,5 +24,12 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v3
       - run: >
           gcloud run deploy tvhub --source . --region northamerica-northeast1 --project ${{ vars.GCP_PROJECT }}
-          --quiet --min-instances 0 --cpu 1 --memory 512Mi --cpu-throttling
+          --quiet --min-instances 0 --cpu 1 --memory 1Gi --cpu-throttling
           --set-secrets TURSO_AUTH_TOKEN=turso-token:latest,DEEPSEEK_API_KEY=deepseek-key:latest,TMDB_API_KEY=tmdb-key:latest,TVHUB_API_TOKEN=app-token:latest,YOUTUBE_API_KEY=youtube-key:latest
+      - run: >
+          IMAGE=$(gcloud run services describe tvhub --region northamerica-northeast1 --project ${{ vars.GCP_PROJECT }}
+          --format='value(spec.template.spec.containers[0].image)') &&
+          gcloud run jobs deploy tvhub-model --image "$IMAGE" --region northamerica-northeast1
+          --project ${{ vars.GCP_PROJECT }} --quiet --cpu 2 --memory 8Gi --task-timeout 3600 --max-retries 0
+          --command tvhub --args=--config,/app/deploy/cloud.config.toml,reco,build
+          --set-secrets TURSO_AUTH_TOKEN=turso-token:latest,TMDB_API_KEY=tmdb-key:latest

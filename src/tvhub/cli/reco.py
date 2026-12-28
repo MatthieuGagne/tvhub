@@ -2,24 +2,32 @@
 
 import argparse
 import sqlite3
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
 
 from .. import db, library
 from ..config import Config
 from ..library import FilmMeta
+from ..reco.build import build
+from ..reco.ease import download_movielens
+from ..reco.embed import FastEmbedder
 from ..reco.evaluate import HistoryFilm, evaluate, pool_overlap, v2_scorer
-
-STALE_OK = "1970-01-01T00:00:00+00:00"
+from .common import make_tmdb
 
 
 def register(sub: argparse._SubParsersAction) -> None:
     reco = sub.add_parser("reco", help="recommendation model tooling")
     rsub = reco.add_subparsers(dest="reco_cmd", required=True)
     rsub.add_parser("eval", help="score the engine on your rated diary").set_defaults(func=_eval)
+    b = rsub.add_parser("build", help="weekly job: build crowd and content neighbours")
+    b.add_argument("--movielens", type=Path, help="local ml-32m.zip (default: download)")
+    b.set_defaults(func=_build)
 
 
 def load_history(conn: sqlite3.Connection) -> list[HistoryFilm]:
     rows = library.rated_history(conn)
-    metas = library.get_tmdb_meta(conn, [r["tmdb_id"] for r in rows], STALE_OK)
+    metas = library.get_tmdb_meta(conn, [r["tmdb_id"] for r in rows], library.STUB_FETCHED_AT)
     return [
         HistoryFilm(metas[r["tmdb_id"]], r["rating"], bool(r["liked"]), bool(r["abandoned"]))
         for r in rows
@@ -29,7 +37,7 @@ def load_history(conn: sqlite3.Connection) -> list[HistoryFilm]:
 
 def load_catalog(conn: sqlite3.Connection) -> list[FilmMeta]:
     ids = [r[0] for r in conn.execute("SELECT tmdb_id FROM tmdb_meta").fetchall()]
-    return list(library.get_tmdb_meta(conn, ids, STALE_OK).values())
+    return list(library.get_tmdb_meta(conn, ids, library.STUB_FETCHED_AT).values())
 
 
 def _eval(config: Config, args: argparse.Namespace) -> None:
@@ -51,3 +59,16 @@ def _eval(config: Config, args: argparse.Namespace) -> None:
         print(f"  pool overlap  n/a ({len(refills)} refill(s) logged, need 2)")
     else:
         print(f"  pool overlap  {overlap:.3f} (last {len(refills)} refills)")
+
+
+def _build(config: Config, args: argparse.Namespace) -> None:
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    conn = db.connect(config.db_path, config.turso)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = args.movielens or download_movielens(Path(tmp) / "ml-32m.zip")
+            report = build(conn, make_tmdb(config), FastEmbedder(), path, now)
+    finally:
+        conn.close()
+    print(f"version {report.version}: {report.crowd_films} crowd, {report.content_films} content, "
+          f"{report.fetched} fetched from TMDB")
