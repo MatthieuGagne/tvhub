@@ -1319,6 +1319,37 @@ def test_no_neighbors_keeps_v2_behaviour(tmp_path: Path):
     assert [row["tmdb_id"] for row in rows] == [300]
 
 
+def test_refill_budget_gates_neighbour_title_fill(tmp_path: Path):
+    class RecordingTmdb(StubTmdb):
+        def __init__(self) -> None:
+            super().__init__()
+            self.detail_ids: list[int] = []
+
+        def details(self, tmdb_id: int):
+            self.detail_ids.append(tmdb_id)
+            return super().details(tmdb_id)
+
+    tmdb = RecordingTmdb()
+    tmdb.movies[10] = make_details(10, "Liked", 1990, votes=1000)
+    add_movie(tmdb, 501, "Neighbour A", 1995, votes=600)
+    add_movie(tmdb, 502, "Neighbour B", 1995, votes=600)
+    llm = FakeLLM([{"proposals": []}])
+    neighbors = FakeNeighbors({10: NeighborSet([(501, 0.9), (502, 0.8)], [])})
+    cfg = RecommendConfig(
+        slot_new=0, slot_gem=1, slot_classic=0, favourite_directors=(), cooldown_days=30,
+        chunk_size=1, pool_floor=1, refill_budget=1,
+    )
+    engine, _, _ = make_engine(
+        tmp_path, llm, tmdb=tmdb, justwatch=FakeJustWatch({}), config=cfg, neighbors=neighbors
+    )
+    seed_film(tmp_path, 10, "Liked", 1990, 4.0)
+    engine._refill()
+
+    # One details call each from _fill_meta; only the budgeted candidate gets a title fill.
+    counts = sorted(tmdb.detail_ids.count(tmdb_id) for tmdb_id in (501, 502))
+    assert counts == [1, 2]
+
+
 def bank_pool(
     tmp_path: Path,
     engine: RecommendationEngine,

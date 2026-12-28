@@ -1021,22 +1021,22 @@ class RecommendationEngine:
                         break
                     if c.tmdb_id in used or c.tmdb_id in existing_pool_tmdb:
                         continue
-                    # The budget caps JustWatch lookups only: cached offers are free, so known-unavailable
-                    # top scorers cannot starve the rest of the slot refill after refill.
+                    # The budget caps JustWatch lookups and neighbour title fills: cached offers are free,
+                    # so known-unavailable top scorers cannot starve the rest of the slot refill.
                     cached = self._cached_offers(conn, c, fresh_after)
-                    if cached is None and not c.title:
-                        titled = self._titled(conn, c)
-                        if titled is None:
-                            drops["unresolved"] += 1
-                            continue
-                        c = titled
-                        if plain(c.title) in excluded_titles:
-                            drops["excluded"] += 1
-                            continue
                     if cached is None:
                         if checked >= budget[slot]:
                             continue
                         checked += 1
+                        if not c.title:
+                            titled = self._titled(conn, c)
+                            if titled is None:
+                                drops["unresolved"] += 1
+                                continue
+                            c = titled
+                            if plain(c.title) in excluded_titles:
+                                drops["excluded"] += 1
+                                continue
                     found = cached or self._lookup_offers(conn, c)
                     if found is None:
                         drops["unresolved"] += 1
