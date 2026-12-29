@@ -6,6 +6,7 @@
   import FilmPanel from './FilmPanel.svelte';
   import { filmOpenFromToutv, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import type { PanelKind } from './filmCard';
+  import { filmByTmdb } from './films.svelte';
   import InfiniteSentinel from './InfiniteSentinel.svelte';
   import PullToRefresh from './PullToRefresh.svelte';
   import { toutvFilmList, toutvSerieList } from './listCache.svelte';
@@ -83,7 +84,7 @@
   async function showPanel(title: TouTvTitle, kind: PanelKind) {
     error = null;
     try {
-      const d = await api.film(`tmdb:${title.tmdb_id}`, { title: title.title, year: title.year });
+      const d = await filmByTmdb(title);
       panel = { filmId: d.film.id, kind, title: title.title };
     } catch (e) {
       error = describe(e);
