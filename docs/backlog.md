@@ -7,6 +7,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Live defects** ||||
+| #285 Make retried POSTs idempotent (`log`, `moveFilm`, `progress`) | #270's abort stops the client, not a POST the backend already received; a retry after a timeout can still apply it twice | M | — |
 | #271 `api.recommendationFeedback` fabricates missing response fields | Masks drift the generated types would catch | S | — |
 | **Quick UX wins** ||||
 | #233 `diary edit` prints `dirty` after it already synced | Stale CLI output: `edit_diary` reads the row before the inline sync; `log` already re-reads | S | — |
