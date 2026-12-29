@@ -241,7 +241,6 @@ def link_resolved_film(conn: sqlite3.Connection, resolved: ResolvedFilm) -> int:
         justwatch_id=resolved.justwatch_id,
         poster_url=resolved.poster_url,
     )
-    identity.attach(conn, film_id, justwatch_id=resolved.justwatch_id)
     if resolved.poster_url is not None:
         library.set_film_poster(conn, film_id, resolved.poster_url)
     return film_id
