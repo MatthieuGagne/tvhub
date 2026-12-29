@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from . import deepseek
 from .deepseek import read_dotenv
 
 RokuMode = Literal["direct", "remote"]
@@ -99,7 +100,8 @@ def _secret(name: str, env_file: Path) -> str | None:
     return os.environ.get(name) or read_dotenv(env_file).get(name) or None
 
 
-def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
+def load_config(path: Path, env_file: Path | None = None) -> Config:
+    env_file = env_file if env_file is not None else deepseek.DOTENV
     if not path.exists():
         return Config(
             tmdb_api_key=_secret("TMDB_API_KEY", env_file),

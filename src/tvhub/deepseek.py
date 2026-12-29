@@ -40,6 +40,10 @@ def _parse_content(content: str) -> Any:
     return value
 
 
+# Where secrets are read from when no env_file is given; tests point it at an empty file.
+DOTENV = Path(".env")
+
+
 def read_dotenv(path: Path) -> dict[str, str]:
     """Parse a simple KEY=VALUE .env file; ignore comments and blank lines."""
     try:
@@ -75,7 +79,7 @@ class DeepSeekClient:
     ) -> None:
         if api_key is None:
             api_key = os.environ.get("DEEPSEEK_API_KEY") or read_dotenv(
-                Path(env_file) if env_file is not None else Path(".env")
+                Path(env_file) if env_file is not None else DOTENV
             ).get("DEEPSEEK_API_KEY")
         self.api_key = api_key
         self.model = model
