@@ -139,6 +139,15 @@ def test_attach_and_progress_endpoints(setup) -> None:
     assert (r.status_code, r.json()["error"]) == (404, "not_found")
 
 
+def test_offers_refresh_starts_and_reports_running(tmp_path: Path) -> None:
+    hub = build_hub(tmp_path / "t.db", justwatch=StubJustWatch())
+    hub.startup()
+    client = TestClient(create_app(hub))
+    assert client.post("/api/offers/refresh").json() == {"status": "started"}
+    hub.start_offer_refresh()
+    assert client.post("/api/offers/refresh").json() == {"status": "running"}
+
+
 def test_play_returns_before_prime_post_launch_finishes(tmp_path: Path) -> None:
     import socket
     import threading

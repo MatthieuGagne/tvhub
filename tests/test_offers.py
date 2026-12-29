@@ -89,5 +89,17 @@ def test_due_lists_a_film_once_when_in_two_playlists_and_the_pool(conn) -> None:
     )
     assert offers.due(conn, NOW, 10) == [offers.DueFilm(film_id, "F", 2000, None, "jwF")]
 
+def test_start_run_refuses_a_live_run_and_fails_a_stale_one(conn) -> None:
+    run_id = offers.start_run(conn, NOW)
+    assert run_id is not None
+    assert offers.start_run(conn, NOW) is None
+    eleven_minutes_later = "2026-12-16T20:11:00+00:00"
+    new_id = offers.start_run(conn, eleven_minutes_later)
+    assert new_id is not None and new_id != run_id
+    row = conn.execute("SELECT status, error FROM offer_refresh WHERE id = ?", (run_id,)).fetchone()
+    assert row["status"] == "failed"
+    assert row["error"] == "refresh interrupted (server stopped)"
+
+
 def test_stored_offers_from_before_available_to_load_with_none() -> None:
     assert load_offers('[{"service_id":"a","service_name":"A","target_url":"u","french_audio":false}]')[0].available_to is None

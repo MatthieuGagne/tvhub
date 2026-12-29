@@ -19,7 +19,7 @@ from . import identity, library, offers as offer_store, play_session, seen_sessi
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
 from .db import Database
 from .errors import Conflict, NotFound
-from .justwatch import JustWatch, JustWatchDetails
+from .justwatch import JustWatch, JustWatchDetails, JustWatchError
 from .letterboxd import Letterboxd
 from .models import (
     Link,
@@ -836,6 +836,51 @@ class Hub:
             self.recommender.run_refresh(batch_id)
         except Exception:
             log.exception("recommendation refresh %s failed", batch_id)
+
+    # --- Offers refresh ------------------------------------------------------
+
+    def start_offer_refresh(self) -> int | None:
+        with self._db() as conn:
+            return offer_store.start_run(conn, self.now())
+
+    def run_offer_refresh(self, run_id: int) -> None:
+        """Refresh the Offers of up to OFFER_REFRESH_LIMIT due Films, saving each as it arrives (ADR 0008)."""
+        refreshed = 0
+        try:
+            with self._db() as conn:
+                due = offer_store.due(conn, self.now(), offer_store.OFFER_REFRESH_LIMIT)
+            for film in due:
+                try:
+                    refreshed += self._refresh_film_offers(film)
+                except JustWatchError as e:
+                    log.warning("Offers for film %d skipped: %s", film.film_id, e)
+        except Exception as e:
+            with self._db() as conn:
+                offer_store.finish_run(conn, run_id, self.now(), refreshed, str(e))
+            raise
+        with self._db() as conn:
+            offer_store.finish_run(conn, run_id, self.now(), refreshed, None)
+
+    def _refresh_film_offers(self, film: offer_store.DueFilm) -> int:
+        jw_id = film.justwatch_id
+        if jw_id is None:
+            match = self.justwatch.find_id(film.title, film.year, film.tmdb_id)
+            if match is None:
+                with self._db() as conn:
+                    offer_store.store_miss(conn, film.film_id, self.now())
+                return 0
+            with self._db() as conn:
+                conflicts = identity.attach(conn, film.film_id, justwatch_id=match.id)
+            if conflicts:
+                identity.log_conflicts(film.film_id, conflicts)
+                return 0
+            jw_id = match.id
+        title = self.justwatch.title(jw_id)
+        with self._db() as conn:
+            offer_store.store(
+                conn, jw_id, title.offers, self.now(), details=title.details, rentals=title.rentals
+            )
+        return 1
 
     def refresh_recommendations(self) -> Recommendations:
         return Recommendations.model_validate(self.recommender.refresh())

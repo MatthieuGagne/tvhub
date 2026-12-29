@@ -10,6 +10,8 @@ from .justwatch import JustWatchDetails
 from .models import RentalOffer, StreamOffer, dump_offers, load_offers
 
 OFFER_TTL = timedelta(days=7)
+OFFER_REFRESH_TIMEOUT = timedelta(minutes=10)
+OFFER_REFRESH_LIMIT = 100
 
 
 @dataclass(frozen=True)
@@ -137,4 +139,32 @@ def store_miss(conn: sqlite3.Connection, film_id: int, now: str) -> None:
         "INSERT INTO offer_miss (film_id, fetched_at) VALUES (?, ?) "
         "ON CONFLICT(film_id) DO UPDATE SET fetched_at = excluded.fetched_at",
         (film_id, now),
+    )
+
+
+def _refresh_cutoff(now: str) -> str:
+    return (datetime.fromisoformat(now) - OFFER_REFRESH_TIMEOUT).isoformat()
+
+
+def start_run(conn: sqlite3.Connection, now: str) -> int | None:
+    """Fail any run left running by a stopped server; start one unless a live run exists."""
+    conn.execute(
+        "UPDATE offer_refresh SET status = 'failed', finished_at = ?, error = ? "
+        "WHERE status = 'running' AND started_at < ?",
+        (now, "refresh interrupted (server stopped)", _refresh_cutoff(now)),
+    )
+    if conn.execute("SELECT 1 FROM offer_refresh WHERE status = 'running'").fetchone() is not None:
+        return None
+    cur = conn.execute(
+        "INSERT INTO offer_refresh (status, started_at) VALUES ('running', ?)", (now,)
+    )
+    return cur.lastrowid
+
+
+def finish_run(
+    conn: sqlite3.Connection, run_id: int, now: str, refreshed: int, error: str | None
+) -> None:
+    conn.execute(
+        "UPDATE offer_refresh SET status = ?, finished_at = ?, refreshed = ?, error = ? WHERE id = ?",
+        ("ok" if error is None else "failed", now, refreshed, error, run_id),
     )

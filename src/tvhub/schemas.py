@@ -358,6 +358,10 @@ class RefreshStarted(Schema):
     batch_id: int
 
 
+class OfferRefresh(Schema):
+    status: Literal["started", "running"]
+
+
 class MoodSet(Schema):
     mood: MoodState
 
