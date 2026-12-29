@@ -7,7 +7,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Live defects** ||||
-| #259 Play sessions own the one-open-session rule | Two films can be "playing" at once; closing one resurrects the other. #224 adds a transition here | S | — |
 | #270 `api.ts` timeout rejects but never aborts the fetch | A retried POST can duplicate a request still being processed | S | — |
 | #271 `api.recommendationFeedback` fabricates missing response fields | Masks drift the generated types would catch | S | — |
 | **Quick UX wins** ||||
@@ -21,7 +20,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #169 Drag to reorder films in a playlist | Follow-up to #3: replace Move up/down with a touch drag UI; the position-based move endpoint already ships | S | — |
 | #64 Availability on playlist cards | The `film_offer` cache exists; left: typed fresh reads and a background refresh | M | #214 |
 | **TV control** ||||
-| #224 Close the play session as unfinished when the TV stops playing | Stopped films never reach Continue watching unless closed by hand; found testing #207 | M | #259 |
+| #224 Close the play session as unfinished when the TV stops playing | Stopped films never reach Continue watching unless closed by hand; found testing #207 | M | — |
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
 | **Music** ||||
 | #132 Open a YouTube Music playlist on the TV | Play my music without the remote; needs playlist source + playlist deep-link check | M | — |
