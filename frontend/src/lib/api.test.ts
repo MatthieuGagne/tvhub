@@ -4,7 +4,10 @@ import { connectivity } from './connectivity.svelte';
 import { saveSettings } from './settings';
 
 beforeEach(() => localStorage.clear());
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('api layer', () => {
   it('prefixes base URL and sends bearer token', async () => {
@@ -78,7 +81,6 @@ describe('api layer', () => {
     vi.advanceTimersByTime(15_000);
     await expect(p).rejects.toMatchObject({ code: 'server_unreachable', message: 'timed out' });
     expect((fetchMock.mock.calls[0][1] as RequestInit).signal?.aborted).toBe(true);
-    vi.useRealTimers();
   });
 
   it('times out a response whose body stalls', async () => {
@@ -96,7 +98,6 @@ describe('api layer', () => {
     await vi.advanceTimersByTimeAsync(15_000);
     await rejected;
     expect(connectivity.offline).toBe(true);
-    vi.useRealTimers();
   });
 
   it('sends PUT for upsertDevice', async () => {

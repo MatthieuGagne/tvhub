@@ -91,6 +91,7 @@ async function parse<T>(res: Response): Promise<T> {
 }
 
 const TIMEOUT_MS = 15_000;
+const timedOut = () => new ApiError(0, 'server_unreachable', 'timed out');
 let onUnauthorized: () => void = () => {};
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
@@ -109,28 +110,25 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', p
   // request is not left running behind the UI's back.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  const timedOut = () => new ApiError(0, 'server_unreachable', 'timed out');
   try {
-    let res: Response;
-    try {
-      res = await fetch(apiUrl(path), { method, headers, body, signal: controller.signal });
-    } catch (e) {
-      connectivity.offline = true;
-      throw controller.signal.aborted ? timedOut() : new ApiError(0, 'server_unreachable', String(e));
-    }
+    const res = await fetch(apiUrl(path), { method, headers, body, signal: controller.signal });
     if (res.status === 401) onUnauthorized();
-    try {
-      const data = await parse<T>(res);
-      // parse() swallows a body-read failure, so an abort mid-body surfaces here.
-      if (controller.signal.aborted) throw timedOut();
-      connectivity.offline = false;
-      return data;
-    } catch (e) {
-      if (controller.signal.aborted || (e instanceof ApiError && e.code === 'server_unreachable')) {
-        connectivity.offline = true;
-      }
-      throw controller.signal.aborted ? timedOut() : e;
+    const data = await parse<T>(res);
+    // parse() swallows a body-read failure, so an abort mid-body surfaces here.
+    if (controller.signal.aborted) throw timedOut();
+    connectivity.offline = false;
+    return data;
+  } catch (e) {
+    if (controller.signal.aborted) {
+      connectivity.offline = true;
+      throw timedOut();
     }
+    if (e instanceof ApiError) {
+      if (e.code === 'server_unreachable') connectivity.offline = true;
+      throw e;
+    }
+    connectivity.offline = true;
+    throw new ApiError(0, 'server_unreachable', String(e));
   } finally {
     clearTimeout(timer);
   }
