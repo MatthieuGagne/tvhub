@@ -18,6 +18,7 @@
     menu = [],
     children,
     actions,
+    handle,
   }: {
     title: string;
     year?: number | null;
@@ -33,6 +34,8 @@
     menu?: MenuItem[];
     children?: Snippet;
     actions?: Snippet;
+    /** Rendered before the card's main button, e.g. a drag handle. */
+    handle?: Snippet;
   } = $props();
 
   let menuOpen = $state(false);
@@ -49,6 +52,7 @@
 
 <div class="card film-card {variant}" class:wide>
   <div class="film-card-head">
+    {@render handle?.()}
     <button
       type="button"
       class="film-card-main"

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { PULL_REST_PX, PULL_THRESHOLD_PX, pullOffset } from './gestures';
+  import { OWN_GESTURE_ATTR, PULL_REST_PX, PULL_THRESHOLD_PX, pullOffset } from './gestures';
   import { sheets } from './Sheet.svelte';
 
   // Pulling down while the page is scrolled to the top runs `onrefresh`; a spinner shows until a returned
@@ -14,6 +14,7 @@
 
   function start(e: TouchEvent) {
     if (refreshing || window.scrollY > 0 || sheets.open > 0) return;
+    if ((e.target as Element).closest(`[${OWN_GESTURE_ATTR}]`)) return;
     startY = e.touches[0].clientY;
   }
 
