@@ -271,6 +271,7 @@ export const MESSAGES: Record<string, string> = {
   deepseek_error: 'The DeepSeek request failed.',
   db_unreachable: 'The shared database is not reachable. Check this device’s internet connection.',
   sync_disabled: 'Letterboxd sync is off on this device.',
+  not_found: 'Not found.',
 };
 
 export function describe(e: unknown): string {

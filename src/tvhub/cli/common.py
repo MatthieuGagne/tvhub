@@ -4,21 +4,13 @@ import argparse
 from datetime import date
 
 from .. import library
-from ..core import Conflict, Hub, NotFound
-from ..deepseek import DeepSeekError
-from ..errors import DbUnreachable, SandboxNotSynced
-from ..justwatch import JustWatchError
-from ..letterboxd import LbdError
+from ..core import Hub
+from ..errors import NotFound
+from ..failures import CATALOGUE
 from ..models import LogRequest
-from ..roku import RokuError
-from ..tmdb import TmdbError
-from ..toutv import TouTvError
 
 # Failures the CLI reports as one line instead of a traceback.
-EXPECTED_ERRORS: tuple[type[Exception], ...] = (
-    RokuError, LbdError, DeepSeekError, JustWatchError, TouTvError, TmdbError, ValueError, NotFound, Conflict,
-    DbUnreachable, SandboxNotSynced,
-)
+EXPECTED_ERRORS: tuple[type[Exception], ...] = tuple(CATALOGUE)
 
 
 def add_film_refs(parser: argparse.ArgumentParser, *, many: bool = False) -> None:
