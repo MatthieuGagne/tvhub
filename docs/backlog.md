@@ -6,8 +6,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
-| **Dev safety** ||||
-| #246 Tests can load and print the real API token from .env | Leaked the token in test output twice; `conftest.py` clears env vars but `config` still falls back to the repo's `.env` | S | — |
 | **Mood prompt follow-ups** (simplify review of #194) ||||
 | #239 Mood filters reject valid multi-genre / country moods | Real moods end in "nothing available" | S | — |
 | #240 Recommended screen doesn't show the mood set when it finishes | Must leave and return to see the set | S | — |
