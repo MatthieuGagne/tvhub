@@ -329,14 +329,14 @@ def test_search_ignores_deleted_diary_entries(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "t.db")
     charade = identity.find_or_create(conn, title="Charade", year=1963)
     heat = identity.find_or_create(conn, title="Heat", year=1995)
-    library.add_diary_entry(
+    library.insert_diary_entry(
         conn, charade, LogRequest(date(2020, 1, 1), rating=3.0, liked=True), origin="app"
     )
-    deleted = library.add_diary_entry(
+    deleted = library.insert_diary_entry(
         conn, charade, LogRequest(date(2024, 1, 1), rating=5.0, liked=False), origin="app"
     )
     library.delete_diary_entry(conn, deleted)
-    gone = library.add_diary_entry(
+    gone = library.insert_diary_entry(
         conn, heat, LogRequest(date(2024, 1, 1), rating=4.0, liked=True), origin="app"
     )
     library.delete_diary_entry(conn, gone)
@@ -1194,7 +1194,7 @@ def test_sync_with_missing_lbd_returns_503(tmp_path: Path) -> None:
     client = TestClient(create_app(hub))
     with hub.database.connect() as conn:
         fid = identity.find_or_create(conn, title="Heat", year=1995, letterboxd_slug="heat")
-        library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 16)), origin="app")
+        library.insert_diary_entry(conn, fid, LogRequest(date(2026, 12, 16)), origin="app")
     r = client.post("/api/letterboxd/sync")
     assert r.status_code == 503
     assert r.json()["error"] == "letterboxd_unavailable"
@@ -1324,7 +1324,7 @@ def test_diary_pages(tmp_path: Path) -> None:
     with db.connect(tmp_path / "t.db") as conn, conn:
         for n in range(5):
             fid = identity.find_or_create(conn, title=f"Film {n}", year=2000 + n, letterboxd_slug=f"film-{n}")
-            library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 12, 20 - n)), origin="app")
+            library.insert_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 12, 20 - n)), origin="app")
     r = client.get("/api/diary", params={"limit": 2})
     assert r.status_code == 200
     body = r.json()
@@ -1370,7 +1370,7 @@ def test_diary_limit_clamped(tmp_path: Path) -> None:
     with db.connect(tmp_path / "t.db") as conn, conn:
         for n in range(2):
             fid = identity.find_or_create(conn, title=f"Film {n}", year=2000 + n, letterboxd_slug=f"film-{n}")
-            library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 12, 20 - n)), origin="app")
+            library.insert_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 12, 20 - n)), origin="app")
     r = client.get("/api/diary", params={"limit": 999})
     assert r.status_code == 200
     assert len(r.json()["items"]) == 2

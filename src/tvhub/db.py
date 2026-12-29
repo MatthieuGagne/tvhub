@@ -1,6 +1,6 @@
 import sqlite3
 import threading
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -142,8 +142,6 @@ CREATE TABLE IF NOT EXISTS recommendation_item (
     feedback_at TEXT,
     slot TEXT CHECK (slot IN ('new', 'gem', 'classic')),
     taste_score REAL,
-    director_boost REAL,
-    llm_rank_score REAL,
     ranker_fit REAL,
     vote_average REAL,
     vote_count INTEGER,
@@ -187,9 +185,7 @@ CREATE TABLE IF NOT EXISTS recommendation_pool (
     slot            TEXT NOT NULL CHECK (slot IN ('new','gem','classic')),
     source          TEXT NOT NULL CHECK (source IN ('llm','tmdb','both')),
     taste_score     REAL,
-    director_boost  REAL,
     code_score      REAL NOT NULL,
-    llm_rank_score  REAL,
     reason          TEXT,
     available       TEXT,
     gathered_at     TEXT NOT NULL,
@@ -250,297 +246,21 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 
 
-def _migrate_v7(conn: Any) -> None:
-    conn.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS recommendation_pool (
-            film_id         INTEGER PRIMARY KEY REFERENCES film(id),
-            tmdb_id         INTEGER,
-            title           TEXT NOT NULL,
-            year            INTEGER,
-            slot            TEXT NOT NULL CHECK (slot IN ('new','gem','classic')),
-            source          TEXT NOT NULL CHECK (source IN ('llm','tmdb','both')),
-            taste_score     REAL,
-            director_boost  REAL,
-            genre_penalty   REAL,
-            code_score      REAL NOT NULL,
-            llm_rank_score  REAL,
-            reason          TEXT,
-            available       TEXT,
-            gathered_at     TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS film_offer (
-            justwatch_id    TEXT PRIMARY KEY,
-            offers          TEXT NOT NULL,
-            details         TEXT,
-            fetched_at      TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS tmdb_miss (
-            key             TEXT PRIMARY KEY,
-            fetched_at      TEXT NOT NULL
-        );
-        -- Clean up the v6 one-shot model so the pool starts fresh: the old 15-card
-        -- batches/items would otherwise surface as a stale "chunk" and block the
-        -- surface-on-drain flow. User intent survives in recommendation_exclusion
-        -- (seen/dismissed are permanent, not_seen is 30-day) and seen_film/diary_entry;
-        -- only the transient 'shown' rows (re-issued at 14 days on surface) are dropped.
-        DELETE FROM recommendation_item;
-        DELETE FROM recommendation_batch;
-        DELETE FROM recommendation_exclusion WHERE kind = 'shown';
-        UPDATE schema_version SET version = 7;
-        """
-    )
+def _migrate(conn: Any) -> None:
+    """Bring a database from SCHEMA_VERSION - 1 to SCHEMA_VERSION; only this one step is kept (#195).
 
+    To change the schema: edit SCHEMA, bump SCHEMA_VERSION, and replace this body with the new step
+    (`pass` when SCHEMA's new CREATE TABLE IF NOT EXISTS is the whole change). It runs after SCHEMA,
+    against tables still in the previous shape: SCHEMA never alters a table that already exists.
 
-def _migrate_v8(conn: Any) -> None:
-    """Drop the "Not my genre" penalty: no genre_penalty column, no 'genre' reason."""
-    conn.executescript(
-        """
-        CREATE TABLE recommendation_item_new (
-            id INTEGER PRIMARY KEY,
-            batch_id INTEGER NOT NULL REFERENCES recommendation_batch(id),
-            position INTEGER NOT NULL,
-            film_id INTEGER NOT NULL REFERENCES film(id),
-            title TEXT NOT NULL,
-            year INTEGER,
-            poster_url TEXT,
-            available TEXT,
-            source TEXT NOT NULL CHECK (source IN ('llm', 'letterboxd', 'tmdb', 'both')),
-            score REAL NOT NULL,
-            pool_score REAL,
-            llm_confidence REAL,
-            reason TEXT NOT NULL DEFAULT '',
-            feedback TEXT CHECK (feedback IN ('seen', 'not_seen', 'dismissed')),
-            feedback_at TEXT,
-            slot TEXT CHECK (slot IN ('new', 'gem', 'classic')),
-            taste_score REAL,
-            director_boost REAL,
-            llm_rank_score REAL,
-            vote_average REAL,
-            vote_count INTEGER,
-            feedback_reason TEXT CHECK (feedback_reason IN ('known', 'weak'))
-        );
-        INSERT INTO recommendation_item_new
-            (id, batch_id, position, film_id, title, year, poster_url, available, source, score,
-             pool_score, llm_confidence, reason, feedback, feedback_at, slot, taste_score,
-             director_boost, llm_rank_score, vote_average, vote_count, feedback_reason)
-        SELECT id, batch_id, position, film_id, title, year, poster_url, available, source, score,
-               pool_score, llm_confidence, reason, feedback, feedback_at, slot, taste_score,
-               director_boost, llm_rank_score, vote_average, vote_count,
-               CASE WHEN feedback_reason = 'genre' THEN NULL ELSE feedback_reason END
-        FROM recommendation_item;
-        DROP TABLE recommendation_item;
-        ALTER TABLE recommendation_item_new RENAME TO recommendation_item;
-
-        -- The old code_score already had the genre penalty subtracted; restore it before
-        -- dropping the column so banked pool entries keep their real score.
-        UPDATE recommendation_pool
-           SET code_score = CASE WHEN taste_score IS NOT NULL
-                                 THEN MIN(100.0, taste_score + COALESCE(director_boost, 0.0))
-                                 ELSE code_score END;
-        CREATE TABLE recommendation_pool_new (
-            film_id         INTEGER PRIMARY KEY REFERENCES film(id),
-            tmdb_id         INTEGER,
-            title           TEXT NOT NULL,
-            year            INTEGER,
-            slot            TEXT NOT NULL CHECK (slot IN ('new','gem','classic')),
-            source          TEXT NOT NULL CHECK (source IN ('llm','tmdb','both')),
-            taste_score     REAL,
-            director_boost  REAL,
-            code_score      REAL NOT NULL,
-            llm_rank_score  REAL,
-            reason          TEXT,
-            available       TEXT,
-            gathered_at     TEXT NOT NULL
-        );
-        INSERT INTO recommendation_pool_new
-            (film_id, tmdb_id, title, year, slot, source, taste_score, director_boost,
-             code_score, llm_rank_score, reason, available, gathered_at)
-        SELECT film_id, tmdb_id, title, year, slot, source, taste_score, director_boost,
-               code_score, llm_rank_score, reason, available, gathered_at
-        FROM recommendation_pool;
-        DROP TABLE recommendation_pool;
-        ALTER TABLE recommendation_pool_new RENAME TO recommendation_pool;
-        UPDATE schema_version SET version = 8;
-        """
-    )
-
-
-def _add_columns(conn: Any, table: str, columns: Sequence[tuple[str, str]]) -> None:
-    """Add missing columns; SCHEMA's CREATE TABLE already has them on databases created by current code."""
-    existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
-    for column, sql_type in columns:
-        if column not in existing:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
-
-
-def _migrate_v9(conn: Any) -> None:
-    """Flag hand-matched sessions; older ones can't be told apart, so they stay unflagged."""
-    _add_columns(conn, "play_session", (("manual", "INTEGER NOT NULL DEFAULT 0"),))
-    conn.execute("UPDATE schema_version SET version = 9")
-
-
-def _migrate_v10(conn: Any) -> None:
-    """Finish unfinished sessions of films logged on or after the session started (#148)."""
-    conn.execute(
-        "UPDATE play_session SET status = 'finished', ended_at = COALESCE(ended_at, started_at) "
-        "WHERE status = 'unfinished' AND EXISTS (SELECT 1 FROM diary_entry d "
-        "WHERE d.film_id = play_session.film_id AND d.watched_date >= substr(play_session.started_at, 1, 10))"
-    )
-    conn.execute("UPDATE schema_version SET version = 10")
-
-
-def _migrate_v11(conn: Any) -> None:
-    """Also finish open sessions of logged films, allowing a day for UTC start vs local diary date (#148)."""
-    conn.execute(
-        "UPDATE play_session SET status = 'finished', ended_at = COALESCE(ended_at, started_at) "
-        "WHERE status IN ('playing', 'unfinished') AND EXISTS (SELECT 1 FROM diary_entry d "
-        "WHERE d.film_id = play_session.film_id AND d.watched_date >= date(play_session.started_at, '-1 day'))"
-    )
-    conn.execute("UPDATE schema_version SET version = 11")
-
-
-def _migrate_v12(conn: Any) -> None:
-    """Link matched TOU.TV films to their TMDB id, year and poster."""
-    _add_columns(conn, "toutv_title", (("tmdb_id", "INTEGER"), ("year", "INTEGER"), ("poster_url", "TEXT")))
-    conn.execute("UPDATE schema_version SET version = 12")
-
-
-def _migrate_v13(conn: Any) -> None:
-    """Store the matched Roku channel on each session and let `service_id` be NULL.
-
-    A "Match a film" on an app tvhub does not track has no `service` row to point at (#134), so the
-    session now carries its own `channel_id` and the service becomes optional. Existing rows copy
-    their service's channel over.
+    v22: drop director_boost and llm_rank_score, unused since the learned ranker.
     """
-    conn.executescript(
-        """
-        CREATE TABLE play_session_new (
-            id INTEGER PRIMARY KEY,
-            film_id INTEGER NOT NULL REFERENCES film(id),
-            service_id TEXT REFERENCES service(id),
-            plan TEXT NOT NULL CHECK (plan IN ('deep_link', 'search', 'open')),
-            status TEXT NOT NULL CHECK (status IN ('playing', 'finished', 'unfinished', 'not_watched')),
-            started_at TEXT NOT NULL,
-            ended_at TEXT,
-            last_position_s INTEGER,
-            duration_s INTEGER,
-            launch_check TEXT NOT NULL CHECK (launch_check IN ('pending', 'ok', 'failed')),
-            diary_entry_id INTEGER REFERENCES diary_entry(id),
-            manual INTEGER NOT NULL DEFAULT 0,
-            channel_id TEXT
-        );
-        INSERT INTO play_session_new
-            (id, film_id, service_id, plan, status, started_at, ended_at, last_position_s,
-             duration_s, launch_check, diary_entry_id, manual, channel_id)
-        SELECT s.id, s.film_id, s.service_id, s.plan, s.status, s.started_at, s.ended_at, s.last_position_s,
-               s.duration_s, s.launch_check, s.diary_entry_id, s.manual, sv.roku_channel_id
-        FROM play_session s LEFT JOIN service sv ON sv.id = s.service_id;
-        DROP TABLE play_session;
-        ALTER TABLE play_session_new RENAME TO play_session;
-        UPDATE schema_version SET version = 13;
-        """
-    )
-
-
-def _migrate_v14(conn: Any) -> None:
-    """Add the film's TMDB backdrop: NULL until fetched, '' when TMDB has none (#171)."""
-    _add_columns(conn, "film", (("backdrop_url", "TEXT"),))
-    conn.execute("UPDATE schema_version SET version = 14")
-
-
-def _migrate_v15(conn: Any) -> None:
-    """Cache each film's rent/buy offers next to its streaming offers (#44); NULL until refetched."""
-    _add_columns(conn, "film_offer", (("rentals", "TEXT"),))
-    conn.execute("UPDATE schema_version SET version = 15")
-
-
-def _migrate_v16(conn: Any) -> None:
-    """Cache each film's YouTube store video: '' when YouTube has none; NULL until checked."""
-    _add_columns(conn, "film", (("youtube_video_id", "TEXT"), ("youtube_checked_at", "TEXT")))
-    conn.execute("UPDATE schema_version SET version = 16")
-
-
-def _migrate_v17(conn: Any) -> None:
-    """Log each refill's gathered TMDB ids, before exclusions, to measure pool freshness (#188); table comes from SCHEMA."""
-    conn.execute("UPDATE schema_version SET version = 17")
-
-
-def _migrate_v18(conn: Any) -> None:
-    """v3 recommendation artifacts (tables come from SCHEMA) and TMDB overviews for embeddings."""
-    _add_columns(conn, "tmdb_meta", (("overview", "TEXT"),))
-    conn.execute("UPDATE schema_version SET version = 18")
-
-
-def _migrate_v19(conn: Any) -> None:
-    """Store one active set of recommendations rows instead of a versioned snapshot per build."""
-    if "version" in {r[1] for r in conn.execute("PRAGMA table_info(film_neighbor)").fetchall()}:
-        conn.executescript(
-            """
-            DROP TABLE IF EXISTS film_neighbor_new;
-            CREATE TABLE film_neighbor_new (
-                tmdb_id INTEGER PRIMARY KEY,
-                crowd   BLOB,
-                content BLOB
-            );
-            INSERT INTO film_neighbor_new (tmdb_id, crowd, content)
-            SELECT n.tmdb_id, n.crowd, n.content
-            FROM film_neighbor n JOIN reco_active a ON a.version = n.version;
-            DROP TABLE film_neighbor;
-            ALTER TABLE film_neighbor_new RENAME TO film_neighbor;
-            """
-        )
-    if "version" in {r[1] for r in conn.execute("PRAGMA table_info(film_embedding)").fetchall()}:
-        conn.executescript(
-            """
-            DROP TABLE IF EXISTS film_embedding_new;
-            CREATE TABLE film_embedding_new (
-                tmdb_id INTEGER PRIMARY KEY,
-                vector  BLOB NOT NULL
-            );
-            INSERT INTO film_embedding_new (tmdb_id, vector)
-            SELECT e.tmdb_id, e.vector
-            FROM film_embedding e JOIN reco_active a ON a.version = e.version;
-            DROP TABLE film_embedding;
-            ALTER TABLE film_embedding_new RENAME TO film_embedding;
-            """
-        )
-    conn.execute("UPDATE schema_version SET version = 19")
-
-
-def _migrate_v20(conn: Any) -> None:
-    """Store fitted ranker models and each recommendation row's ranker score (#192)."""
-    conn.execute(
-        """CREATE TABLE IF NOT EXISTS ranker_model (
-               version INTEGER PRIMARY KEY REFERENCES reco_version(version),
-               model TEXT NOT NULL,
-               metrics TEXT NOT NULL,
-               created_at TEXT NOT NULL
-           )"""
-    )
-    _add_columns(conn, "recommendation_item", (("ranker_fit", "REAL"),))
-    conn.execute("UPDATE schema_version SET version = 20")
-
-
-def _migrate_v21(conn: Any) -> None:
-    """Mood prompt state, mood pool rows, batch mood tag, and runtime/country metadata (#194)."""
-    _add_columns(conn, "recommendation_pool", (("pool", "TEXT NOT NULL DEFAULT 'normal'"),))
-    _add_columns(conn, "recommendation_batch", (("mood", "TEXT"),))
-    _add_columns(conn, "tmdb_meta", (("runtime", "INTEGER"), ("countries", "TEXT")))
-    conn.execute("UPDATE schema_version SET version = 21")
-
-
-# Forward migrations, keyed by the schema version they bring the database TO.
-# To add a migration, bump SCHEMA_VERSION and add an entry here; init_schema runs every entry
-# above the database's current version in order. Each migration must update schema_version itself.
-MIGRATIONS: dict[int, Callable[[Any], None]] = {
-    7: _migrate_v7, 8: _migrate_v8, 9: _migrate_v9, 10: _migrate_v10, 11: _migrate_v11, 12: _migrate_v12,
-    13: _migrate_v13, 14: _migrate_v14, 15: _migrate_v15, 16: _migrate_v16, 17: _migrate_v17,
-    18: _migrate_v18, 19: _migrate_v19, 20: _migrate_v20, 21: _migrate_v21,
-}
+    for table in ("recommendation_item", "recommendation_pool"):
+        for column in ("director_boost", "llm_rank_score"):
+            conn.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
 
 
 def _seed_defaults(conn: Any) -> None:
@@ -574,12 +294,14 @@ def init_schema(conn: Any) -> None:
         (SCHEMA_VERSION,),
     )
     version = conn.execute("SELECT version FROM schema_version").fetchone()[0]
-    while version < SCHEMA_VERSION:
-        migrate = MIGRATIONS.get(version + 1)
-        if migrate is None:
-            raise MigrationError(f"no migration defined to reach schema version {version + 1}")
-        migrate(conn)
-        version = conn.execute("SELECT version FROM schema_version").fetchone()[0]
+    if version < SCHEMA_VERSION - 1:
+        raise MigrationError(
+            f"database is at schema version {version}; only version {SCHEMA_VERSION - 1} can be upgraded "
+            f"to {SCHEMA_VERSION}. Upgrade it with an older tvhub release or recreate it."
+        )
+    if version == SCHEMA_VERSION - 1:
+        _migrate(conn)
+        conn.execute("UPDATE schema_version SET version = ?", (SCHEMA_VERSION,))
     _seed_defaults(conn)
     conn.commit()
 

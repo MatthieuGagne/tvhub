@@ -285,8 +285,6 @@ class RecommendationItem(Schema):
     reason: str
     slot: RecommendationSlot | None
     taste_score: float | None
-    director_boost: float | None
-    llm_rank_score: float | None
     ranker_fit: float | None
     vote_average: float | None
     vote_count: int | None

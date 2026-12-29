@@ -687,28 +687,6 @@ def delete_unfinished_sessions(conn: sqlite3.Connection, film_ids: Sequence[int]
     return cur.rowcount
 
 
-def add_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str) -> int:
-    """Log a watch. A rewatch of a film already in the diary overwrites its latest entry instead of adding
-    a second one, so Letterboxd gets an edit rather than a duplicate log (#138); `origin` applies to new rows only."""
-    previous = latest_diary_entry(conn, film_id) if req.rewatch else None
-    if previous is not None:
-        entry_id = previous["id"]
-        update_diary_entry(conn, entry_id, req)
-    else:
-        cur = conn.execute(
-            """INSERT INTO diary_entry (film_id, watched_date, rating, liked, rewatch, review_text, tags, origin)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (
-                film_id, req.watched_date.isoformat(), req.rating, int(req.liked), int(req.rewatch),
-                req.review, ",".join(req.tags) or None, origin,
-            ),
-        )
-        entry_id = cur.lastrowid
-    if "abandoned" not in req.tags:
-        remove_watched_from_playlists(conn, film_id)
-    return entry_id
-
-
 def insert_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str) -> int:
     """Insert a new diary entry row; the caller applies the rewatch and playlist rules."""
     cur = conn.execute(
@@ -901,8 +879,6 @@ class ItemRow(NamedTuple):
     reason: str
     slot: str | None
     taste_score: float | None
-    director_boost: float | None
-    llm_rank_score: float | None
     vote_average: float | None
     vote_count: int | None
     ranker_fit: float | None
@@ -910,11 +886,9 @@ class ItemRow(NamedTuple):
 
 _RECOMMENDATION_ITEM_CHUNK_ROWS = 100
 
-_INSERT_RECOMMENDATION_ITEM = """INSERT INTO recommendation_item
-    (batch_id, position, film_id, title, year, poster_url, available,
-     source, score, pool_score, llm_confidence, reason,
-     slot, taste_score, director_boost, llm_rank_score, vote_average, vote_count, ranker_fit)
-    VALUES {rows}"""
+_ITEM_COLUMNS = ("batch_id", *ItemRow._fields)
+_INSERT_RECOMMENDATION_ITEM = f"INSERT INTO recommendation_item ({', '.join(_ITEM_COLUMNS)}) VALUES {{rows}}"
+_ITEM_PLACEHOLDERS = "(" + ", ".join(["?"] * len(_ITEM_COLUMNS)) + ")"
 
 
 def add_recommendation_items(
@@ -923,9 +897,8 @@ def add_recommendation_items(
     """Insert a batch's items in chunked multi-row statements (one round trip per chunk on Turso)."""
     for start in range(0, len(rows), _RECOMMENDATION_ITEM_CHUNK_ROWS):
         chunk = rows[start : start + _RECOMMENDATION_ITEM_CHUNK_ROWS]
-        placeholders = ", ".join(["(" + ", ".join(["?"] * 19) + ")"] * len(chunk))
         conn.execute(
-            _INSERT_RECOMMENDATION_ITEM.format(rows=placeholders),
+            _INSERT_RECOMMENDATION_ITEM.format(rows=", ".join([_ITEM_PLACEHOLDERS] * len(chunk))),
             [value for row in chunk for value in (batch_id, *row)],
         )
 
@@ -1083,9 +1056,7 @@ class PoolRow(NamedTuple):
     slot: str
     source: str
     taste_score: float | None
-    director_boost: float | None
     code_score: float
-    llm_rank_score: float | None
     reason: str | None
     available: str | None
     gathered_at: str
@@ -1094,25 +1065,19 @@ class PoolRow(NamedTuple):
 
 _POOL_CHUNK_ROWS = 100
 
-_UPSERT_POOL = """INSERT INTO recommendation_pool
-    (film_id, tmdb_id, title, year, slot, source, taste_score, director_boost,
-     code_score, llm_rank_score, reason, available, gathered_at, pool)
-    VALUES {rows}
-    ON CONFLICT(film_id) DO UPDATE SET
-      tmdb_id=excluded.tmdb_id, title=excluded.title, year=excluded.year,
-      slot=excluded.slot, source=excluded.source, taste_score=excluded.taste_score,
-      director_boost=excluded.director_boost,
-      code_score=excluded.code_score, llm_rank_score=excluded.llm_rank_score,
-      reason=excluded.reason, available=excluded.available, gathered_at=excluded.gathered_at,
-      pool=excluded.pool"""
+_UPSERT_POOL = (
+    f"INSERT INTO recommendation_pool ({', '.join(PoolRow._fields)}) VALUES {{rows}} "
+    "ON CONFLICT(film_id) DO UPDATE SET "
+    + ", ".join(f"{c}=excluded.{c}" for c in PoolRow._fields if c != "film_id")
+)
+_POOL_PLACEHOLDERS = "(" + ", ".join(["?"] * len(PoolRow._fields)) + ")"
 
 
 def bank_pool_films(conn: sqlite3.Connection, rows: Sequence[PoolRow]) -> None:
     for start in range(0, len(rows), _POOL_CHUNK_ROWS):
         chunk = rows[start : start + _POOL_CHUNK_ROWS]
-        placeholders = ", ".join(["(" + ", ".join(["?"] * 14) + ")"] * len(chunk))
         conn.execute(
-            _UPSERT_POOL.format(rows=placeholders),
+            _UPSERT_POOL.format(rows=", ".join([_POOL_PLACEHOLDERS] * len(chunk))),
             [value for row in chunk for value in row],
         )
 

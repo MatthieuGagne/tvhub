@@ -3332,28 +3332,6 @@
             ],
             "title": "Taste Score"
           },
-          "director_boost": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Director Boost"
-          },
-          "llm_rank_score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Llm Rank Score"
-          },
           "ranker_fit": {
             "anyOf": [
               {
@@ -3452,8 +3430,6 @@
           "reason",
           "slot",
           "taste_score",
-          "director_boost",
-          "llm_rank_score",
           "ranker_fit",
           "vote_average",
           "vote_count",
@@ -4645,28 +4621,6 @@
             ],
             "title": "Taste Score"
           },
-          "director_boost": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Director Boost"
-          },
-          "llm_rank_score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Llm Rank Score"
-          },
           "ranker_fit": {
             "anyOf": [
               {
@@ -4761,8 +4715,6 @@
           "reason",
           "slot",
           "taste_score",
-          "director_boost",
-          "llm_rank_score",
           "ranker_fit",
           "vote_average",
           "vote_count",

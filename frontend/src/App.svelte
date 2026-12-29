@@ -19,12 +19,11 @@
   import Settings from './lib/Settings.svelte';
   import TouTv from './lib/TouTv.svelte';
   import YouTube from './lib/YouTube.svelte';
-  import { createNav, type Nav } from './lib/nav';
+  import type { Nav } from './lib/nav';
+  import { Screens } from './lib/screens.svelte';
   import { useAppNav } from './lib/backCloses.svelte';
   import BottomNav from './lib/BottomNav.svelte';
-  import { isAppsView, isLibraryView, tabForView, titleForView, type View } from './lib/navTabs';
-  import type { FilmOpen, FilmOrigin } from './lib/filmOrigin';
-  import { lookup, type LookupSnapshot } from './lib/lookupState.svelte';
+  import { isAppsView, isLibraryView, tabForView, titleForView } from './lib/navTabs';
   import { clearListCaches } from './lib/listCache.svelte';
   import { keyboard, watchKeyboard } from './lib/keyboard.svelte';
 
@@ -110,104 +109,24 @@
   }
 
   let error = $state<string | null>(null);
-  // The first screen: Back from any tab returns here, and Back from here leaves the app.
-  const START: View = 'lookup';
-  let view = $state<View>(START);
-  let playlist = $state<number | null>(null);
-  const activeTab = $derived(tabForView(view));
-  const title = $derived(titleForView(view));
-
-  type NavState = {
-    view: View;
-    playlist: number | null;
-    lookup: LookupSnapshot;
-  };
-
-  function snapshot(): NavState {
-    return { view, playlist, lookup: lookup.snapshot() };
-  }
-
-  function applyNav(s: NavState) {
-    view = s.view;
-    playlist = s.playlist ?? null;
-    lookup.restore(s.lookup);
-    error = null;
-  }
-
-  const nav = createNav<NavState>({
-    root: snapshot(),
-    onRestore: applyNav,
+  const screens = new Screens({
     storage: localStorage,
     version: __APP_VERSION__,
+    onChange: () => (error = null),
   });
-  useAppNav(nav as Nav<unknown>);
-  applyNav(nav.top());
+  const activeTab = $derived(tabForView(screens.view));
+  const title = $derived(titleForView(screens.view));
+  useAppNav(screens.nav as Nav<unknown>);
   // Called by MainActivity on Android Back; false lets Android close the app.
-  window.tvhubBack = () => {
-    if (nav.depth() === 0) return false;
-    void nav.back();
-    return true;
-  };
-
-  // Tabs sit one step above the first screen, so Back from any tab goes there; tapping the current tab
-  // again returns to its top.
-  async function go(next: View) {
-    if (view === next && nav.depth() === (next === START ? 0 : 1)) return;
-    nav.saveScroll();
-    await nav.backToRoot();
-    clearListCaches();
-    if (next === START) return;
-    view = next;
-    playlist = null;
-    await nav.push(snapshot());
-  }
-
-  // Switching between the two Library segments replaces the Library entry instead of stacking more history.
-  async function switchLibrary(next: 'playlists' | 'diary') {
-    if (view === next) return;
-    if (!isLibraryView(view) || nav.depth() > 1) return go(next);
-    nav.saveScroll();
-    view = next;
-    playlist = null;
-    await nav.replace(snapshot());
-  }
-
-  // Switching between the two Apps segments replaces the Apps entry instead of stacking more history.
-  async function switchApps(next: 'toutv' | 'youtube') {
-    if (view === next) return;
-    if (!isAppsView(view) || nav.depth() > 1) return go(next);
-    nav.saveScroll();
-    view = next;
-    playlist = null;
-    await nav.replace(snapshot());
-  }
-
-  // The gear toggles Settings; it is its own screen, so closing it is Back.
-  function toggleSettings() {
-    if (view === 'settings') void nav.back();
-    else openSettings();
-  }
-
-  function openSettings() {
-    if (view === 'settings') return;
-    nav.saveScroll();
-    view = 'settings';
-    void nav.push(snapshot());
-  }
-
-  function openPlaylist(id: number) {
-    nav.saveScroll();
-    playlist = id;
-    void nav.push(snapshot());
-  }
+  window.tvhubBack = screens.handleBack;
 
   onMount(() => {
     void syncDevices();
     const stopPolling = nowPlaying.start();
-    setUnauthorizedHandler(openSettings);
-    if (loadSettings().baseUrl === '' && isNative()) openSettings();
+    setUnauthorizedHandler(screens.openSettings);
+    if (loadSettings().baseUrl === '' && isNative()) screens.openSettings();
     const volume = isNative() ? listenVolumeKeys((key) => void pressVolume(key)) : null;
-    const openNowPlaying = isNative() ? listenOpenNowPlaying(() => void go('nowplaying')) : null;
+    const openNowPlaying = isNative() ? listenOpenNowPlaying(() => void screens.go('nowplaying')) : null;
     const unwatchKeyboard = watchKeyboard(() => topbar?.getBoundingClientRect().bottom ?? 0);
     const onOnline = () => {
       connectivity.offline = false;
@@ -225,18 +144,6 @@
     };
   });
 
-  // Opens the single film-detail screen as a history step: it renders at once from the list's data,
-  // refreshes in the background, and Back (button or system) returns to the origin list and scroll.
-  function openFilm(open: FilmOpen, origin: FilmOrigin | null) {
-    nav.saveScroll();
-    view = 'lookup';
-    error = null;
-    const key = lookup.openFilm(open, origin);
-    void nav.push(snapshot());
-    void lookup.refreshFilm(key).then(() => {
-      if (view === 'lookup' && lookup.film?.key === key) void nav.replace(snapshot());
-    });
-  }
 </script>
 
 <div class="status-bar" aria-hidden="true"></div>
@@ -244,12 +151,12 @@
 <header class="topbar" bind:this={topbar}>
   <div class="topbar-inner">
     <div class="row title">
-      {#if view === 'settings'}<button type="button" class="gear" aria-label="Back" onclick={() => void nav.back()}>←</button>{/if}
+      {#if screens.view === 'settings'}<button type="button" class="gear" aria-label="Back" onclick={() => void screens.back()}>←</button>{/if}
       <h1>{title}</h1>
     </div>
     <div class="row">
       {#if connectivity.offline}<span class="muted">Unknown, last checked {lastCheckedLabel}</span>{:else if tvState && tvState !== 'remote'}<span><span class="dot {tvState}"></span>{TV_LABEL[tvState]}</span>{/if}
-      <button type="button" class="gear" aria-label="Settings" aria-pressed={view === 'settings'} onclick={toggleSettings}>⚙</button>
+      <button type="button" class="gear" aria-label="Settings" aria-pressed={screens.view === 'settings'} onclick={() => screens.toggleSettings()}>⚙</button>
     </div>
   </div>
 </header>
@@ -275,41 +182,41 @@
     {/if}
   {/if}
 
-  {#if isLibraryView(view)}
+  {#if isLibraryView(screens.view)}
     <div class="segmented" role="tablist" aria-label="Library">
-      <button type="button" role="tab" aria-selected={view === 'playlists'} class:primary={view === 'playlists'} onclick={() => switchLibrary('playlists')}>Playlists</button>
-      <button type="button" role="tab" aria-selected={view === 'diary'} class:primary={view === 'diary'} onclick={() => switchLibrary('diary')}>Diary</button>
+      <button type="button" role="tab" aria-selected={screens.view === 'playlists'} class:primary={screens.view === 'playlists'} onclick={() => screens.switchSegment('playlists')}>Playlists</button>
+      <button type="button" role="tab" aria-selected={screens.view === 'diary'} class:primary={screens.view === 'diary'} onclick={() => screens.switchSegment('diary')}>Diary</button>
     </div>
   {/if}
 
-  {#if isAppsView(view)}
+  {#if isAppsView(screens.view)}
     <div class="segmented" role="tablist" aria-label="Apps">
-      <button type="button" role="tab" aria-selected={view === 'toutv'} class:primary={view === 'toutv'} onclick={() => switchApps('toutv')}>TOU.TV</button>
-      <button type="button" role="tab" aria-selected={view === 'youtube'} class:primary={view === 'youtube'} onclick={() => switchApps('youtube')}>YouTube</button>
+      <button type="button" role="tab" aria-selected={screens.view === 'toutv'} class:primary={screens.view === 'toutv'} onclick={() => screens.switchSegment('toutv')}>TOU.TV</button>
+      <button type="button" role="tab" aria-selected={screens.view === 'youtube'} class:primary={screens.view === 'youtube'} onclick={() => screens.switchSegment('youtube')}>YouTube</button>
     </div>
   {/if}
 
-  {#if view === 'nowplaying'}
-    <NowPlayingTab onopen={(open) => openFilm(open, { kind: 'nowplaying' })} />
-  {:else if view === 'remote'}
+  {#if screens.view === 'nowplaying'}
+    <NowPlayingTab onopen={(open) => screens.openFilm(open, { kind: 'nowplaying' })} />
+  {:else if screens.view === 'remote'}
     <Remote {tvDown} standby={tvState === 'standby'} onwoke={() => nowPlaying.pollTv()} />
-  {:else if view === 'settings'}
+  {:else if screens.view === 'settings'}
     <Settings onSaved={() => { error = null; clearListCaches(); void nowPlaying.pollTv(); }} />
-  {:else if view === 'playlists'}
-    <Playlists {playlist} onopen={openFilm} onplaylist={openPlaylist} onclose={() => nav.back()} onfind={() => go('lookup')} onrecommended={() => go('recommended')} />
-  {:else if view === 'recommended'}
-    <Recommended onopen={openFilm} />
-  {:else if view === 'diary'}
-    <Diary onopen={openFilm} />
-  {:else if view === 'toutv'}
-    <TouTv {tvDown} onopen={openFilm} />
-  {:else if view === 'youtube'}
+  {:else if screens.view === 'playlists'}
+    <Playlists playlist={screens.playlist} onopen={screens.openFilm} onplaylist={screens.openPlaylist} onclose={() => screens.back()} onfind={() => screens.go('lookup')} onrecommended={() => screens.go('recommended')} />
+  {:else if screens.view === 'recommended'}
+    <Recommended onopen={screens.openFilm} />
+  {:else if screens.view === 'diary'}
+    <Diary onopen={screens.openFilm} />
+  {:else if screens.view === 'toutv'}
+    <TouTv {tvDown} onopen={screens.openFilm} />
+  {:else if screens.view === 'youtube'}
     <YouTube {tvDown} />
   {:else}
     <Lookup
-      onback={() => void nav.back()}
-      onopenfilm={openFilm}
-      onupdate={() => void nav.replace(snapshot())}
+      onback={() => void screens.back()}
+      onopenfilm={screens.openFilm}
+      onupdate={() => void screens.update()}
       ontvproblem={() => void nowPlaying.pollTv()}
     />
   {/if}
@@ -323,10 +230,10 @@
 </footer>
 </main>
 
-<div class="bottom-dock" hidden={keyboard.open || view === 'settings'}>
+<div class="bottom-dock" hidden={keyboard.open || screens.view === 'settings'}>
   <div class="dock-inner">
-    {#if view !== 'nowplaying'}<NowPlayingMini onopen={() => go('nowplaying')} />{/if}
-    <BottomNav active={activeTab} onselect={(tab) => go(tab.view)} />
+    {#if screens.view !== 'nowplaying'}<NowPlayingMini onopen={() => screens.go('nowplaying')} />{/if}
+    <BottomNav active={activeTab} onselect={(tab) => screens.go(tab.view)} />
   </div>
 </div>
 

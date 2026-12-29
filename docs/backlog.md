@@ -6,8 +6,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
-| **Next: Recommendation engine v3** (epic #187) ||||
-| #195 Feedback labels and v2 cleanup | Keeps learning; removes dead code | S | #192 |
 | **Mood prompt follow-ups** (simplify review of #194) ||||
 | #239 Mood filters reject valid multi-genre / country moods | Real moods end in "nothing available" | S | — |
 | #240 Recommended screen doesn't show the mood set when it finishes | Must leave and return to see the set | S | — |
@@ -16,7 +14,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #236 Mood-fit re-embeds every candidate on each mood refill | Refill CPU and delay | S–M | — |
 | **Architecture: deepen shallow modules** (review 2026-12-28) ||||
 | #210 Typed API response shapes shared with the frontend | Responses are raw rows retyped by hand in `api.ts`; drift already filed in #116 | M | — |
-| #211 Move screen navigation out of App.svelte | Hottest frontend file, untested; owns the tab-depth rule and the openFilm race | M | — |
 | #227 Attach JustWatch hint on existing TMDB row | Deferred minor from #209; decide whether resolve_tmdb should attach a missing hint | S | — |
 | #228 Backfill self-conflict fallback | Deferred minor from #209; owner_id None path reports a film against itself | S | — |
 | #229 Narrow resolve_tmdb title before find_or_create | Deferred minor from #209; runtime-safe str \| None type mismatch | S | — |
@@ -26,7 +23,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #202 404 errors show the raw `not_found` code in the app | One missing message plus a backend/frontend code-parity test | S | — |
 | #203 CLI prints a traceback for four expected errors | Four types missing from `EXPECTED_ERRORS` | S | — |
 | #233 `diary edit` prints `dirty` after it already synced | Stale CLI output: `edit_diary` reads the row before the inline sync; `log` already re-reads | S | — |
-| #237 Speed up the backend test suite: xdist and a shared TLS context | Suite takes 146 s; profiled fix brings it to about 36 s, and the TLS change also speeds app startup | S | — |
 | #52 Undo after adding to or removing from a playlist or the Diary | All that's left of #52: add-to-playlist on every card and New playlist already shipped | S | — |
 | #102 Seen sessions cleanups | Small, nothing blocking | S | — |
 | **Core library features** ||||

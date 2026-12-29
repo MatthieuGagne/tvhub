@@ -237,40 +237,10 @@ def test_diary_pending_roundtrip(conn) -> None:
     req = LogRequest(date(2026, 12, 16), rating=4.5, review="Wow", liked=True, tags=("horror", "remake"))
     with conn:
         fid = identity.find_or_create(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
-        library.add_diary_entry(conn, fid, req, origin="app")
-        e2 = library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 17)), origin="app")
+        library.insert_diary_entry(conn, fid, req, origin="app")
+        e2 = library.insert_diary_entry(conn, fid, LogRequest(date(2026, 12, 17)), origin="app")
         syncstate.posted(conn, e2, NOW)
     assert library.list_diary(conn)[0]["lb_sync_state"] == "synced"
-
-
-def test_rewatch_overwrites_latest_entry_and_queues_letterboxd_edit(conn) -> None:
-    with conn:
-        fid = identity.find_or_create(conn, title="Inland Empire", year=2006, letterboxd_slug="inland-empire")
-        old = library.add_diary_entry(conn, fid, LogRequest(date(2019, 6, 3), rating=4.5, review="Old"), origin="app")
-        latest = library.add_diary_entry(conn, fid, LogRequest(date(2020, 1, 1), rating=4.0), origin="app")
-        syncstate.posted(conn, latest, NOW, "abc")
-        again = library.add_diary_entry(
-            conn, fid, LogRequest(date(2026, 12, 20), rating=5.0, liked=True, rewatch=True, review="New"), origin="app"
-        )
-    assert again == latest
-    rows = {r["id"]: r for r in conn.execute("SELECT * FROM diary_entry WHERE film_id = ?", (fid,))}
-    assert set(rows) == {old, latest}
-    row = rows[latest]
-    assert (row["watched_date"], row["rating"], row["liked"], row["rewatch"], row["review_text"]) == (
-        "2026-12-20", 5.0, 1, 1, "New",
-    )
-    assert (row["lb_sync_state"], row["lb_entry_id"]) == ("dirty", "abc")
-    assert rows[old]["rating"] == 4.5
-
-
-def test_rewatch_adds_an_entry_when_none_is_left(conn) -> None:
-    with conn:
-        fid = identity.find_or_create(conn, title="Heat", year=1995, letterboxd_slug="heat")
-        first = library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 1), rewatch=True), origin="app")
-        library.delete_diary_entry(conn, first)
-        second = library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 2), rewatch=True), origin="app")
-    assert second != first
-    assert library.log_result(conn, second)["lb_sync_state"] == "pending"
 
 
 def test_find_or_create_creates_stub_and_keeps_existing(conn) -> None:
@@ -378,31 +348,6 @@ def test_replace_toutv_titles_replaces_reordered_and_changed_catalog(conn) -> No
     ]
 
 
-def test_diary_entry_removes_film_from_all_playlists(tmp_path) -> None:
-    conn = db.connect(tmp_path / "t.db")
-    try:
-        film = identity.find_or_create(conn, title="Alien", year=1979, tmdb_id=348)
-        wl = library.local_playlist_id(conn, library.WATCHLIST)
-        other = library.local_playlist_id(conn, "Other")
-        library.add_playlist_entry(conn, wl, film, NOW)
-        library.add_playlist_entry(conn, other, film, NOW)
-        library.add_diary_entry(conn, film, LogRequest(date(2026, 12, 1)), "app")
-        assert [r["id"] for r in library.playlist_entries(conn, wl)] == []
-        assert [r["id"] for r in library.playlist_entries(conn, other)] == []
-    finally:
-        conn.close()
-
-
-def test_abandoned_entry_keeps_film_in_watchlist(tmp_path) -> None:
-    conn = db.connect(tmp_path / "t.db")
-    try:
-        film = identity.find_or_create(conn, title="Alien", year=1979, tmdb_id=348)
-        wl = library.local_playlist_id(conn, library.WATCHLIST)
-        library.add_playlist_entry(conn, wl, film, NOW)
-        library.add_diary_entry(conn, film, LogRequest(date(2026, 12, 1), tags=("abandoned",)), "app")
-        assert [r["id"] for r in library.playlist_entries(conn, wl)] == [film]
-    finally:
-        conn.close()
 def test_upsert_recommendation_exclusions_batches_and_shown_never_downgrades(conn) -> None:
     active_expiry = "2027-01-01T00:00:00+00:00"
     expired_expiry = "2026-12-01T00:00:00+00:00"
@@ -457,7 +402,7 @@ def _item(conn, film_id: int, batch_id: int) -> int:
     library.add_recommendation_items(conn, batch_id, [library.ItemRow(
         position=1, film_id=film_id, title="T", year=2000, poster_url=None, available=None,
         source="tmdb", score=50.0, pool_score=None, llm_confidence=None, reason="r", slot="gem",
-        taste_score=50.0, director_boost=0.0, llm_rank_score=None, vote_average=7.0, vote_count=500,
+        taste_score=50.0, vote_average=7.0, vote_count=500,
         ranker_fit=72.5,
     )])
     return conn.execute("SELECT MAX(id) FROM recommendation_item").fetchone()[0]
@@ -546,9 +491,10 @@ def test_watched_films_flags_abandoned(tmp_path: Path) -> None:
     with conn:
         quit_ = identity.find_or_create(conn, title="Quit", year=2000, tmdb_id=31)
         kept = identity.find_or_create(conn, title="Kept", year=2000, tmdb_id=32)
-        library.add_diary_entry(conn, quit_, LogRequest(watched_date=date(2026, 12, 1), rating=4.0,
-                                                        tags=("abandoned",)), origin="app")
-        library.add_diary_entry(conn, kept, LogRequest(watched_date=date(2026, 12, 1), rating=4.0), origin="app")
+        library.insert_diary_entry(
+            conn, quit_, LogRequest(watched_date=date(2026, 12, 1), rating=4.0, tags=("abandoned",)), origin="app"
+        )
+        library.insert_diary_entry(conn, kept, LogRequest(watched_date=date(2026, 12, 1), rating=4.0), origin="app")
     flags = {r["tmdb_id"]: r["abandoned"] for r in library.watched_films(conn)}
     assert flags == {31: 1, 32: 0}
 
@@ -580,9 +526,7 @@ def _pool_row(film_id: int, tmdb_id: int | None, **overrides) -> library.PoolRow
         slot="new",
         source="both",
         taste_score=61.5,
-        director_boost=2.0,
         code_score=50.0,
-        llm_rank_score=7.25,
         reason="because",
         available="tubi",
         gathered_at=NOW,
@@ -604,9 +548,7 @@ def test_bank_pool_films_round_trip_preserves_fields(conn) -> None:
             slot="gem",
             source="llm",
             taste_score=None,
-            director_boost=None,
             code_score=80.0,
-            llm_rank_score=None,
             reason=None,
             available=None,
             gathered_at=NOW,
@@ -745,7 +687,7 @@ def test_diary_pages(conn) -> None:
     with conn:
         for n in range(5):
             fid = identity.find_or_create(conn, title=f"Film {n}", year=2000 + n, letterboxd_slug=f"film-{n}")
-            library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 12, 20 - n)), origin="app")
+            library.insert_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 12, 20 - n)), origin="app")
     assert library.count_diary(conn) == 5
     first = library.list_diary(conn, offset=0, limit=2)
     second = library.list_diary(conn, offset=2, limit=2)
@@ -757,9 +699,9 @@ def test_seed_films_has_no_limit_and_keeps_five_star_films_only(conn) -> None:
     with conn:
         for n in range(35):
             fid = identity.find_or_create(conn, title=f"Fav {n}", year=2000, tmdb_id=n + 1)
-            library.add_diary_entry(conn, fid, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
+            library.insert_diary_entry(conn, fid, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
         lesser = identity.find_or_create(conn, title="Lesser", year=2000, tmdb_id=100)
-        library.add_diary_entry(conn, lesser, LogRequest(date(2026, 12, 1), rating=4.0), origin="app")
+        library.insert_diary_entry(conn, lesser, LogRequest(date(2026, 12, 1), rating=4.0), origin="app")
     assert {r["tmdb_id"] for r in library.seed_films(conn)} == set(range(1, 36))
 
 

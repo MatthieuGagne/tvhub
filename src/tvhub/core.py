@@ -237,12 +237,11 @@ class Hub:
         self._recommend_config = settings.recommend
         self._neighbors: Neighbors | None = None
         self._similar_service: Similar | None = None
-        # RecommendationEngine opens its own connections (out of scope until #187); hand it the same target.
         from .reco.embed import FastEmbedder
 
         self.recommender = RecommendationEngine(
-            database.path, self.justwatch, self.tmdb, providers.deepseek, settings.recommend,
-            embedder=FastEmbedder, now=now, turso=database.turso, pluto=self.pluto,
+            database, self.justwatch, self.tmdb, providers.deepseek, settings.recommend,
+            embedder=FastEmbedder, now=now, pluto=self.pluto,
             neighbors=self.neighbors,
         )
         self._playback = Playback(self._db, self.roku, self.now, self.sleep, self.remote)

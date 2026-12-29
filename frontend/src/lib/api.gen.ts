@@ -1107,10 +1107,6 @@ export interface components {
             slot: ("new" | "gem" | "classic") | null;
             /** Taste Score */
             taste_score: number | null;
-            /** Director Boost */
-            director_boost: number | null;
-            /** Llm Rank Score */
-            llm_rank_score: number | null;
             /** Ranker Fit */
             ranker_fit: number | null;
             /** Vote Average */
@@ -1450,10 +1446,6 @@ export interface components {
             slot: ("new" | "gem" | "classic") | null;
             /** Taste Score */
             taste_score: number | null;
-            /** Director Boost */
-            director_boost: number | null;
-            /** Llm Rank Score */
-            llm_rank_score: number | null;
             /** Ranker Fit */
             ranker_fit: number | null;
             /** Vote Average */
