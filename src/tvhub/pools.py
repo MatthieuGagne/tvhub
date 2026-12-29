@@ -4,6 +4,7 @@ gather candidates from seeds, people and keywords (gather)."""
 import logging
 from collections import Counter, defaultdict
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal
@@ -13,7 +14,7 @@ from .reco.mood import MoodQuery
 from .slots import _years_before
 from .taste import Weights
 from .text import plain
-from .tmdb import GENRES, Tmdb, TmdbError, TmdbMovie
+from .tmdb import GENRES, META_WORKERS, Tmdb, TmdbError, TmdbMovie
 
 log = logging.getLogger(__name__)
 
@@ -195,15 +196,6 @@ def gather_mood(
             if m.tmdb_id not in excluded_tmdb:
                 meta.setdefault(m.tmdb_id, m)
 
-    for anchor_id in query.anchor_ids[:5]:
-        try:
-            found = tmdb.recommendations(anchor_id, page)
-        except TmdbError as e:
-            log.warning("TMDB anchor %s skipped: %s", anchor_id, e)
-            continue
-        any_ok = True
-        keep(found)
-
     genre_ids = tuple(GENRES[g] for g in query.genres if g in GENRES)
     keyword_ids = tuple(kid for kid, _ in query.keywords)
     year_from = query.era[0] if query.era else None
@@ -226,12 +218,38 @@ def gather_mood(
         variant_calls.append(dict(
             countries=query.countries, runtime_max=query.runtime_max, sort_by=sort_by, min_votes=min_votes,
         ))
-    for call in variant_calls:
-        for p in range(1, DISCOVER_PAGES + 1):
-            try:
-                found = tmdb.discover_mood(**call, page=p)
-            except TmdbError as e:
-                log.warning("TMDB mood discover skipped: %s", e)
+    anchor_ids = query.anchor_ids[:5]
+    pages = range(1, DISCOVER_PAGES + 1)
+    if not anchor_ids and not variant_calls:
+        return None
+
+    def anchor(anchor_id: int) -> list[TmdbMovie] | None:
+        try:
+            return tmdb.recommendations(anchor_id, page)
+        except TmdbError as e:
+            log.warning("TMDB anchor %s skipped: %s", anchor_id, e)
+            return None
+
+    def discover(call: dict, p: int) -> list[TmdbMovie] | None:
+        try:
+            return tmdb.discover_mood(**call, page=p)
+        except TmdbError as e:
+            log.warning("TMDB mood discover skipped: %s", e)
+            return None
+
+    workers = min(META_WORKERS, len(anchor_ids) + len(variant_calls) * len(pages))
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        anchor_futures = [executor.submit(anchor, a) for a in anchor_ids]
+        variant_futures = [[executor.submit(discover, call, p) for p in pages] for call in variant_calls]
+
+    # Merge in the old sequential order; a failed page drops that variant's later pages, as the loop's break did.
+    for future in anchor_futures:
+        if (found := future.result()) is not None:
+            any_ok = True
+            keep(found)
+    for futures in variant_futures:
+        for future in futures:
+            if (found := future.result()) is None:
                 break
             any_ok = True
             keep(found)

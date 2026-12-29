@@ -23,6 +23,24 @@ def test_vector_round_trip():
     assert np.allclose(art.unpack_vector(art.pack_vector(v)), v, atol=1e-3)
 
 
+def test_put_and_get_embeddings_round_trip(tmp_path):
+    conn = db.connect(tmp_path / "a.db")
+    try:
+        vectors = {
+            1: np.linspace(-1, 1, art.DIMS, dtype=np.float32),
+            2: np.zeros(art.DIMS, dtype=np.float32),
+        }
+        art.put_embeddings(conn, vectors)
+        got = art.get_embeddings(conn, [1, 2, 3])
+        assert set(got) == {1, 2}
+        assert got[1].dtype == np.float32
+        assert np.allclose(got[1], vectors[1], atol=1e-3)
+        assert np.allclose(got[2], vectors[2])
+        assert art.get_embeddings(conn, []) == {}
+    finally:
+        conn.close()
+
+
 def test_apply_updates_only_on_change_and_deletes_removed(tmp_path):
     conn = db.connect(tmp_path / "a.db")
     try:

@@ -1491,16 +1491,20 @@ class RecommendationEngine:
         if candidates:
             fits = self._taste_fits(candidates, diary_films, weights)
             mood_query = replace(query, vibe=None) if "vibe" in loose else query
-            try:
-                embedder = self._get_embedder()
-                mood_fits = mood_fit_scores(
-                    {tmdb_id: c.meta for tmdb_id, c in candidates.items()},
-                    mood_query,
-                    embedder,
-                )
-            except Exception as e:
-                log.warning("mood fit unavailable: %s", e)
-                mood_fits = {tmdb_id: 0.0 for tmdb_id in candidates}
+            mood_fits: dict[int, float] = {}
+            if mood_query.anchors or mood_query.vibe:
+                try:
+                    embedder = self._get_embedder()
+                    with self._db() as conn:
+                        mood_fits, new_vectors = mood_fit_scores(
+                            {tmdb_id: c.meta for tmdb_id, c in candidates.items()},
+                            mood_query,
+                            embedder,
+                            art.get_embeddings(conn, candidates),
+                        )
+                        art.put_embeddings(conn, new_vectors)
+                except Exception as e:
+                    log.warning("mood fit unavailable: %s", e)
             candidates = {
                 tmdb_id: replace(
                     candidate,
