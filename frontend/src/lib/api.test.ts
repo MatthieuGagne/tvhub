@@ -68,12 +68,34 @@ describe('api layer', () => {
     expect(onUnauthorized).toHaveBeenCalledOnce();
   });
 
-  it('times out after 15 s', async () => {
+  it('aborts the fetch when it times out', async () => {
     vi.useFakeTimers();
-    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
-    const p = api.health();
+    const fetchMock = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const p = api.progress(1, { position_s: 60, duration_s: 6000 });
     vi.advanceTimersByTime(15_000);
-    await expect(p).rejects.toMatchObject({ code: 'server_unreachable' });
+    await expect(p).rejects.toMatchObject({ code: 'server_unreachable', message: 'timed out' });
+    expect((fetchMock.mock.calls[0][1] as RequestInit).signal?.aborted).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it('times out a response whose body stalls', async () => {
+    vi.useFakeTimers();
+    connectivity.offline = false;
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => {
+      const body = new ReadableStream({
+        start(c) {
+          init.signal?.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')));
+        },
+      });
+      return Promise.resolve(new Response(body, { status: 200 }));
+    }));
+    const p = api.health();
+    await vi.advanceTimersByTimeAsync(15_000);
+    await expect(p).rejects.toMatchObject({ code: 'server_unreachable', message: 'timed out' });
+    expect(connectivity.offline).toBe(true);
     vi.useRealTimers();
   });
 
