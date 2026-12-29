@@ -14,8 +14,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #227 Attach JustWatch hint on existing TMDB row | Deferred minor from #209; decide whether resolve_tmdb should attach a missing hint | S | — |
 | #228 Backfill self-conflict fallback | Deferred minor from #209; owner_id None path reports a film against itself | S | — |
 | #229 Narrow resolve_tmdb title before find_or_create | Deferred minor from #209; runtime-safe str \| None type mismatch | S | — |
-| **Letterboxd sync correctness** ||||
-| #175 Clearing a rating or review in tvhub leaves the old one on Letterboxd | Same edit sync as #138; one API probe for how to clear a field, then a `_patch_body` fix. #162's `--clear-review` needs it | S | — |
 | **Quick UX wins** ||||
 | #202 404 errors show the raw `not_found` code in the app | One missing message plus a backend/frontend code-parity test | S | — |
 | #203 CLI prints a traceback for four expected errors | Four types missing from `EXPECTED_ERRORS` | S | — |
