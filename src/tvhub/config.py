@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from .deepseek import read_dotenv
 
 RokuMode = Literal["direct", "remote"]
 
@@ -91,15 +90,44 @@ class Config:
     toutv_rate_rps: float = 2.0
 
 
-# Every secret `_secret` reads; tests clear them all so a developer's shell never leaks into a run.
-SECRET_ENV_VARS = ("TMDB_API_KEY", "YOUTUBE_API_KEY", "YOUTUBE_RELEVANCE_LANGUAGE", "TVHUB_API_TOKEN", "TURSO_AUTH_TOKEN")
+# Every secret read from the environment or .env; tests clear them all so a developer's shell never leaks into a run.
+SECRET_ENV_VARS = (
+    "TMDB_API_KEY", "YOUTUBE_API_KEY", "YOUTUBE_RELEVANCE_LANGUAGE", "TVHUB_API_TOKEN", "TURSO_AUTH_TOKEN",
+    "DEEPSEEK_API_KEY",
+)
+
+# Where secrets are read from when no env_file is given; tests point it at an empty file (#246).
+DOTENV = Path(".env")
 
 
-def _secret(name: str, env_file: Path) -> str | None:
+def read_dotenv(path: Path | None = None) -> dict[str, str]:
+    """Parse a simple KEY=VALUE .env file (default `DOTENV`, read at call time); ignore comments and blank lines."""
+    try:
+        lines = (path if path is not None else DOTENV).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    values: dict[str, str] = {}
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):]
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if key:
+            values[key] = value
+    return values
+
+
+def _secret(name: str, env_file: Path | None) -> str | None:
     return os.environ.get(name) or read_dotenv(env_file).get(name) or None
 
 
-def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
+def load_config(path: Path, env_file: Path | None = None) -> Config:
     if not path.exists():
         return Config(
             tmdb_api_key=_secret("TMDB_API_KEY", env_file),
@@ -153,7 +181,7 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         if not token:
             raise ValueError(
                 f"{path}: [turso] is configured but TURSO_AUTH_TOKEN is not set "
-                f"(environment or {env_file})."
+                f"(environment or {env_file or DOTENV})."
             )
         turso = TursoConfig(url=url, auth_token=token)
     letterboxd_sync = False

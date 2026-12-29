@@ -5,6 +5,18 @@ import pytest
 from tvhub.config import DEFAULT_FAVOURITE_DIRECTORS, Config, RecommendConfig, load_config
 
 
+def test_default_env_file_is_read_at_call_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """conftest swaps the default .env per test; a default bound at import would read the repo's real one."""
+    env = tmp_path / "other.env"
+    env.write_text("TVHUB_API_TOKEN=sentinel\n", encoding="utf-8")
+    monkeypatch.setattr("tvhub.config.DOTENV", env)
+    assert load_config(tmp_path / "nope.toml").api_token == "sentinel"
+
+
+def test_tests_never_see_the_repo_env_file(tmp_path: Path) -> None:
+    assert load_config(tmp_path / "nope.toml").api_token is None
+
+
 def test_missing_file_gives_defaults(tmp_path: Path) -> None:
     cfg = load_config(tmp_path / "nope.toml", env_file=tmp_path / "none.env")
     assert cfg == Config()

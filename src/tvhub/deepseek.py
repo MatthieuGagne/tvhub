@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from .config import read_dotenv
 from .tls import default_ssl_context
 
 DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
@@ -40,29 +41,6 @@ def _parse_content(content: str) -> Any:
     return value
 
 
-def read_dotenv(path: Path) -> dict[str, str]:
-    """Parse a simple KEY=VALUE .env file; ignore comments and blank lines."""
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return {}
-    values: dict[str, str] = {}
-    for line in lines:
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        if line.startswith("export "):
-            line = line[len("export "):]
-        key, _, value = line.partition("=")
-        key = key.strip()
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-            value = value[1:-1]
-        if key:
-            values[key] = value
-    return values
-
-
 class DeepSeekClient:
     def __init__(
         self,
@@ -75,7 +53,7 @@ class DeepSeekClient:
     ) -> None:
         if api_key is None:
             api_key = os.environ.get("DEEPSEEK_API_KEY") or read_dotenv(
-                Path(env_file) if env_file is not None else Path(".env")
+                Path(env_file) if env_file else None
             ).get("DEEPSEEK_API_KEY")
         self.api_key = api_key
         self.model = model
