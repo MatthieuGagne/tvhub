@@ -5,11 +5,7 @@
 
 /** Slot the dragged card (at index `from`) lands in when its centre is at `y`. */
 export function dropIndex(centres: number[], from: number, y: number): number {
-  let to = 0;
-  centres.forEach((c, i) => {
-    if (i !== from && c < y) to++;
-  });
-  return to;
+  return centres.filter((c, i) => i !== from && c < y).length;
 }
 
 /** How far card `i` slides to make room while card `from` hovers over slot `to`; `h` is one slot's height. */
