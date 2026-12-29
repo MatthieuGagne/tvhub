@@ -34,7 +34,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #132 Open a YouTube Music playlist on the TV | Play my music without the remote; needs playlist source + playlist deep-link check | M | — |
 | #133 Now Playing shows music casting from my phone | Notification listener; the phone is the only source of "what's playing" | M | — |
 | **Architecture: deepen shallow modules** (reviews 2026-12-28, passes 1 and 2) ||||
-| #213 One catalogue of errors for HTTP, CLI and app | In progress on branch `213-error-catalogue`; three hand-kept tables already drifted (#202, #203) | S | — |
 | #254 One recommendation refill run for normal and mood sources | Two copies share mutable engine state; 6 recent reco fixes landed here; absorbs #267 | M | — |
 | #255 One module for the Recommended feed lifecycle | GET mutates, spawns threads and recurses; home of #240-type bugs; absorbs #268 | M | #254 |
 | #263 Recommended screen controller as a headless module | Polling survives tab change and rewrites cleared cache; no test today | S | — |
