@@ -31,18 +31,21 @@ class DueFilm:
 
 
 _DUE = """
-WITH wanted AS (
-    SELECT film_id, 0 AS tier FROM playlist_entry
-    UNION ALL SELECT film_id, 1 FROM recommendation_pool
-), ranked AS (SELECT film_id, MIN(tier) AS tier FROM wanted GROUP BY film_id)
 SELECT f.id, f.title, f.year, f.tmdb_id, f.justwatch_id, o.fetched_at
-FROM ranked r JOIN film f ON f.id = r.film_id
+FROM (
+    SELECT film_id, MIN(tier) AS tier
+    FROM (
+        SELECT film_id, 0 AS tier FROM playlist_entry
+        UNION ALL SELECT film_id, 1 FROM recommendation_pool
+    )
+    GROUP BY film_id
+) r JOIN film f ON f.id = r.film_id
 LEFT JOIN film_offer o ON o.justwatch_id = f.justwatch_id
 LEFT JOIN offer_miss m ON m.film_id = f.id
-WHERE (o.fetched_at IS NULL OR o.fetched_at <= :cutoff)
-  AND (m.fetched_at IS NULL OR m.fetched_at <= :cutoff)
+WHERE (o.fetched_at IS NULL OR o.fetched_at <= ?)
+  AND (m.fetched_at IS NULL OR m.fetched_at <= ?)
 ORDER BY r.tier, o.fetched_at IS NOT NULL, o.fetched_at, f.id
-LIMIT :limit
+LIMIT ?
 """
 
 
@@ -127,7 +130,7 @@ def fresh_many(conn: sqlite3.Connection, justwatch_ids: Iterable[str], now: str)
 
 
 def due(conn: sqlite3.Connection, now: str, limit: int) -> list[DueFilm]:
-    rows = conn.execute(_DUE, {"cutoff": _cutoff(now), "limit": limit}).fetchall()
+    rows = conn.execute(_DUE, (_cutoff(now), _cutoff(now), limit)).fetchall()
     return [
         DueFilm(r["id"], r["title"], r["year"], r["tmdb_id"], r["justwatch_id"])
         for r in rows

@@ -89,6 +89,17 @@ def test_due_lists_a_film_once_when_in_two_playlists_and_the_pool(conn) -> None:
     )
     assert offers.due(conn, NOW, 10) == [offers.DueFilm(film_id, "F", 2000, None, "jwF")]
 
+def test_due_runs_on_libsql_with_positional_params(tmp_path: Path) -> None:
+    film_conn = db._open_libsql(tmp_path / "t.db", sync_url=None, auth_token=None)
+    try:
+        db.init_schema(film_conn)
+        with film_conn:
+            film_id = playlist_film(film_conn, "L", jw="jwL")
+            assert [f.film_id for f in offers.due(film_conn, NOW, 10)] == [film_id]
+    finally:
+        film_conn.close()
+
+
 def test_start_run_refuses_a_live_run_and_fails_a_stale_one(conn) -> None:
     run_id = offers.start_run(conn, NOW)
     assert run_id is not None
