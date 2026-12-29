@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub import db, identity, library, syncstate, watch
+from tvhub import db, identity, library, play_session, syncstate, watch
 from tvhub.models import LogRequest
 from tvhub.resolver import RULES
 
@@ -42,22 +42,22 @@ def test_from_session_finishes_target_and_other_sessions_of_the_film(conn) -> No
     with conn:
         fid = new_film(conn)
         other_film = new_film(conn, "Other", "other")
-        target = library.create_session(conn, fid, "tubi", "open", NOW)
-        other_playing = library.create_session(conn, fid, "tubi", "open", NOW)
-        other_unfinished = library.create_session(conn, fid, "tubi", "open", NOW)
-        library.close_session(conn, other_unfinished, "unfinished", NOW)
-        other_film_session = library.create_session(conn, other_film, "tubi", "open", NOW)
+        target = play_session.start(conn, fid, "tubi", "open", NOW)
+        other_playing = play_session.start(conn, fid, "tubi", "open", NOW)
+        other_unfinished = play_session.start(conn, fid, "tubi", "open", NOW)
+        play_session.close(conn, other_unfinished, "unfinished", NOW)
+        other_film_session = play_session.start(conn, other_film, "tubi", "open", NOW)
         entry_id = watch.record_watch(
             conn, fid, LogRequest(date(2026, 12, 19), rating=4.0), watch.FromSession(target), LATER
         )
-    target_row = library.get_session(conn, target)
+    target_row = play_session.get(conn, target)
     assert (target_row["status"], target_row["ended_at"], target_row["diary_entry_id"]) == (
         "finished", LATER, entry_id,
     )
-    assert library.get_session(conn, other_playing)["status"] == "finished"
-    unfinished_row = library.get_session(conn, other_unfinished)
+    assert play_session.get(conn, other_playing)["status"] == "finished"
+    unfinished_row = play_session.get(conn, other_unfinished)
     assert (unfinished_row["status"], unfinished_row["diary_entry_id"]) == ("finished", None)
-    assert library.get_session(conn, other_film_session)["status"] == "playing"
+    assert play_session.get(conn, other_film_session)["status"] == "playing"
     assert diary_row(conn, entry_id)["film_id"] == fid
     assert seen_rows(conn) == [(fid, "diary", LATER)]
 
@@ -67,9 +67,9 @@ def test_manual_and_seen_answer_write_the_full_watch(conn, origin) -> None:
     with conn:
         fid = new_film(conn)
         watchlist(conn, fid)
-        playing = library.create_session(conn, fid, "tubi", "open", NOW)
-        unfinished = library.create_session(conn, fid, "tubi", "open", NOW)
-        library.close_session(conn, unfinished, "unfinished", NOW)
+        playing = play_session.start(conn, fid, "tubi", "open", NOW)
+        unfinished = play_session.start(conn, fid, "tubi", "open", NOW)
+        play_session.close(conn, unfinished, "unfinished", NOW)
         entry_id = watch.record_watch(
             conn, fid, LogRequest(date(2026, 12, 19), rating=4.5, review="Great", liked=True), origin, LATER
         )
@@ -80,9 +80,9 @@ def test_manual_and_seen_answer_write_the_full_watch(conn, origin) -> None:
     assert (row["tags"], row["origin"], row["lb_sync_state"]) == (None, "app", "pending")
     assert seen_rows(conn) == [(fid, "diary", LATER)]
     assert library.film_playlist_names(conn, fid) == []
-    assert library.get_session(conn, playing)["status"] == "finished"
-    assert library.get_session(conn, unfinished)["status"] == "finished"
-    assert library.get_session(conn, playing)["diary_entry_id"] is None
+    assert play_session.get(conn, playing)["status"] == "finished"
+    assert play_session.get(conn, unfinished)["status"] == "finished"
+    assert play_session.get(conn, playing)["diary_entry_id"] is None
 
 
 def test_rewatch_overwrites_latest_entry_and_marks_it_dirty(conn) -> None:

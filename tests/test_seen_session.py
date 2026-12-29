@@ -6,7 +6,7 @@ import pytest
 
 from hubs import build_hub
 from stub_tmdb import StubTmdb
-from tvhub import db, identity, library, seen_session, wiring
+from tvhub import db, identity, library, play_session, seen_session, wiring
 from tvhub.cli import main
 from tvhub.resolver import RULES
 from tvhub.tmdb import TmdbDetails, TmdbError, TmdbMovie
@@ -85,13 +85,13 @@ def test_seen_answer_finishes_the_films_sessions(tmp_path: Path) -> None:
     with hub.database.connect() as conn:
         library.sync_services(conn, RULES, ["tubi"])
         film_id = identity.find_or_create(conn, title="Casino", year=1995, tmdb_id=101)
-        playing = library.create_session(conn, film_id, "tubi", "open", NOW_ISO)
-        unfinished = library.create_session(conn, film_id, "tubi", "open", NOW_ISO)
-        library.close_session(conn, unfinished, "unfinished", NOW_ISO)
+        playing = play_session.start(conn, film_id, "tubi", "open", NOW_ISO)
+        unfinished = play_session.start(conn, film_id, "tubi", "open", NOW_ISO)
+        play_session.close(conn, unfinished, "unfinished", NOW_ISO)
     hub.answer_seen(101, "seen", rating=4.0)
     with hub.database.connect() as conn:
-        assert library.get_session(conn, playing)["status"] == "finished"
-        assert library.get_session(conn, unfinished)["status"] == "finished"
+        assert play_session.get(conn, playing)["status"] == "finished"
+        assert play_session.get(conn, unfinished)["status"] == "finished"
 
 
 def test_abandoned_without_rating_adds_dated_diary_entry_with_tag(tmp_path: Path) -> None:

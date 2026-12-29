@@ -27,11 +27,6 @@ WATCHLIST = "Watchlist"
 
 _TOUTV_COLUMNS = "kind, slug, key, title, info, tier, image_url, tmdb_id, year, poster_url"
 
-_SESSION_SELECT = (
-    "SELECT s.*, f.title, f.year, f.runtime, f.poster_url, NULLIF(f.backdrop_url, '') AS backdrop_url,"
-    " f.letterboxd_slug FROM play_session s JOIN film f ON f.id = s.film_id"
-)
-
 
 def get_film(conn: sqlite3.Connection, film_id: int) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM film WHERE id = ?", (film_id,)).fetchone()
@@ -604,92 +599,6 @@ def links_by_tmdb(conn: sqlite3.Connection, tmdb_ids: Iterable[int]) -> dict[int
             Link(r["service_id"], r["content_id"], r["media_type"], r["source"])
         )
     return out
-
-
-
-def create_session(
-    conn: sqlite3.Connection,
-    film_id: int,
-    service_id: str | None,
-    plan_kind: str,
-    now: str,
-    manual: bool = False,
-    channel_id: str | None = None,
-) -> int:
-    cur = conn.execute(
-        """INSERT INTO play_session (film_id, service_id, plan, status, started_at, launch_check, manual, channel_id)
-           VALUES (?, ?, ?, 'playing', ?, 'pending', ?, ?)""",
-        (film_id, service_id, plan_kind, now, int(manual), channel_id),
-    )
-    return cur.lastrowid
-
-
-def get_session(conn: sqlite3.Connection, session_id: int) -> sqlite3.Row | None:
-    return conn.execute(f"{_SESSION_SELECT} WHERE s.id = ?", (session_id,)).fetchone()
-
-
-def latest_open_session(conn: sqlite3.Connection) -> sqlite3.Row | None:
-    return conn.execute(
-        f"{_SESSION_SELECT} WHERE s.status = 'playing' ORDER BY s.started_at DESC, s.id DESC LIMIT 1"
-    ).fetchone()
-
-
-def unfinished_sessions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    """One row per film whose latest session is unfinished, most recent first."""
-    return conn.execute(
-        f"{_SESSION_SELECT} WHERE s.status = 'unfinished' AND s.id = ("
-        "SELECT s2.id FROM play_session s2 WHERE s2.film_id = s.film_id "
-        "ORDER BY s2.started_at DESC, s2.id DESC LIMIT 1) "
-        "ORDER BY s.started_at DESC, s.id DESC"
-    ).fetchall()
-
-
-def set_launch_check(conn: sqlite3.Connection, session_id: int, result: str) -> None:
-    conn.execute("UPDATE play_session SET launch_check = ? WHERE id = ?", (result, session_id))
-
-
-def update_session_progress(
-    conn: sqlite3.Connection, session_id: int, position_s: int | None, duration_s: int | None
-) -> None:
-    conn.execute(
-        "UPDATE play_session SET last_position_s = ?, duration_s = ? WHERE id = ?",
-        (position_s, duration_s, session_id),
-    )
-
-
-def close_session(
-    conn: sqlite3.Connection, session_id: int, status: str, now: str, diary_entry_id: int | None = None
-) -> None:
-    conn.execute(
-        "UPDATE play_session SET status = ?, ended_at = ?, diary_entry_id = ? WHERE id = ?",
-        (status, now, diary_entry_id, session_id),
-    )
-
-
-def close_open_sessions(conn: sqlite3.Connection, status: str, now: str) -> None:
-    conn.execute("UPDATE play_session SET status = ?, ended_at = ? WHERE status = 'playing'", (status, now))
-
-
-def finish_film_sessions(conn: sqlite3.Connection, film_id: int, now: str) -> int:
-    """Finish the film's open and unfinished sessions: it was just logged as watched."""
-    cur = conn.execute(
-        "UPDATE play_session SET status = 'finished', ended_at = ? "
-        "WHERE film_id = ? AND status IN ('playing', 'unfinished')",
-        (now, film_id),
-    )
-    return cur.rowcount
-
-
-def delete_unfinished_sessions(conn: sqlite3.Connection, film_ids: Sequence[int]) -> int:
-    """Delete every unfinished session of the given films; returns how many were removed."""
-    if not film_ids:
-        return 0
-    placeholders = ",".join("?" * len(film_ids))
-    cur = conn.execute(
-        f"DELETE FROM play_session WHERE status = 'unfinished' AND film_id IN ({placeholders})",
-        tuple(film_ids),
-    )
-    return cur.rowcount
 
 
 def insert_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str) -> int:

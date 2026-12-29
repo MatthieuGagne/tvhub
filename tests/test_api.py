@@ -9,7 +9,7 @@ from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from stub_toutv import FILMS as TOUTV_FILMS, SERIES as TOUTV_SERIES, StubTouTv
-from tvhub import db, identity, library
+from tvhub import db, identity, library, play_session
 from tvhub.api import create_app
 from tvhub.core import Hub
 from tvhub.justwatch import JustWatchError, JustWatchMatch
@@ -420,7 +420,7 @@ def test_film_detail_stores_toutv_deep_link_and_play_creates_session(tmp_path: P
     launch = hub.start(FilmTarget(film_id, "toutv", "deep_link"))
     assert launch.plan.content_id == "night-of-the-living-dead"
     with hub.database.connect() as conn:
-        session = library.get_session(conn, launch.session_id)
+        session = play_session.get(conn, launch.session_id)
     assert session["service_id"] == "toutv" and session["film_id"] == film_id
 
 
