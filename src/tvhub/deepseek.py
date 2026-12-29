@@ -8,6 +8,8 @@ from typing import Any
 
 import httpx
 
+from .tls import default_ssl_context
+
 DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
 DEEPSEEK_TIMEOUT_S = 120.0
 
@@ -86,7 +88,10 @@ class DeepSeekClient:
 
     def _http_post(self, url: str, headers: dict[str, str], payload: dict[str, Any]) -> str:
         try:
-            resp = httpx.post(url, headers=headers, json=payload, timeout=self.timeout)
+            resp = httpx.post(
+                url, headers=headers, json=payload, timeout=self.timeout,
+                verify=default_ssl_context(),
+            )
         except httpx.HTTPError as e:
             raise DeepSeekError(f"request failed: {e}") from e
         if resp.status_code != 200:

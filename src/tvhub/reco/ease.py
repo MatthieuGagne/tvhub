@@ -26,8 +26,12 @@ class Interactions:
 def download_movielens(dest: Path) -> Path:
     import httpx
 
+    from ..tls import default_ssl_context
+
     # httpx trusts certifi's roots: grouplens chains to emSign, missing from some system stores.
-    with httpx.stream("GET", MOVIELENS_URL, follow_redirects=True, timeout=120) as r, dest.open("wb") as f:
+    with httpx.stream(
+        "GET", MOVIELENS_URL, follow_redirects=True, timeout=120, verify=default_ssl_context(),
+    ) as r, dest.open("wb") as f:
         r.raise_for_status()
         for chunk in r.iter_bytes(1 << 20):
             f.write(chunk)
