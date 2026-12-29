@@ -184,6 +184,14 @@ def test_offer_is_french_when_any_of_its_qualities_lists_french_audio() -> None:
     offers = make(FakeJustWatchApi([{"data": {"node": {"offers": raw}}}])).title("tm1").offers
     assert [(o.service_id, o.french_audio) for o in offers] == [("netflix", True), ("crave", False)]
 
+def test_offer_records_when_it_ends() -> None:
+    raw = [
+        {**_offer("FLATRATE", "crave", "Crave"), "availableToTime": "2027-01-31T04:59:59Z"},
+        _offer("FLATRATE", "netflix", "Netflix"),
+    ]
+    offers = make(FakeJustWatchApi([{"data": {"node": {"offers": raw}}}])).title("tm1").offers
+    assert [(o.service_id, o.available_to) for o in offers] == [("crave", "2027-01-31"), ("netflix", None)]
+
 
 def test_rentals_merge_qualities_per_store_and_kind_cheapest_first() -> None:
     raw = [

@@ -55,7 +55,7 @@ query($c: Country!, $l: Language!, $q: String!, $first: Int!, $after: String) {
     edges { node { id ... on Movie {
       content(country: $c, language: $l) { title originalReleaseYear posterUrl externalIds { tmdbId } }
       offers(country: $c, platform: WEB) {
-        monetizationType standardWebURL audioLanguages package { clearName technicalName }
+        monetizationType standardWebURL audioLanguages availableToTime package { clearName technicalName }
       }
     } } }
     pageInfo { hasNextPage endCursor }
@@ -67,7 +67,7 @@ query($id: ID!, $c: Country!, $l: Language!) {
   node(id: $id) { ... on Movie {
     offers(country: $c, platform: WEB) {
       monetizationType standardWebURL audioLanguages presentationType retailPrice(language: $l) retailPriceValue
-      package { clearName technicalName }
+      availableToTime package { clearName technicalName }
     }
     content(country: $c, language: $l) {
       genres { translation(language: $l) }
@@ -86,6 +86,14 @@ def _french(offer: dict[str, Any]) -> bool:
     return FRENCH in (offer.get("audioLanguages") or ())
 
 
+def _ends(offers: list[dict[str, Any]]) -> str | None:
+    """The latest end date among a package's grouped offers, or None when any has none (open-ended)."""
+    ends = [o.get("availableToTime") for o in offers]
+    if not ends or any(e is None for e in ends):
+        return None
+    return max(ends)[:10]
+
+
 def _playable_offers(raw_offers: list[dict[str, Any]] | None) -> list[StreamOffer]:
     """One offer per (package, URL); French audio if any of its qualities has it."""
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -98,7 +106,7 @@ def _playable_offers(raw_offers: list[dict[str, Any]] | None) -> list[StreamOffe
     return [
         StreamOffer(
             service_id=package_id, service_name=offers[0]["package"].get("clearName", package_id), target_url=url,
-            french_audio=any(map(_french, offers)),
+            french_audio=any(map(_french, offers)), available_to=_ends(offers),
         )
         for (package_id, url), offers in groups.items()
     ]

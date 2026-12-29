@@ -5,7 +5,7 @@ import pytest
 
 from tvhub import db, offers
 from tvhub.justwatch import JustWatchDetails
-from tvhub.models import RentalOffer, StreamOffer
+from tvhub.models import RentalOffer, StreamOffer, load_offers
 
 NOW = "2026-12-16T20:00:00+00:00"
 EIGHT_DAYS_LATER = "2026-12-24T20:00:00+00:00"
@@ -46,3 +46,6 @@ def test_offers_older_than_ttl_are_not_fresh(conn) -> None:
 def test_fresh_many_returns_only_stored_ids(conn) -> None:
     offers.store(conn, "jw1", [TUBI], NOW)
     assert offers.fresh_many(conn, ["jw1", "jw2"], NOW) == {"jw1": [TUBI]}
+
+def test_stored_offers_from_before_available_to_load_with_none() -> None:
+    assert load_offers('[{"service_id":"a","service_name":"A","target_url":"u","french_audio":false}]')[0].available_to is None
