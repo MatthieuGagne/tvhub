@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from . import identity, library
+from . import identity, library, play_session
 from .errors import Conflict, NotFound
 from .models import Plan, PlanKind, TouTvKind
 from .resolver import plan_for, rental_plan, rule_for
@@ -189,7 +189,7 @@ class Playback:
         session_id = None
         if film_id is not None:
             with self.db() as conn:
-                session_id = library.create_session(
+                session_id = play_session.start(
                     conn, film_id, plan.service_id, plan.kind, self.now(), channel_id=plan.channel_id
                 )
         if self.remote:
@@ -270,14 +270,14 @@ class Playback:
     ) -> dict:
         """Store a launch verification, whether this backend or the phone ran it."""
         with self.db() as conn:
-            session = library.get_session(conn, session_id)
+            session = play_session.get(conn, session_id)
             if session is None:
                 raise NotFound(f"session {session_id}")
-            library.set_launch_check(conn, session_id, "ok" if ok else "failed")
+            play_session.record_launch_check(conn, session_id, "ok" if ok else "failed")
             if ok:
-                library.update_session_progress(conn, session_id, position_s, duration_s)
+                play_session.record_progress(conn, session_id, position_s, duration_s)
         with self.db() as conn:
-            row = library.get_session(conn, session_id)
+            row = play_session.get(conn, session_id)
         if row is None:
             raise NotFound(f"session {session_id}")
         return dict(row)

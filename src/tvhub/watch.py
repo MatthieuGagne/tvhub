@@ -3,7 +3,7 @@
 import sqlite3
 from dataclasses import dataclass
 
-from . import library
+from . import library, play_session
 from .models import LogRequest
 
 
@@ -33,9 +33,8 @@ def record_watch(
     library.add_seen_film(conn, film_id, "diary", now)
     if "abandoned" not in req.tags:
         library.remove_watched_from_playlists(conn, film_id)
-    if isinstance(origin, FromSession):
-        library.close_session(conn, origin.session_id, "finished", now, entry_id)
-    library.finish_film_sessions(conn, film_id, now)
+    session_id = origin.session_id if isinstance(origin, FromSession) else None
+    play_session.finish_for_watch(conn, film_id, now, entry_id=entry_id, session_id=session_id)
     return entry_id
 
 
