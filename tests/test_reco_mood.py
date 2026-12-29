@@ -38,9 +38,19 @@ class FakeLLM:
 
 def tmdb_with():
     tmdb = StubTmdb()
-    tmdb.search_results["Land of the Dead"] = [TmdbMovie(123, "Land of the Dead", 2005)]
     tmdb.people["kw:zombie"] = 99
     return tmdb
+
+
+def resolver(known: dict[tuple[str, int | None], int]):
+    calls: list[tuple[str, int | None]] = []
+
+    def resolve(title: str, year: int | None) -> int | None:
+        calls.append((title, year))
+        return known.get((title, year))
+
+    resolve.calls = calls  # type: ignore[attr-defined]
+    return resolve
 
 
 def test_parse_query_horror_example():
@@ -51,7 +61,7 @@ def test_parse_query_horror_example():
         "era": None,
         "vibe": "gory zombie survival",
     })
-    q = parse_query(llm, "horror like Land of the Dead", tmdb_with())
+    q = parse_query(llm, "horror like Land of the Dead", tmdb_with(), resolver({("Land of the Dead", None): 123}))
     assert q.anchors == ("Land of the Dead",)
     assert q.anchor_ids == (123,)
     assert q.genres == ("horror",)
@@ -62,7 +72,7 @@ def test_parse_query_horror_example():
 
 def test_parse_query_classic_example():
     llm = FakeLLM({"anchors": [], "genres": [], "keywords": [], "era": {"from": 1950, "to": 1959}, "popularity": "classic"})
-    q = parse_query(llm, "classic 50s movies", StubTmdb())
+    q = parse_query(llm, "classic 50s movies", StubTmdb(), resolver({}))
     assert q.era == (1950, 1959)
     assert q.popularity == "classic"
     assert q.anchor_ids == ()
@@ -71,7 +81,19 @@ def test_parse_query_classic_example():
 def test_parse_query_rejects_empty_parse():
     llm = FakeLLM({"anchors": [], "genres": [], "keywords": [], "era": None, "vibe": ""})
     with pytest.raises(MoodParseError):
-        parse_query(llm, "something", StubTmdb())
+        parse_query(llm, "something", StubTmdb(), resolver({}))
+
+
+def test_parse_query_passes_anchor_years_and_drops_unmatched_anchors():
+    llm = FakeLLM({
+        "anchors": [{"title": "The Thing", "year": 1982}, "Nowhere Film", {"title": "Alien"}],
+        "genres": ["Horror"], "keywords": [], "era": None, "vibe": None,
+    })
+    resolve = resolver({("The Thing", 1982): 1091, ("Alien", None): 348})
+    q = parse_query(llm, "like The Thing (1982), Alien", StubTmdb(), resolve)
+    assert resolve.calls == [("The Thing", 1982), ("Nowhere Film", None), ("Alien", None)]
+    assert q.anchors == ("The Thing", "Alien")
+    assert q.anchor_ids == (1091, 348)
 
 
 def test_mood_query_round_trips_json():

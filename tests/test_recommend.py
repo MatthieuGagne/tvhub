@@ -380,6 +380,38 @@ def test_latest_answers_running_promptly_at_every_mood_step(tmp_path, monkeypatc
     assert engine.latest()["batch"]["mood"] == "scary horror"
 
 
+def anchored_mood(tmp_path, anchors, hits):
+    parse = {"anchors": anchors, "genres": ["horror"], "keywords": [], "era": None, "vibe": "scary"}
+    engine, tmdb, jw, llm = mood_engine(tmp_path, [parse, MOOD_PROPOSE, MOOD_RANK])
+    tmdb.search_results["The Thing"] = hits
+    engine.set_mood("horror like The Thing", once=False)
+    engine.run_mood()
+    return engine, tmdb
+
+
+def test_mood_anchor_skips_a_first_hit_with_another_title(tmp_path):
+    # #234: anchors took the first TMDB search hit, whatever its title.
+    engine, _ = anchored_mood(
+        tmp_path, ["The Thing"], [TmdbMovie(900, "The Things We Lost", 2010), TmdbMovie(1091, "The Thing", 1982)]
+    )
+    assert engine.latest()["mood"]["parsed"]["anchor_ids"] == [1091]
+
+
+def test_mood_anchor_year_rules_out_a_remake_and_unmatched_anchor_is_dropped(tmp_path):
+    engine, _ = anchored_mood(
+        tmp_path, [{"title": "The Thing", "year": 1982}], [TmdbMovie(2011, "The Thing", 2011)]
+    )
+    parsed = engine.latest()["mood"]["parsed"]
+    assert parsed["anchor_ids"] == []
+    assert parsed["anchors"] == []
+
+
+def test_unmatched_mood_anchor_is_cached_as_a_tmdb_miss(tmp_path):
+    engine, tmdb = anchored_mood(tmp_path, ["The Thing"], [TmdbMovie(900, "Something Else", 2010)])
+    with db.Database(tmp_path / "r.db").connect() as conn:
+        assert library.get_tmdb_miss(conn, "search:The Thing:None", "2000-01-01")
+
+
 def test_mood_with_nothing_available_errors_instead_of_refilling_forever(tmp_path):
     engine, tmdb, jw, llm = mood_engine(tmp_path)
     jw.hits.clear()  # Alpha passes the mood filters but nothing is streamable

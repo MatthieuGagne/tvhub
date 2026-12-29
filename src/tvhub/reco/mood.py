@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 
 import numpy as np
@@ -50,9 +51,11 @@ class MoodQuery:
 
 _SYSTEM = (
     "You turn a film mood request into search constraints. Reply with one JSON object only: "
-    '{"anchors":[str],"genres":[str],"keywords":[str],"era":{"from":int|null,"to":int|null}|null,'
+    '{"anchors":[{"title":str,"year":int|null}],"genres":[str],"keywords":[str],'
+    '"era":{"from":int|null,"to":int|null}|null,'
     '"runtime":int|null,"country":str|null,"popularity":"classic"|"popular"|null,"vibe":str|null}. '
-    "anchors are specific film titles named or clearly implied; genres are TMDB genre names; "
+    "anchors are specific films named or clearly implied, with the release year when the prompt gives "
+    "it or the film is unambiguous; genres are TMDB genre names; "
     "keywords are 1-5 short thematic tags, never country, nationality or language words (those go in "
     "country as an ISO 3166-1 code); era is a release-year range; popularity is 'classic' "
     "for old acclaimed films; vibe is a short phrase describing tone. Leave fields empty when the "
@@ -72,7 +75,10 @@ def _as_year(value) -> int | None:
     return year if year is not None and 1900 <= year <= 2100 else None
 
 
-def parse_query(llm: object, prompt: str, tmdb: Tmdb) -> MoodQuery:
+def parse_query(
+    llm: object, prompt: str, tmdb: Tmdb, resolve: Callable[[str, int | None], int | None]
+) -> MoodQuery:
+    """Parse a mood prompt; `resolve` maps an anchor title and optional year to a TMDB id, or None."""
     try:
         data = llm.complete_json(_SYSTEM, f"Mood: {prompt}")  # type: ignore[attr-defined]
     except DeepSeekError as e:
@@ -82,17 +88,15 @@ def parse_query(llm: object, prompt: str, tmdb: Tmdb) -> MoodQuery:
 
     anchors: list[str] = []
     anchor_ids: list[int] = []
-    for title in data.get("anchors") or []:
-        name = str(title).strip()
+    for raw in data.get("anchors") or []:
+        # Older replies send plain titles; the prompt asks for {"title", "year"} objects.
+        title, year = (raw.get("title"), _as_year(raw.get("year"))) if isinstance(raw, dict) else (raw, None)
+        name = str(title or "").strip()
         if not name or name in anchors:
             continue
-        try:
-            hits = tmdb.search(name, None)
-        except TmdbError:
-            hits = []
-        if hits:
+        if (tmdb_id := resolve(name, year)) is not None:
             anchors.append(name)
-            anchor_ids.append(hits[0].tmdb_id)
+            anchor_ids.append(tmdb_id)
 
     genres = tuple(
         dict.fromkeys(

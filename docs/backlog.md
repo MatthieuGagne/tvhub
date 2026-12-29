@@ -6,8 +6,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
-| **Mood prompt follow-ups** (simplify review of #194) ||||
-| #234 Mood anchors resolve to the first TMDB search hit | Wrong anchor skews the whole mood | S | — |
 | **Live defects** ||||
 | #259 Play sessions own the one-open-session rule | Two films can be "playing" at once; closing one resurrects the other. #224 adds a transition here | S | — |
 | #270 `api.ts` timeout rejects but never aborts the fetch | A retried POST can duplicate a request still being processed | S | — |
@@ -33,7 +31,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #255 One module for the Recommended feed lifecycle | GET mutates, spawns threads and recurses; home of #240-type bugs; absorbs #268 | M | #254 |
 | #263 Recommended screen controller as a headless module | Polling survives tab change and rewrites cleared cache; no test today | S | — |
 | #214 Cached streaming offers own their expiry and encoding | `film_offer` leaks JSON and TTL into `core.py`; mirror `tmdb_meta`. Base for #256 and #64 | S | — |
-| #256 Film resolution and availability in one module | `recommend.py` is a library for `similar`/`backfill`; title rule 3× + skipped once (#234); absorbs #227–#229 | M | #214 |
+| #256 Film resolution and availability in one module | `recommend.py` is a library for `similar`/`backfill`; absorbs #227–#229 | M | #214 |
 | #264 One frontend playback path to the TV | Three plan-choice paths, copied close/log; client half of #207 | S | — |
 | #257 One taste history and scorer for build and serving | Build and serving disagree on Want films and scores; artifact SQL in 4 sites | M | — |
 | #258 Mood plan lives in reco/mood.py | Mood rules split across 3 modules | M | #254 |
