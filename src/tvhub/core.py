@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import sqlite3
@@ -16,7 +15,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal
 
-from . import identity, library, play_session, seen_session, watch
+from . import identity, library, offers as offer_store, play_session, seen_session, watch
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
 from .db import Database
 from .errors import Conflict, NotFound
@@ -25,12 +24,9 @@ from .letterboxd import Letterboxd
 from .models import (
     Link,
     LogRequest,
-    RentalOffer,
     SearchHit,
     TouTvKind,
     TouTvTitle,
-    dump_offers,
-    load_offers,
 )
 from .playback import Launch, LaunchTarget, Playback
 from .recommend import RecommendationEngine
@@ -143,31 +139,6 @@ def _toutv_match_queries(title: str) -> Iterator[str]:
 CAST_SHOWN = 3
 
 FILM_CACHE_TTL = timedelta(days=7)
-FILM_OFFER_TTL = timedelta(days=7)
-
-
-def _dump_rentals(rows: Sequence[RentalOffer]) -> str:
-    return json.dumps([asdict(row) for row in rows])
-
-
-def _load_rentals(raw: str) -> list[RentalOffer]:
-    return [RentalOffer(**{**item, "qualities": tuple(item["qualities"])}) for item in json.loads(raw)]
-
-
-def _dump_details(details: JustWatchDetails) -> str:
-    return json.dumps(asdict(details))
-
-
-def _load_details(raw: str) -> JustWatchDetails:
-    data = json.loads(raw)
-    return JustWatchDetails(
-        genres=tuple(data.get("genres", ())),
-        countries=tuple(data.get("countries", ())),
-        imdb_score=data.get("imdb_score"),
-        imdb_votes=data.get("imdb_votes"),
-        tmdb_score=data.get("tmdb_score"),
-        jw_score=data.get("jw_score"),
-    )
 
 
 def _my_entry(entry: sqlite3.Row | None) -> MyEntry | None:
@@ -455,19 +426,17 @@ class Hub:
                     film["justwatch_id"] = match.id
         if film["justwatch_id"]:
             now = self.now()
-            cutoff = library.fresh_after(now, FILM_OFFER_TTL)
             with self._db() as conn:
-                cached = library.get_film_offer_row(conn, film["justwatch_id"], cutoff)
-            if cached is not None and cached["details"] is not None and cached["rentals"] is not None:
-                offers = load_offers(cached["offers"])
-                jw, rentals = _load_details(cached["details"]), _load_rentals(cached["rentals"])
+                cached = offer_store.fresh(conn, film["justwatch_id"], now)
+            if cached is not None and cached.details is not None and cached.rentals is not None:
+                offers, jw, rentals = cached.offers, cached.details, cached.rentals
             else:
                 title = self.justwatch.title(film["justwatch_id"])
                 offers, jw, rentals = title.offers, title.details, title.rentals
                 with self._db() as conn:
-                    library.put_film_offer(
-                        conn, film["justwatch_id"], dump_offers(offers), now,
-                        details=_dump_details(jw), rentals=_dump_rentals(rentals),
+                    offer_store.store(
+                        conn, film["justwatch_id"], offers, now,
+                        details=jw, rentals=rentals,
                     )
         else:
             offers, jw, rentals = [], JustWatchDetails(), []

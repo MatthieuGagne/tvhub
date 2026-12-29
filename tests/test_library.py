@@ -556,26 +556,6 @@ def test_bank_and_delete_pool_films_use_chunked_statements(conn) -> None:
         assert library.pool_count(conn) == 0
 
 
-def test_film_offer_round_trip_and_freshness(conn) -> None:
-    assert library.get_film_offer(conn, "jw1", NOW) is None
-    with conn:
-        library.put_film_offer(conn, "jw1", '{"offers":[]}', NOW)
-    assert library.get_film_offer(conn, "jw1", "2026-12-16T19:00:00+00:00") == '{"offers":[]}'
-    assert library.get_film_offer(conn, "jw1", LATER) is None
-    assert library.get_film_offer(conn, "missing", "2026-12-16T19:00:00+00:00") is None
-    with conn:
-        library.put_film_offer(conn, "jw1", '{"offers":[1]}', LATER)
-    assert library.get_film_offer(conn, "jw1", NOW) == '{"offers":[1]}'
-
-
-def test_film_offer_details_survive_offers_only_write(conn) -> None:
-    with conn:
-        library.put_film_offer(conn, "jw1", '{"offers":[]}', NOW, details='{"genres":["Horror"]}')
-        library.put_film_offer(conn, "jw1", '{"offers":[1]}', LATER)
-    assert library.get_film_offer(conn, "jw1", NOW) == '{"offers":[1]}'
-    assert library.get_film_offer_row(conn, "jw1", NOW)["details"] == '{"genres":["Horror"]}'
-
-
 def test_tmdb_miss_round_trip_and_ttl(conn) -> None:
     assert library.get_tmdb_miss(conn, "tt123", NOW) is False
     with conn:

@@ -9,7 +9,7 @@ from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_youtube import StubYouTube
 from stub_tmdb import StubTmdb
-from tvhub import db, identity, library, play_session
+from tvhub import db, identity, library, offers, play_session
 from tvhub.core import Conflict, Hub, NotFound
 from tvhub.playback import (
     POST_LAUNCH_CHANNEL_TIMEOUT_S,
@@ -241,13 +241,13 @@ def test_film_offer_cache_without_details_refetches_and_backfills(env) -> None:
     hub, *_ = env
     hub.justwatch.film_details = JustWatchDetails(("Horror",), ("US",), 7.8, 140000, 7.5, 0.91)
     with hub.database.connect() as conn:
-        library.put_film_offer(conn, "tm1", "[]", "2026-12-16T20:00:00+00:00")
+        offers.store(conn, "tm1", [], "2026-12-16T20:00:00+00:00")
     detail = hub.film_detail(TMDB_REF)
     assert hub.justwatch.title_calls == ["tm1"]
     assert detail.details.genres == ["Horror"]
     assert detail.plans[0].service_id == "tubi"
     with hub.database.connect() as conn:
-        assert library.get_film_offer_row(conn, "tm1", "2026-12-16T19:00:00+00:00")["details"] is not None
+        assert offers.fresh(conn, "tm1", "2026-12-16T20:00:00+00:00").details is not None
 
 
 ITUNES_RENT = RentalOffer("itunes", "Apple TV Store", "rent", "CA$ 6.99", ("HD", "4K"), True)
@@ -308,7 +308,7 @@ def test_film_offer_cache_without_rentals_refetches(env) -> None:
     hub.justwatch.offer_list = []
     hub.justwatch.rentals = [ITUNES_RENT]
     with hub.database.connect() as conn:  # a row cached before rentals were stored
-        library.put_film_offer(conn, "tm1", "[]", "2026-12-16T20:00:00+00:00", details="{}")
+        offers.store(conn, "tm1", [], "2026-12-16T20:00:00+00:00", details=JustWatchDetails())
     assert hub.film_detail(TMDB_REF).rentals == [ITUNES_RENT_SHOWN]
     assert hub.justwatch.title_calls == ["tm1"]
 
