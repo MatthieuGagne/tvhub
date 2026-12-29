@@ -25,6 +25,7 @@ from .models import (
     Link,
     LogRequest,
     SearchHit,
+    StreamOffer,
     TouTvKind,
     TouTvTitle,
 )
@@ -339,17 +340,24 @@ class Hub:
             # Films in the library show their TMDB poster; JustWatch's only stands in for titles not added yet.
             if hit.tmdb_id in posters:
                 hit = replace(hit, poster_url=posters[hit.tmdb_id])
-            offered = offered_services(offers)
-            if "toutv" in subscribed and hit.tmdb_id in toutv_film_ids:
-                offered.add("toutv")
             current = [
                 Link(s, cid, mt, "auto") for s, (cid, mt) in self.pluto.offer_links(offers, subscribed).items()
             ]
             links = current + stored.get(hit.tmdb_id, [])
-            french = offered_services([o for o in offers if o.french_audio])
-            names = tuple(ranked_service_names(subscribed, links, offered, french=french))
+            toutv = "toutv" in subscribed and hit.tmdb_id in toutv_film_ids
+            names = tuple(self._service_names(offers, subscribed, links, toutv))
             hits.append(replace(hit, available=names))
         return hits, has_more, end_cursor
+
+    def _service_names(
+        self, offers: Sequence[StreamOffer], subscribed: list[str], links: list[Link], toutv: bool
+    ) -> list[str]:
+        """Subscribed services that offer the film, ranked, " VF" when French (the Lookup badge rule)."""
+        offered = offered_services(offers)
+        if toutv:
+            offered.add("toutv")
+        french = offered_services([o for o in offers if o.french_audio])
+        return ranked_service_names(subscribed, links, offered, french=french)
 
     def _toutv_film_tmdb_ids(self, *, fetch_if_empty: bool = False) -> set[int]:
         with self._db() as conn:
@@ -710,9 +718,21 @@ class Hub:
             else:
                 entries = library.playlist_entries(conn, playlist_id, offset, limit, sort)
                 total = library.count_playlist_entries(conn, playlist_id)
-        return PlaylistDetail.paged(
-            [PlaylistEntry.from_row(e) for e in entries], offset, total, playlist=Playlist.from_row(row)
-        )
+            stored = offer_store.fresh_many(
+                conn, [e["justwatch_id"] for e in entries if e["justwatch_id"]], self.now()
+            )
+            links = library.links_by_tmdb(conn, {e["tmdb_id"] for e in entries if e["tmdb_id"]})
+            subscribed = library.subscribed_ids(conn)
+        toutv_ids = self._toutv_film_tmdb_ids() if "toutv" in subscribed else set()
+        items = []
+        for e in entries:
+            offers = stored.get(e["justwatch_id"]) if e["justwatch_id"] else None
+            available = None if offers is None else self._service_names(
+                offers, subscribed, links.get(e["tmdb_id"], []),
+                "toutv" in subscribed and e["tmdb_id"] in toutv_ids,
+            )
+            items.append(PlaylistEntry.from_row(e).model_copy(update={"available": available}))
+        return PlaylistDetail.paged(items, offset, total, playlist=Playlist.from_row(row))
 
     def add_to_playlist(self, playlist_id: int, film_id: int, note: str | None = None) -> Added:
         with self._db() as conn:

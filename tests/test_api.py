@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -9,7 +9,7 @@ from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from stub_toutv import FILMS as TOUTV_FILMS, SERIES as TOUTV_SERIES, StubTouTv
-from tvhub import db, identity, library, play_session
+from tvhub import db, identity, library, offers, play_session
 from tvhub.api import create_app
 from tvhub.core import Hub
 from tvhub.justwatch import JustWatchError, JustWatchMatch
@@ -616,6 +616,23 @@ def test_add_film_to_playlist(setup, tmp_path: Path) -> None:
         r = client.post(path, json=body)
         assert (r.status_code, r.json()["error"]) == (404, "not_found")
     assert [e["letterboxd_slug"] for e in client.get(f"/api/playlists/{pid}").json()["items"]] == ["heat", SLUG]
+
+
+def test_playlist_entries_carry_available_services(setup, tmp_path: Path) -> None:
+    client, _ = setup
+    fid = film_id(client)
+    pid = client.get("/api/playlists").json()[0]["id"]
+    assert client.post(f"/api/playlists/{pid}/films", json={"film_id": fid}).json() == {"added": True}
+    conn = db.connect(tmp_path / "t.db")
+    with conn:
+        offers.store(
+            conn, "tm1",
+            [StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/675222")],
+            datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        )
+    conn.close()
+    [entry] = client.get(f"/api/playlists/{pid}").json()["items"]
+    assert entry["available"] == [rule_for("tubi").name]
 
 
 def test_remove_film_from_playlist_renumbers_positions(setup, tmp_path: Path) -> None:

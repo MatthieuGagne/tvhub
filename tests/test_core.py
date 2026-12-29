@@ -1247,3 +1247,41 @@ def test_current_sessions_remembers_film_unknown_to_tmdb(tmp_path: Path) -> None
     assert hub.current_sessions().open.backdrop_url is None
     assert hub.current_sessions().open.backdrop_url is None
     assert hub.tmdb.calls == ["details"]
+
+def test_playlist_entries_carry_available_services(env) -> None:
+    hub, *_ = env
+    now = hub.now()
+    eight_days_before = "2026-12-08T20:00:00+00:00"
+    with hub.database.connect() as conn:
+        pid = library.local_playlist_id(conn, library.WATCHLIST)
+        for key in ("A", "B", "C", "D"):
+            fid = identity.find_or_create(
+                conn, title=f"Film {key}", year=2000, tmdb_id=ord(key), letterboxd_slug=key.lower(),
+                justwatch_id=f"jw{key}",
+            )
+            library.add_playlist_entry(conn, pid, fid, now)
+        offers.store(
+            conn, "jwA",
+            [
+                StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"),
+                StreamOffer("netflix", "Netflix", "https://www.netflix.com/title/1"),
+            ],
+            now,
+        )
+        offers.store(
+            conn, "jwB",
+            [StreamOffer("netflix", "Netflix", "https://www.netflix.com/title/2")],
+            now,
+        )
+        offers.store(
+            conn, "jwD",
+            [StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/3")],
+            eight_days_before,
+        )
+    page = hub.playlist(pid)
+    assert {e.title: e.available for e in page.items} == {
+        "Film A": [rule_for("tubi").name],
+        "Film B": [],
+        "Film C": None,
+        "Film D": None,
+    }

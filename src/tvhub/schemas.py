@@ -1,7 +1,8 @@
 """HTTP response models: the one place a database row becomes what the phone receives.
 
-Row-backed models convert with from_row, which reads exactly the model's fields, so a new
-column changes no response until a model declares it, and SQLite 0/1 becomes bool.
+Row-backed models convert with from_row, which reads exactly the model's fields present in the
+row, so a new column changes no response until a model declares it, a declared field absent
+from the row keeps its default, and SQLite 0/1 becomes bool.
 """
 
 from typing import Any, Literal, Self
@@ -16,7 +17,8 @@ class Schema(BaseModel):
 
     @classmethod
     def from_row(cls, row: Any) -> Self:
-        return cls.model_validate({name: row[name] for name in cls.model_fields})
+        keys = set(row.keys())
+        return cls.model_validate({name: row[name] for name in cls.model_fields if name in keys})
 
 
 class Page[T](Schema):
@@ -252,6 +254,7 @@ class PlaylistSummary(Playlist):
 class PlaylistEntry(Film):
     position: int
     note: str | None
+    available: list[str] | None = None
 
 
 class PlaylistDetail(Page[PlaylistEntry]):
