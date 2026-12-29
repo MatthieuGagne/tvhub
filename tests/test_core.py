@@ -9,7 +9,7 @@ from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_youtube import StubYouTube
 from stub_tmdb import StubTmdb
-from tvhub import db, identity, library
+from tvhub import db, identity, library, play_session
 from tvhub.core import Conflict, Hub, NotFound
 from tvhub.playback import (
     POST_LAUNCH_CHANNEL_TIMEOUT_S,
@@ -610,18 +610,18 @@ def test_current_sessions_open_carries_library_state(env) -> None:
     )
 
 
-def test_current_sessions_keeps_only_two_continue_watching(env) -> None:
+def test_closing_unfinished_keeps_only_two_continue_watching(env) -> None:
     hub, *_ = env
     with hub.database.connect() as conn:
         fids = [
             identity.find_or_create(conn, title=f"Film {i}", year=1980 + i, letterboxd_slug=f"film-{i}")
             for i in range(3)
         ]
-        sessions = []
-        for fid in fids:
-            sid = library.create_session(conn, fid, "tubi", "open", hub.now())
-            library.close_session(conn, sid, "unfinished", hub.now())
-            sessions.append(sid)
+    sessions = []
+    for fid in fids:
+        sid = start_session(hub, fid)
+        hub.close(sid, "unfinished")
+        sessions.append(sid)
     current = hub.current_sessions()
     # equal timestamps, so most-recent-first is highest id: sessions[2] then sessions[1]
     assert [s.id for s in current.continue_watching] == [sessions[2], sessions[1]]
@@ -630,6 +630,20 @@ def test_current_sessions_keeps_only_two_continue_watching(env) -> None:
         hub.session(sessions[0])
     assert hub.session(sessions[1]).status == "unfinished"
     assert hub.session(sessions[2]).status == "unfinished"
+
+
+def test_starting_a_film_leaves_the_playing_one_unfinished(env) -> None:
+    hub, *_ = env
+    with hub.database.connect() as conn:
+        other = identity.find_or_create(conn, title="Other", year=1990, letterboxd_slug="other")
+    first = start_session(hub, film_id(hub))
+    second = start_session(hub, other)
+    assert hub.session(first).status == "unfinished"
+    assert hub.current_sessions().open.id == second
+    hub.close(second, "not_watched")
+    # the older session does not come back as the one playing
+    assert hub.current_sessions().open is None
+    assert [s.id for s in hub.current_sessions().continue_watching] == [first]
 
 
 def test_attach_creates_open_session_and_closes_previous(env) -> None:
@@ -705,11 +719,11 @@ def test_log_closes_earlier_unfinished_sessions(env) -> None:
     assert len(hub.diary().items) == 1
 
 
-def test_log_finishes_other_playing_session_of_the_same_film(env) -> None:
+def test_log_finishes_earlier_session_of_the_same_film(env) -> None:
     hub, *_ = env
     fid = film_id(hub)
-    target = start_session(hub, fid)
     other = start_session(hub, fid)
+    target = start_session(hub, fid)  # leaves `other` unfinished
     hub.log(target, LogRequest(date(2026, 12, 16)))
     assert hub.session(other).status == "finished"
     assert hub.session(other).diary_entry_id is None

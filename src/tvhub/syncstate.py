@@ -4,6 +4,8 @@ import sqlite3
 from datetime import datetime, timedelta
 from enum import StrEnum
 
+from . import play_session
+
 CLAIM_TIMEOUT = timedelta(minutes=10)
 
 
@@ -140,7 +142,7 @@ def edit_applied(conn: sqlite3.Connection, row: sqlite3.Row, now: str) -> bool:
 
 
 def purged(conn: sqlite3.Connection, entry_id: int) -> None:
-    conn.execute("UPDATE play_session SET diary_entry_id = NULL WHERE diary_entry_id = ?", (entry_id,))
+    play_session.unlink_diary_entry(conn, entry_id)
     conn.execute("DELETE FROM diary_entry WHERE id = ? AND lb_sync_state = 'deleted'", (entry_id,))
 
 

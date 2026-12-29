@@ -9,8 +9,8 @@
 
 Domain terms come from `GLOSSARY.md`.
 
-- Reads don't change user state: a GET route or read-only command may fill caches (TMDB metadata, offers, film rows a lookup creates), never sessions, diary, playlists, recommendations or settings (ADR 0006). `tests/test_get_routes_read_only.py` checks every GET route; its `KNOWN_WRITERS` lists the two left (#259, #255).
-- A concept's rules and its tables' SQL live in the module that owns it (`identity.py`, `syncstate.py` are the pattern; ADR 0005): callers ask for an outcome ("record a watch", "start a session") and never chain its SQL steps themselves. SQL lives only there, in `library.py` or in `db.py`; `tests/test_sql_ownership.py` checks it (#259, #260, #261).
+- Reads don't change user state: a GET route or read-only command may fill caches (TMDB metadata, offers, film rows a lookup creates), never sessions, diary, playlists, recommendations or settings (ADR 0006). `tests/test_get_routes_read_only.py` checks every GET route; its `KNOWN_WRITERS` lists the one left (#255).
+- A concept's rules and its tables' SQL live in the module that owns it (`identity.py`, `syncstate.py`, `play_session.py` are the pattern; ADR 0005): callers ask for an outcome ("record a watch", "start a session") and never chain its SQL steps themselves. SQL lives only there, in `library.py` or in `db.py`; `tests/test_sql_ownership.py` checks it (#260, #261).
 - A rule written a second time is extracted before merge: title matching, row → `LogRequest`, the error tables and plan choice each drifted once copied (#256, #262, #213, #264). A rule both the app and the backend need belongs to the side that acts on it; the other side's copy gets a test that the two agree (ADR 0007).
 - Modules hand each other typed values (dataclasses, pydantic models), not `sqlite3.Row` or dicts (#249, #255).
 - A background task saves its progress so a stalled one can be seen and restarted; Cloud Run throttles CPU after the response (ADR 0008).
