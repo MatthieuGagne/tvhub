@@ -280,6 +280,7 @@ MOOD_PARSE = {
     "vibe": "scary",
 }
 MOOD_PROPOSE = {"proposals": []}
+MOOD_PROPOSE_ALPHA = {"proposals": [{"title": "Alpha", "year": 2000, "reason": "x"}]}
 MOOD_RANK = {"ranking": {"gem": [{"id": 101, "reason": "fits your mood"}]}}
 
 
@@ -332,8 +333,8 @@ def test_mood_surfaces_film_carrying_only_some_parsed_genres(tmp_path):
 
 
 def test_latest_answers_running_promptly_at_every_mood_step(tmp_path, monkeypatch):
-    # #240: a poll during the availability loop hung ~30 s (the loop held the process-wide libsql
-    # transaction lock across JustWatch calls), the app's 15 s timeout fired and it stopped waiting.
+    # #240: a poll during the availability loop hung ~30 s (the refill held the process-wide libsql
+    # transaction lock across JustWatch/TMDB calls), the app's 15 s timeout fired and it stopped waiting.
     ready: set[str] = set()
 
     def local_libsql(path, turso=None):
@@ -345,11 +346,10 @@ def test_latest_answers_running_promptly_at_every_mood_step(tmp_path, monkeypatc
 
     monkeypatch.setattr(db, "connect", local_libsql)
     seen: list[tuple[str, object]] = []
-    engine_box: list = []
 
     def probe(step: str) -> None:
         out: list = []
-        t = threading.Thread(target=lambda: out.append(engine_box[0].latest()["status"]), daemon=True)
+        t = threading.Thread(target=lambda: out.append(engine.latest()["status"]), daemon=True)
         t.start()
         t.join(timeout=5)
         seen.append((step, out[0] if out else "blocked"))
@@ -360,18 +360,22 @@ def test_latest_answers_running_promptly_at_every_mood_step(tmp_path, monkeypatc
             return super().complete_json(system, user)
 
     engine, tmdb, jw, llm = mood_engine(tmp_path)
-    engine.llm = ProbingLLM([MOOD_PARSE, MOOD_PROPOSE, MOOD_RANK])
-    engine_box.append(engine)
-    search = jw.search
+    engine.llm = ProbingLLM([MOOD_PARSE, MOOD_PROPOSE_ALPHA, MOOD_RANK])
+    jw_search, tmdb_search = jw.search, tmdb.search
 
-    def probing_search(query: str):
+    def probing_jw_search(query: str):
         probe("justwatch")
-        return search(query)
+        return jw_search(query)
 
-    jw.search = probing_search
+    def probing_tmdb_search(*args, **kwargs):
+        probe("tmdb")
+        return tmdb_search(*args, **kwargs)
+
+    jw.search = probing_jw_search
+    tmdb.search = probing_tmdb_search
     engine.set_mood("scary horror", once=False)
     engine.run_mood()
-    assert [step for step, _ in seen] == ["llm0", "llm1", "justwatch", "llm2"]
+    assert [step for step, _ in seen] == ["llm0", "llm1", "tmdb", "justwatch", "llm2"]
     assert all(status == "running" for _, status in seen), seen
     assert engine.latest()["batch"]["mood"] == "scary horror"
 

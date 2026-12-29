@@ -1545,8 +1545,7 @@ class RecommendationEngine:
                 candidate, title=film["title"], year=candidate.year or film["year"]
             )
         try:
-            with db.unlocked(conn):
-                details = self.tmdb.details(candidate.tmdb_id)
+            details = self.tmdb.details(candidate.tmdb_id)
         except TmdbError as e:
             log.warning("TMDB details %s skipped: %s", candidate.tmdb_id, e)
             return None
@@ -1570,25 +1569,23 @@ class RecommendationEngine:
             year=film["year"],
             justwatch_id=film["justwatch_id"],
             available=tuple(sorted(offered_services(offers))),
-            poster_url=film["poster_url"] or self._unlocked_poster(conn, candidate.tmdb_id),
+            poster_url=film["poster_url"] or self._fetch_poster(candidate.tmdb_id),
         )
         return resolved, offers
-
-    def _unlocked_poster(self, conn: sqlite3.Connection, tmdb_id: int) -> str | None:
-        with db.unlocked(conn):
-            return self._fetch_poster(tmdb_id)
 
     def _lookup_offers(
         self, conn: sqlite3.Connection, candidate: Candidate
     ) -> tuple[ResolvedFilm, list[StreamOffer]] | None:
-        with db.unlocked(conn):
-            found = resolve_pick_offers(self.justwatch, candidate.title, candidate.year)
-            if found is None:
-                return None
-            resolved, offers = found
-            # Fetch the poster here so newly banked films get artwork.
-            resolved = replace(resolved, poster_url=self._fetch_poster(candidate.tmdb_id))
-        # Link the film row so the next refill reads these offers from cache instead of JustWatch.
+        found = resolve_pick_offers(self.justwatch, candidate.title, candidate.year)
+        if found is None:
+            return None
+        resolved, offers = found
+        # Fetch the poster here (no write lock is held: this runs before the
+        # put_film_offer write below), so newly banked films get artwork.
+        poster = self._fetch_poster(candidate.tmdb_id)
+        resolved = replace(resolved, poster_url=poster)
+        # Link the film row so the next refill reads these offers from cache instead of JustWatch;
+        # commit here, releasing the write lock before the next JustWatch network call.
         self._film_ids[resolved.tmdb_id] = cache_pick_offers(conn, resolved, offers, self.now())
         conn.commit()
         return resolved, list(offers)
@@ -1638,9 +1635,9 @@ class RecommendationEngine:
         self, conn: sqlite3.Connection, resolved: ResolvedFilm, offers: list[StreamOffer], subscribed: Sequence[str]
     ) -> tuple[str, ...]:
         """Subscribed services for a card, in the same order search and the film screen use."""
-        with db.unlocked(conn):
-            pluto_links = self.pluto.offer_links(offers, subscribed)
-        links = [Link(s, cid, mt, "auto") for s, (cid, mt) in pluto_links.items()]
+        links = [
+            Link(s, cid, mt, "auto") for s, (cid, mt) in self.pluto.offer_links(offers, subscribed).items()
+        ]
         if resolved.tmdb_id is not None:
             links += library.links_by_tmdb(conn, [resolved.tmdb_id]).get(resolved.tmdb_id, [])
         return tuple(ranked_service_names(subscribed, links, set(resolved.available)))

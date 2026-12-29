@@ -18,7 +18,7 @@
   import { filmOpenFromRecommendation, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import { recommendedCache } from './listCache.svelte';
   import { elapsedLabel } from './elapsed';
-  import { waitUntilDone as pollUntilDone } from './waitUntilDone';
+  import { waitUntilDone } from './waitUntilDone';
 
   let { onopen }: { onopen: (open: FilmOpen, origin: FilmOrigin) => void } = $props();
 
@@ -103,15 +103,15 @@
     return data;
   }
 
-  async function waitUntilDone() {
+  async function waitForBuild() {
     gaveUp = false;
-    gaveUp = (await pollUntilDone(load)) === 'gave_up';
+    gaveUp = (await waitUntilDone(load)) === 'gave_up';
   }
 
   onMount(async () => {
     try {
       if (recommendedCache.data === null) await load();
-      if (data?.status === 'running') await waitUntilDone();
+      if (data?.status === 'running') await waitForBuild();
     } catch (e) {
       error = describe(e);
     }
@@ -125,7 +125,7 @@
     now = refreshStartedAt;
     try {
       await api.recommendationsRefresh();
-      await waitUntilDone();
+      await waitForBuild();
     } catch (e) {
       error = describe(e);
     } finally {
@@ -168,7 +168,7 @@
       moodOpen = false;
       moodPrompt = '';
       moodExpanded = false;
-      await waitUntilDone();
+      await waitForBuild();
     } catch (e) {
       error = describe(e);
     }

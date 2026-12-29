@@ -424,13 +424,31 @@ class _Cursor:
 # One write transaction at a time per process. Concurrent request threads (e.g. the phone polling
 # during a refresh) otherwise contend for the Turso primary's write lock, and the primary rolls back
 # whichever interactive transaction waits too long ("stream was idle for too long").
+# Held from a connection's first write until its commit or rollback, never for a whole `with conn`
+# block: a refill reads and calls JustWatch/TMDB inside one block, and holding the lock across those
+# calls stalled every request on the instance (#240).
 _TRANSACTION_LOCK = threading.RLock()
+
+
+def _is_read(sql: str) -> bool:
+    return sql.lstrip()[:6].upper() == "SELECT"
 
 
 class LibsqlConnection:
     def __init__(self, raw: Any, remote: bool = False) -> None:
         self._raw = raw
         self._remote = remote
+        self._writing = False
+
+    def _begin_write(self) -> None:
+        if not self._writing:
+            _TRANSACTION_LOCK.acquire()
+            self._writing = True
+
+    def _end_write(self) -> None:
+        if self._writing:
+            self._writing = False
+            _TRANSACTION_LOCK.release()
 
     def _call(self, fn: Any, *args: Any) -> Any:
         try:
@@ -447,58 +465,49 @@ class LibsqlConnection:
             raise DbUnreachable(str(exc)) from exc
 
     def execute(self, sql: str, params: Sequence[Any] = ()) -> _Cursor:
+        if not _is_read(sql):
+            self._begin_write()
         return _Cursor(self._call(self._raw.execute, sql, tuple(params)), self._call)
 
     def executemany(self, sql: str, seq: Iterable[Sequence[Any]]) -> None:
+        self._begin_write()
         self._call(self._raw.executemany, sql, [tuple(p) for p in seq])
 
     def executescript(self, script: str) -> None:
+        self._begin_write()
         self._call(self._raw.executescript, script)
 
     def commit(self) -> None:
-        self._call(self._raw.commit)
+        try:
+            self._call(self._raw.commit)
+        finally:
+            self._end_write()
 
     def rollback(self) -> None:
-        self._call(self._raw.rollback)
+        try:
+            self._call(self._raw.rollback)
+        finally:
+            self._end_write()
 
     def close(self) -> None:
-        self._call(self._raw.close)
+        try:
+            self._call(self._raw.close)
+        finally:
+            self._end_write()
 
     def __enter__(self) -> "LibsqlConnection":
-        _TRANSACTION_LOCK.acquire()
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if exc_type is None:
+            self.commit()
+            return
+        # The primary may already have rolled the transaction back (e.g. stream idle timeout);
+        # a failing rollback must not replace the error that caused it.
         try:
-            if exc_type is None:
-                self.commit()
-                return
-            # The primary may already have rolled the transaction back (e.g. stream idle timeout);
-            # a failing rollback must not replace the error that caused it.
-            try:
-                self.rollback()
-            except (sqlite3.Error, DbUnreachable):
-                pass
-        finally:
-            _TRANSACTION_LOCK.release()
-
-
-@contextmanager
-def unlocked(conn: "sqlite3.Connection | LibsqlConnection") -> Iterator[None]:
-    """Commit and let other requests write while a long network call runs inside a `with conn` block.
-
-    The libsql transaction lock is process-wide: held across JustWatch/TMDB calls it stalls every
-    request on the instance (a 30 s poll timed out the app's wait for a mood set, #240).
-    """
-    conn.commit()
-    if not isinstance(conn, LibsqlConnection):
-        yield
-        return
-    _TRANSACTION_LOCK.release()
-    try:
-        yield
-    finally:
-        _TRANSACTION_LOCK.acquire()
+            self.rollback()
+        except (sqlite3.Error, DbUnreachable):
+            pass
 
 
 def _open_libsql(path: Path, sync_url: str | None, auth_token: str | None) -> LibsqlConnection:
