@@ -21,6 +21,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #203 CLI prints a traceback for four expected errors | Four types missing from `EXPECTED_ERRORS` | S | — |
 | #233 `diary edit` prints `dirty` after it already synced | Stale CLI output: `edit_diary` reads the row before the inline sync; `log` already re-reads | S | — |
 | #102 Seen sessions cleanups | Small, nothing blocking | S | — |
+| #272 Card says "On your Want list" instead of Watchlist | One label and two test assertions; matches the glossary | S | — |
 | **Core library features** ||||
 | #232 PC app works out of the box: token from `.env`, Roku control | The local web UI needs a manual token paste and can't reach the TV; blocks testing Letterboxd sync from the PC | M | — |
 | #154 Open a film on the phone when no Roku is reachable | New capability: watch away from home; spike + PRD done | M | — |
