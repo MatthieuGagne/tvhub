@@ -64,6 +64,14 @@ def test_edit_entry_runs_helper_with_patch_body() -> None:
     }
 
 
+def test_edit_entry_sends_null_to_clear_rating_and_review() -> None:
+    entry = FakeRunner({"edit": '{"status": 200}'})
+    Letterboxd(FakeRunner(), entry).edit_entry("hVvcyF", "backrooms-2026", LogRequest(date(2026, 12, 20)))
+    body = json.loads(entry.calls[0][3])
+    assert body["rating"] is None
+    assert body["review"] is None
+
+
 def test_delete_entry_reports_gone_and_raises_on_bad_output() -> None:
     assert Letterboxd(FakeRunner(), FakeRunner({"delete": '{"status": 204}'})).delete_entry("x", "s") is True
     assert Letterboxd(FakeRunner(), FakeRunner({"delete": '{"status": 404}'})).delete_entry("x", "s") is False
