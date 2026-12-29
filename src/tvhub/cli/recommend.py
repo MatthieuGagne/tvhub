@@ -4,6 +4,7 @@ import argparse
 
 from .. import wiring
 from ..config import Config
+from ..schemas import Recommendations
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -13,20 +14,20 @@ def register(sub: argparse._SubParsersAction) -> None:
     rsub.add_parser("show", help="print the latest recommendation batch").set_defaults(func=_show)
 
 
-def _print(body: dict) -> None:
-    batch = body.get("batch")
+def _print(body: Recommendations) -> None:
+    batch = body.batch
     if batch is None:
         print("No recommendations yet.")
         return
-    print(f"Batch {batch['id']} — generated {batch['created_at']} — {len(body['items'])} picks")
-    for item in body["items"]:
-        print(f"{item['position'] + 1:2d}. {item['title']} ({item['year'] or '?'}) — {item['score']:g} [{item['source']}]")
-        if item.get("reason"):
-            print(f"    {item['reason']}")
-    if body["maybe_later"]:
+    print(f"Batch {batch.id} — generated {batch.created_at} — {len(body.items)} picks")
+    for item in body.items:
+        print(f"{item.position + 1:2d}. {item.title} ({item.year or '?'}) — {item.score:g} [{item.source}]")
+        if item.reason:
+            print(f"    {item.reason}")
+    if body.maybe_later:
         print("Maybe later:")
-        for item in body["maybe_later"]:
-            print(f"  - {item['title']} ({item['year'] or '?'})")
+        for item in body.maybe_later:
+            print(f"  - {item.title} ({item.year or '?'})")
 
 
 def _refresh(config: Config, args: argparse.Namespace) -> None:
@@ -39,6 +40,6 @@ def _refresh(config: Config, args: argparse.Namespace) -> None:
 def _show(config: Config, args: argparse.Namespace) -> None:
     hub = wiring.hub(config, sandbox=args.sandbox)
     body = hub.recommendations()
-    if body.get("status") == "failed" and body.get("last_error"):
-        print(f"Last refresh failed: {body['last_error']}")
+    if body.status == "failed" and body.last_error:
+        print(f"Last refresh failed: {body.last_error}")
     _print(body)

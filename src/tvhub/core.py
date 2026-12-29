@@ -51,11 +51,13 @@ from .schemas import (
     CurrentSessions,
     DiaryEntry,
     DiaryPage,
+    FeedbackResult,
     Film,
     FilmDetail,
     FilmDetails,
     FilmSimilar,
     LogResult,
+    MoodSet,
     Moved,
     MyEntry,
     OpenSession,
@@ -64,6 +66,8 @@ from .schemas import (
     PlaylistDetail,
     PlaylistEntry,
     PlaylistSummary,
+    ReasonResult,
+    Recommendations,
     Removed,
     RentalOffer as RentalOfferSchema,
     SearchHit as SearchHitSchema,
@@ -856,8 +860,8 @@ class Hub:
 
     # --- recommendations ------------------------------------------------
 
-    def recommendations(self) -> dict:
-        return self.recommender.latest()
+    def recommendations(self) -> Recommendations:
+        return Recommendations.model_validate(self.recommender.latest())
 
     def start_recommendation_refresh(self) -> int:
         return self.recommender.start_refresh()
@@ -868,22 +872,22 @@ class Hub:
         except Exception:
             log.exception("recommendation refresh %s failed", batch_id)
 
-    def refresh_recommendations(self) -> dict:
-        return self.recommender.refresh()
+    def refresh_recommendations(self) -> Recommendations:
+        return Recommendations.model_validate(self.recommender.refresh())
 
     def recommendation_feedback(
         self, item_id: int, status: Literal["seen", "not_seen", "dismissed"], req: LogRequest | None = None
-    ) -> dict:
+    ) -> FeedbackResult:
         result = self.recommender.feedback(item_id, status, req)
         if result.get("diary_entry_id") is not None:
             self._diary_changed()
-        return result
+        return FeedbackResult.model_validate(result)
 
-    def recommendation_reason(self, item_id: int, reason: Literal["known", "mood", "weak"]) -> dict:
-        return self.recommender.set_reason(item_id, reason)
+    def recommendation_reason(self, item_id: int, reason: Literal["known", "mood", "weak"]) -> ReasonResult:
+        return ReasonResult.model_validate(self.recommender.set_reason(item_id, reason))
 
-    def set_recommendation_mood(self, prompt: str, once: bool) -> dict:
-        return self.recommender.set_mood(prompt, once)
+    def set_recommendation_mood(self, prompt: str, once: bool) -> MoodSet:
+        return MoodSet.model_validate(self.recommender.set_mood(prompt, once))
 
     def run_recommendation_mood(self) -> None:
         try:
@@ -891,8 +895,8 @@ class Hub:
         except Exception:
             log.exception("recommendation mood failed")
 
-    def clear_recommendation_mood(self) -> dict:
-        return self.recommender.clear_mood()
+    def clear_recommendation_mood(self) -> Recommendations:
+        return Recommendations.model_validate(self.recommender.clear_mood())
 
     # --- TOU.TV catalog ------------------------------------------------------
 

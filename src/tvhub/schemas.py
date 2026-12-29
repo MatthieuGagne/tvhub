@@ -264,3 +264,102 @@ class Moved(Schema):
 
 class Deleted(Schema):
     deleted: bool
+
+
+RecommendationSlot = Literal["new", "gem", "classic"]
+
+
+class RecommendationItem(Schema):
+    id: int
+    batch_id: int
+    position: int
+    film_id: int
+    title: str
+    year: int | None
+    poster_url: str | None
+    available: str | None
+    source: Literal["llm", "tmdb", "letterboxd", "both"]
+    score: float
+    pool_score: float | None
+    llm_confidence: float | None
+    reason: str
+    slot: RecommendationSlot | None
+    taste_score: float | None
+    director_boost: float | None
+    llm_rank_score: float | None
+    ranker_fit: float | None
+    vote_average: float | None
+    vote_count: int | None
+    feedback_reason: Literal["known", "mood", "weak"] | None
+    feedback: Literal["seen", "not_seen", "dismissed"] | None
+    feedback_at: str | None
+
+
+class MaybeLaterItem(RecommendationItem):
+    batch_created_at: str
+
+
+class RecommendationStats(Schema):
+    drops: dict[str, int]
+    slots: dict[RecommendationSlot, int]
+    degraded: bool
+
+
+class RecommendationBatch(Schema):
+    id: int
+    created_at: str
+    status: str
+    model: str | None
+    error: str | None
+    note: str | None
+    stats: RecommendationStats | None
+
+
+class MoodParsed(Schema):
+    anchors: list[str]
+    genres: list[str]
+    keywords: list[tuple[int, str]]
+    era: tuple[int | None, int | None] | None
+    runtime_max: int | None
+    countries: list[str]
+    popularity: str | None
+    vibe: str | None
+
+
+class MoodState(Schema):
+    prompt: str
+    once: bool
+    parsed: MoodParsed | None
+    loosened: list[str]
+    status: Literal["parsing", "filling", "ok", "error"]
+    error: str | None
+
+
+class Recommendations(Schema):
+    status: Literal["running", "ok", "failed"] | None
+    error: str | None
+    last_error: str | None
+    running_since: str | None
+    batch: RecommendationBatch | None
+    items: list[RecommendationItem]
+    maybe_later: list[MaybeLaterItem]
+    queue_size: int
+    mood: MoodState | None
+
+
+class RefreshStarted(Schema):
+    status: Literal["running"]
+    batch_id: int
+
+
+class MoodSet(Schema):
+    mood: MoodState
+
+
+class ReasonResult(Schema):
+    item: RecommendationItem | None
+
+
+class FeedbackResult(ReasonResult):
+    diary_entry_id: int | None = None
+    lb_sync_state: str | None = None

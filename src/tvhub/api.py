@@ -26,14 +26,19 @@ from .schemas import (
     DiaryDeleted,
     DiaryEntry,
     DiaryPage,
+    FeedbackResult,
     FilmDetail,
     FilmSimilar,
     LaunchResult,
     LogResult,
+    MoodSet,
     Moved,
     Playlist,
     PlaylistDetail,
     PlaylistSummary,
+    ReasonResult,
+    Recommendations,
+    RefreshStarted,
     Removed,
     SearchPage,
     Session,
@@ -317,27 +322,27 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.letterboxd_status()
 
     @app.get("/api/recommendations")
-    def recommendations() -> dict:
+    def recommendations() -> Recommendations:
         return hub.recommendations()
 
     @app.post("/api/recommendations/refresh")
-    def refresh_recommendations(background: BackgroundTasks) -> dict:
+    def refresh_recommendations(background: BackgroundTasks) -> RefreshStarted:
         batch_id = hub.start_recommendation_refresh()
         background.add_task(hub.run_recommendation_refresh, batch_id)
-        return {"status": "running", "batch_id": batch_id}
+        return RefreshStarted(status="running", batch_id=batch_id)
 
     @app.post("/api/recommendations/mood", status_code=202)
-    def set_recommendation_mood(body: MoodBody, background: BackgroundTasks) -> dict:
+    def set_recommendation_mood(body: MoodBody, background: BackgroundTasks) -> MoodSet:
         result = hub.set_recommendation_mood(body.prompt, body.once)
         background.add_task(hub.run_recommendation_mood)
         return result
 
     @app.delete("/api/recommendations/mood")
-    def clear_recommendation_mood() -> dict:
+    def clear_recommendation_mood() -> Recommendations:
         return hub.clear_recommendation_mood()
 
     @app.post("/api/recommendations/{item_id}/feedback")
-    def recommendation_feedback(item_id: int, body: FeedbackBody) -> dict:
+    def recommendation_feedback(item_id: int, body: FeedbackBody) -> FeedbackResult:
         req = None
         if body.status == "seen":
             req = LogRequest(
@@ -351,7 +356,7 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.recommendation_feedback(item_id, body.status, req)
 
     @app.post("/api/recommendations/{item_id}/reason")
-    def recommendation_reason(item_id: int, body: ReasonBody) -> dict:
+    def recommendation_reason(item_id: int, body: ReasonBody) -> ReasonResult:
         return hub.recommendation_reason(item_id, body.reason)
 
     @app.get("/api/toutv/titles")
