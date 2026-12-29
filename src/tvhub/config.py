@@ -48,8 +48,6 @@ class RecommendConfig:
     slot_classic: int = 2
     fame_votes: int = 5000
     new_window_years: int = 2
-    new_min_votes: int = 50
-    gem_min_votes: int = 150
     deep_cut_votes: int = DEEP_CUT_VOTES
     min_deep_cuts: int = 3
     min_recent: int = 2
@@ -125,8 +123,6 @@ def load_config(path: Path, env_file: Path = Path(".env")) -> Config:
         slot_classic=int(rec.get("slot_classic", rec_defaults.slot_classic)),
         fame_votes=int(rec.get("fame_votes", rec_defaults.fame_votes)),
         new_window_years=int(rec.get("new_window_years", rec_defaults.new_window_years)),
-        new_min_votes=int(rec.get("new_min_votes", rec_defaults.new_min_votes)),
-        gem_min_votes=int(rec.get("gem_min_votes", rec_defaults.gem_min_votes)),
         deep_cut_votes=int(rec.get("deep_cut_votes", rec_defaults.deep_cut_votes)),
         min_deep_cuts=int(rec.get("min_deep_cuts", rec_defaults.min_deep_cuts)),
         min_recent=int(rec.get("min_recent", rec_defaults.min_recent)),

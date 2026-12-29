@@ -25,6 +25,10 @@ def _make_v6_database(path: Path) -> None:
     )
     assert new_tail in v6_schema
     v6_schema = v6_schema.replace(new_tail, old_tail, 1)
+    # director_boost and llm_rank_score lived on until v22.
+    v6_schema = v6_schema.replace(
+        "    taste_score REAL,\n", "    taste_score REAL,\n    director_boost REAL,\n    llm_rank_score REAL,\n", 1
+    )
     raw = sqlite3.connect(path)
     raw.executescript(v6_schema)
     raw.execute("DELETE FROM schema_version")
@@ -311,6 +315,34 @@ def test_v20_adds_ranker_model_and_ranker_fit(tmp_path):
         conn.close()
 
 
+def test_v22_drops_director_boost_and_llm_rank_score(tmp_path):
+    path = tmp_path / "v21.db"
+    conn = db.connect(path)
+    with conn:
+        for table in ("recommendation_item", "recommendation_pool"):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN director_boost REAL")
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN llm_rank_score REAL")
+        conn.execute(
+            "INSERT INTO film (title, year, letterboxd_slug, fetched_at) VALUES ('A', 2000, 'a', '2026-01-01')"
+        )
+        conn.execute(
+            "INSERT INTO recommendation_pool (film_id, tmdb_id, title, year, slot, source, director_boost, "
+            "code_score, llm_rank_score, gathered_at) VALUES (1, 10, 'A', 2000, 'gem', 'tmdb', 1, 50, 70, '2026-01-01')"
+        )
+        conn.execute("UPDATE schema_version SET version = 21")
+    conn.close()
+
+    conn = db.connect(path)  # migrates
+    try:
+        for table in ("recommendation_item", "recommendation_pool"):
+            cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+            assert not {"director_boost", "llm_rank_score"} & cols
+        assert conn.execute("SELECT code_score FROM recommendation_pool").fetchone()[0] == 50
+        assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
+    finally:
+        conn.close()
+
+
 def test_v21_adds_mood_state_and_pool_kind(tmp_path):
     from tvhub import db
 
@@ -338,6 +370,6 @@ def test_v21_adds_mood_state_and_pool_kind(tmp_path):
         assert "mood" in batch_cols
         meta_cols = {r[1] for r in conn.execute("PRAGMA table_info(tmdb_meta)")}
         assert {"runtime", "countries"} <= meta_cols
-        assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 21
+        assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
     finally:
         conn.close()

@@ -84,8 +84,8 @@ def setup(tmp_path: Path):
     with connect() as conn:
         alien = identity.find_or_create(conn, title="Alien", year=1979, tmdb_id=348)
         orphan = identity.find_or_create(conn, title="Orphan", year=None)
-        e1 = library.add_diary_entry(conn, alien, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
-        e2 = library.add_diary_entry(conn, orphan, LogRequest(date(2026, 12, 2)), origin="app")
+        e1 = library.insert_diary_entry(conn, alien, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
+        e2 = library.insert_diary_entry(conn, orphan, LogRequest(date(2026, 12, 2)), origin="app")
     lb = FakeLetterboxd()
     return connect, lb, Sync(connect, lb, lambda: NOW, enabled=True, sandbox=False), (e1, e2)
 
@@ -224,7 +224,7 @@ def test_edit_during_post_stays_dirty(setup) -> None:
 def synced_alien(connect, lb_id="https://boxd.it/abc123"):
     with connect() as conn:
         film = identity.find_or_create(conn, title="Alien", year=1979, tmdb_id=348, letterboxd_slug="alien")
-        entry = library.add_diary_entry(conn, film, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
+        entry = library.insert_diary_entry(conn, film, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
         syncstate.posted(conn, entry, NOW, lb_id)
     return entry
 
@@ -416,7 +416,7 @@ def test_backfill_entry_ids_matches_by_film_date_and_paginates(tmp_path: Path) -
             ("keep", "Keep", "keep", date(2026, 12, 7), 4.0, "synced", "keep-me"),
         ]:
             film = identity.find_or_create(conn, title=title, year=None, letterboxd_slug=slug)
-            entry_id = library.add_diary_entry(conn, film, LogRequest(watched, rating=rating), origin="app")
+            entry_id = library.insert_diary_entry(conn, film, LogRequest(watched, rating=rating), origin="app")
             if sync_state != "pending":
                 syncstate.posted(conn, entry_id, NOW, lb_id)
             entries[key] = entry_id
@@ -451,7 +451,7 @@ def test_backfill_entry_ids_stops_when_all_matched_and_dry_run(tmp_path: Path) -
     connect = connect_factory(tmp_path / "t.db")
     with connect() as conn:
         film = identity.find_or_create(conn, title="Alien", year=1979, letterboxd_slug="alien")
-        entry_id = library.add_diary_entry(conn, film, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
+        entry_id = library.insert_diary_entry(conn, film, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
         syncstate.posted(conn, entry_id, NOW, None)
     lb = FakeLetterboxd()
     lb.pages = {"/tester/films/diary/": (FIXTURES / "lb_diary_page_1.html").read_text(encoding="utf-8")}

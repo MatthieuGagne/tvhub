@@ -56,31 +56,24 @@ describe('scoreLine', () => {
   const base = {
     score: 87.4,
     taste_score: 73.6,
-    director_boost: 15,
-    llm_rank_score: 99.6,
     vote_average: 7.8,
     ranker_fit: null,
   };
-  it('renders the full line', () => {
-    expect(scoreLine(base)).toBe('87 · taste 74 · +fav · AI 100 · ★7.8');
-  });
-  it('omits the AI part in degraded batches', () => {
-    expect(scoreLine({ ...base, llm_rank_score: null })).toBe('87 · taste 74 · +fav · ★7.8');
+  it('renders the taste line before a model exists', () => {
+    expect(scoreLine(base)).toBe('87 · taste 74 · ★7.8');
   });
   it('renders just the score for legacy items', () => {
     expect(
       scoreLine({
         score: 87,
         taste_score: null,
-        director_boost: null,
-        llm_rank_score: null,
         vote_average: null,
         ranker_fit: null,
       }),
     ).toBe('87');
   });
   it('shows fit NN% for ranker-scored cards', () => {
-    expect(scoreLine({ ...base, score: 83, ranker_fit: 82.6, taste_score: 82.6, director_boost: null, llm_rank_score: null }))
+    expect(scoreLine({ ...base, score: 83, ranker_fit: 82.6, taste_score: 82.6 }))
       .toBe('83 · fit 83% · ★7.8');
   });
 });

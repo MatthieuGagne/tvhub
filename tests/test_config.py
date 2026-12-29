@@ -60,7 +60,7 @@ def test_recommend_section_is_read(tmp_path: Path) -> None:
     p = tmp_path / "config.toml"
     p.write_text(
         '[recommend]\nmodel = "deepseek-reasoner"\nslot_new = 2\nslot_gem = 5\nslot_classic = 3\n'
-        'fame_votes = 4000\nnew_window_years = 3\nnew_min_votes = 60\ngem_min_votes = 200\n'
+        'fame_votes = 4000\nnew_window_years = 3\n'
         'deep_cut_votes = 1500\nmin_deep_cuts = 4\nmin_recent = 3\nmmr_lambda = 0.5\n'
         'favourite_directors = ["Wong Kar-wai", "Denis Villeneuve"]\n'
         'cooldown_days = 14\nshown_ttl_days = 21\npool_target = 40\npool_floor = 12\n'
@@ -75,8 +75,6 @@ def test_recommend_section_is_read(tmp_path: Path) -> None:
     assert cfg.recommend.slot_new + cfg.recommend.slot_gem + cfg.recommend.slot_classic == 10
     assert cfg.recommend.fame_votes == 4000
     assert cfg.recommend.new_window_years == 3
-    assert cfg.recommend.new_min_votes == 60
-    assert cfg.recommend.gem_min_votes == 200
     assert cfg.recommend.deep_cut_votes == 1500
     assert cfg.recommend.min_deep_cuts == 4
     assert cfg.recommend.min_recent == 3

@@ -180,7 +180,7 @@ def test_session_status_is_constrained(tmp_path: Path, open_db) -> None:
 def test_fresh_schema_has_v2_columns(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "a.db")
     cols = {r[1] for r in conn.execute("PRAGMA table_info(recommendation_item)").fetchall()}
-    assert {"slot", "taste_score", "director_boost", "llm_rank_score", "vote_average", "vote_count"} <= cols
+    assert {"slot", "taste_score", "vote_average", "vote_count"} <= cols
     assert "stats" in {r[1] for r in conn.execute("PRAGMA table_info(recommendation_batch)").fetchall()}
     assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
     conn.close()

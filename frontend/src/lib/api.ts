@@ -219,8 +219,6 @@ export type RecommendationItem = {
   reason: string;
   slot: RecommendationSlot | null;
   taste_score: number | null;
-  director_boost: number | null;
-  llm_rank_score: number | null;
   ranker_fit: number | null;
   vote_average: number | null;
   vote_count: number | null;

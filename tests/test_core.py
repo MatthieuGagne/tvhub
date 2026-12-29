@@ -594,7 +594,7 @@ def test_current_sessions_open_carries_library_state(env) -> None:
     hub.start(FilmTarget(fid, "tubi", "open"))
     assert hub.current_sessions()["open"]["library"] == {"my_entry": None, "playlists": []}
     with hub.database.connect() as conn:
-        library.add_diary_entry(
+        library.insert_diary_entry(
             conn, fid, LogRequest(date(2026, 12, 1), rating=4.5, liked=True, review="Great"), "app"
         )
         library.add_playlist_entry(conn, library.local_playlist_id(conn, "Watchlist"), fid, hub.now())

@@ -15,7 +15,7 @@ def conn(tmp_path):
     try:
         with c:
             fid = identity.find_or_create(c, title="Alien", year=1979, letterboxd_slug="alien")
-            library.add_diary_entry(c, fid, LogRequest(date(2026, 12, 1)), origin="app")
+            library.insert_diary_entry(c, fid, LogRequest(date(2026, 12, 1)), origin="app")
         yield c
     finally:
         c.close()
