@@ -23,6 +23,11 @@
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
   },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
+  },
   "dependencies": {
     "@capacitor/core": "^9.2.0",
     "@mhaberler/capacitor-zeroconf-nsd": "^5.1.1"
