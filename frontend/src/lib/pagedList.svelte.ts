@@ -3,6 +3,8 @@ import { describe, type Page } from './api';
 export type PagedList<T> = {
   readonly items: T[] | null;
   readonly total: number | null;
+  /** Cursor of the next page. */
+  readonly next: string | null;
   readonly hasMore: boolean;
   readonly loading: boolean;
   readonly loadingMore: boolean;
@@ -81,6 +83,7 @@ export function createPagedList<T>(
   return {
     get items() { return items; },
     get total() { return total; },
+    get next() { return next; },
     get hasMore() { return hasMore; },
     get loading() { return loading; },
     get loadingMore() { return loadingMore; },

@@ -1,5 +1,6 @@
-import { api, describe, type FilmDetail, type SearchHit, type Session } from './api';
+import { api, describe, type FilmDetail, type Session } from './api';
 import type { PanelKind } from './filmCard';
+import { FilmSearch, emptyFilmSearchSnapshot, filmByTmdb, type FilmSearchSnapshot } from './films.svelte';
 import {
   isStale,
   previewFromOpen,
@@ -19,12 +20,7 @@ export type LookupFilm = {
   loading: boolean;
 };
 
-export type LookupSnapshot = {
-  query: string;
-  results: SearchHit[] | null;
-  resultsNext: string | null;
-  resultsHasMore: boolean;
-  resultsQuery: string;
+export type LookupSnapshot = FilmSearchSnapshot & {
   film: {
     open: FilmOpen;
     preview: FilmPreview;
@@ -35,19 +31,14 @@ export type LookupSnapshot = {
 };
 
 export function emptyLookupSnapshot(): LookupSnapshot {
-  return { query: '', results: null, resultsNext: null, resultsHasMore: false, resultsQuery: '', film: null };
+  return { ...emptyFilmSearchSnapshot(), film: null };
 }
 
 let seq = 0;
 
 class LookupStore {
-  /** The user's own search text; never replaced by a film id. */
-  query = $state('');
-  results = $state<SearchHit[] | null>(null);
-  resultsNext = $state<string | null>(null);
-  resultsHasMore = $state(false);
-  /** The query the current results came from. */
-  resultsQuery = $state('');
+  /** The search box; its query is the user's own text, never replaced by a film id. */
+  readonly search = new FilmSearch();
   film = $state<LookupFilm | null>(null);
   current = $state<Session | null>(null);
   logging = $state<Session | null>(null);
@@ -58,18 +49,14 @@ class LookupStore {
   /** True as soon as the search box differs from the query the visible results/film belong to. */
   stale = $derived(
     this.film !== null
-      ? isStale(this.film.queryAtOpen, this.query)
-      : this.results !== null && isStale(this.resultsQuery, this.query),
+      ? isStale(this.film.queryAtOpen, this.search.query)
+      : this.search.results.items !== null && isStale(this.search.resultsQuery, this.search.query),
   );
 
   snapshot(): LookupSnapshot {
     const film = this.film;
     return {
-      query: this.query,
-      results: $state.snapshot(this.results) as SearchHit[] | null,
-      resultsNext: this.resultsNext,
-      resultsHasMore: this.resultsHasMore,
-      resultsQuery: this.resultsQuery,
+      ...this.search.snapshot(),
       film: film
         ? {
             open: $state.snapshot(film.open) as FilmOpen,
@@ -84,11 +71,7 @@ class LookupStore {
 
   restore(snapshot: LookupSnapshot | null | undefined) {
     const snap = snapshot ?? emptyLookupSnapshot();
-    this.query = typeof snap.query === 'string' ? snap.query : '';
-    this.results = snap.results ?? null;
-    this.resultsNext = typeof snap.resultsNext === 'string' ? snap.resultsNext : null;
-    this.resultsHasMore = snap.resultsHasMore === true;
-    this.resultsQuery = typeof snap.resultsQuery === 'string' ? snap.resultsQuery : '';
+    this.search.restore(snap);
     this.film = snap.film
       ? {
           key: `restored-${++seq}`,
@@ -96,29 +79,13 @@ class LookupStore {
           preview: snap.film.preview,
           detail: snap.film.detail,
           origin: snap.film.origin,
-          queryAtOpen: snap.film.queryAtOpen ?? this.query,
+          queryAtOpen: snap.film.queryAtOpen ?? this.search.query,
           loading: false,
         }
       : null;
     this.error = null;
     this.busy = false;
     this.hitPanel = null;
-  }
-
-  async loadMoreResults() {
-    if (this.results === null || !this.resultsHasMore || this.busy) return;
-    this.busy = true;
-    this.error = null;
-    try {
-      const page = await api.search(this.resultsQuery, this.resultsNext);
-      this.results = [...this.results, ...page.items];
-      this.resultsNext = page.next;
-      this.resultsHasMore = page.has_more;
-    } catch (e) {
-      this.error = describe(e);
-    } finally {
-      this.busy = false;
-    }
   }
 
   /** Shows the film immediately from `open`; the caller refreshes its detail in the background. */
@@ -130,7 +97,7 @@ class LookupStore {
       preview: previewFromOpen(open),
       detail: null,
       origin,
-      queryAtOpen: this.query,
+      queryAtOpen: this.search.query,
       loading: true,
     };
     this.error = null;
@@ -148,10 +115,11 @@ class LookupStore {
         open.filmId !== null
           ? await api.filmById(open.filmId)
           : open.tmdbId !== null
-            ? await api.film(`tmdb:${open.tmdbId}`, {
+            ? await filmByTmdb({
+                tmdb_id: open.tmdbId,
                 title: open.title,
                 year: open.year,
-                justwatch_id: open.justwatchId ?? undefined,
+                justwatch_id: open.justwatchId,
               })
             : null;
       if (this.film?.key !== key) return;
