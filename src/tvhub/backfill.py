@@ -5,7 +5,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 
 from . import identity, library
-from .recommend import titles_match
+from .recommend import hit_matches
 from .tmdb import Tmdb, TmdbError, TmdbMovie, TmdbUnavailable
 
 SEARCH_DEPTH = 5
@@ -37,7 +37,7 @@ class PosterBackfillResult:
 
 def _accept(hits: list[TmdbMovie], title: str, year: int | None) -> TmdbMovie | None:
     for hit in hits[:SEARCH_DEPTH]:
-        if titles_match(hit.title, title) and (year is None or hit.year is None or abs(hit.year - year) <= 1):
+        if hit_matches(hit.title, hit.year, title, year):
             return hit
     # Diary titles can be English while TMDB's is the original; trust a year-close top hit.
     if year is not None and hits and hits[0].year is not None and abs(hits[0].year - year) <= 1:

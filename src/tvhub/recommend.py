@@ -175,6 +175,11 @@ def titles_match(a: str, b: str) -> bool:
     return bool(a and b) and key(a) == key(b)
 
 
+def hit_matches(hit_title: str, hit_year: int | None, title: str, year: int | None) -> bool:
+    """A search hit names the asked film: same title, and within a year when both years are known."""
+    return titles_match(hit_title, title) and (year is None or hit_year is None or abs(hit_year - year) <= 1)
+
+
 @dataclass(frozen=True)
 class ResolvedFilm:
     tmdb_id: int
@@ -192,12 +197,9 @@ def resolve_pick_offers(
     hits = justwatch.search(title)
     match: tuple[Any, Sequence[StreamOffer]] | None = None
     for hit, offers in hits:
-        if not titles_match(hit.title, title):
-            continue
-        if year is not None and hit.year is not None and abs(hit.year - year) > 1:
-            continue
-        match = (hit, offers)
-        break
+        if hit_matches(hit.title, hit.year, title, year):
+            match = (hit, offers)
+            break
     if match is None:
         return None
     hit, offers = match
@@ -1038,9 +1040,7 @@ class RecommendationEngine:
             log.warning("TMDB search %r skipped: %s", title, e)
             return None
         for hit in hits:
-            if titles_match(hit.title, title) and (
-                year is None or hit.year is None or abs(hit.year - year) <= 1
-            ):
+            if hit_matches(hit.title, hit.year, title, year):
                 return hit
         library.put_tmdb_miss(conn, key, now)
         conn.commit()
