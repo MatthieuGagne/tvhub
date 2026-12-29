@@ -6,8 +6,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
-| **Next: Recommendation engine v3** (epic #187) ||||
-| #195 Feedback labels and v2 cleanup | Keeps learning; removes dead code | S | #192 |
 | **Mood prompt follow-ups** (simplify review of #194) ||||
 | #239 Mood filters reject valid multi-genre / country moods | Real moods end in "nothing available" | S | — |
 | #240 Recommended screen doesn't show the mood set when it finishes | Must leave and return to see the set | S | — |
