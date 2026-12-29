@@ -64,4 +64,10 @@ describe('filmByTmdb', () => {
     await filmByTmdb({ tmdb_id: 5, title: 'T', year: null, justwatch_id: null });
     expect(film).toHaveBeenCalledWith('tmdb:5', { title: 'T', year: null, justwatch_id: undefined });
   });
+
+  it('rejects a hit without a TMDB id instead of requesting tmdb:null', async () => {
+    const film = vi.spyOn(api, 'film');
+    await expect(filmByTmdb({ tmdb_id: null, title: 'T', year: null })).rejects.toThrow('no TMDB id');
+    expect(film).not.toHaveBeenCalled();
+  });
 });

@@ -81,7 +81,7 @@
     }
   }
 
-  async function showPanel(title: TouTvTitle & { tmdb_id: number }, kind: PanelKind) {
+  async function showPanel(title: TouTvTitle, kind: PanelKind) {
     error = null;
     try {
       const d = await filmByTmdb(title);
@@ -143,7 +143,6 @@
 {:else}
   {#each filtered as title (title.slug)}
     {#if title.tmdb_id !== null}
-      {@const tmdb_id = title.tmdb_id}
       <FilmCard
         title={title.title}
         year={title.year}
@@ -151,8 +150,8 @@
         meta={title.info.split('|').map((part) => part.trim())}
         tag={title.tier === 'Premium' ? 'Premium' : null}
         menu={[
-          { label: 'Add to playlist', action: () => showPanel({ ...title, tmdb_id }, 'playlist') },
-          { label: 'Log / rate', action: () => showPanel({ ...title, tmdb_id }, 'log') },
+          { label: 'Add to playlist', action: () => showPanel(title, 'playlist') },
+          { label: 'Log / rate', action: () => showPanel(title, 'log') },
         ]}
         onclick={() => onopen(filmOpenFromToutv(title), { kind: 'toutv' })}
       />

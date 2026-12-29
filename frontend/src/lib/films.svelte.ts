@@ -4,10 +4,11 @@ import { createPagedList, type PagedList } from './pagedList.svelte';
 export const EMPTY_QUERY_ERROR = 'Enter a film title to search.';
 
 /** A film known by its TMDB id; title and year let the backend match it before it is in the database. */
-export type TmdbFilm = { tmdb_id: number; title: string; year: number | null; justwatch_id?: string | null };
+export type TmdbFilm = { tmdb_id: number | null; title: string; year: number | null; justwatch_id?: string | null };
 
-/** Fetches (and if needed creates) the film behind a TMDB search hit. */
-export function filmByTmdb(film: TmdbFilm): Promise<FilmDetail> {
+/** Fetches (and if needed creates) the film behind a TMDB search hit; rejects hits without a TMDB id. */
+export async function filmByTmdb(film: TmdbFilm): Promise<FilmDetail> {
+  if (film.tmdb_id === null) throw new Error(`${film.title} has no TMDB id, so it cannot be opened.`);
   return api.film(`tmdb:${film.tmdb_id}`, {
     title: film.title,
     year: film.year,
