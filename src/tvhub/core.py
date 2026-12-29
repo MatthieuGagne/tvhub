@@ -40,6 +40,8 @@ from .resolver import (
     build_plans,
     links_from_offers,
     offered_services,
+    rank_rentals,
+    rental_app,
     ranked_service_names,
     rule_for,
     where_to_watch,
@@ -495,7 +497,10 @@ class Hub:
             where_to_watch=[
                 WatchOption.model_validate(w) for w in where_to_watch(offers, offered, subscribed)
             ],
-            rentals=[RentalOfferSchema.model_validate(r) for r in rentals],
+            rentals=[
+                RentalOfferSchema.model_validate({**asdict(r), "tv": rental_app(r)})
+                for r in rank_rentals(rentals)
+            ],
             youtube_rental=youtube_rental,
             details=FilmDetails(
                 overview=tmdb.overview if tmdb else None,

@@ -1658,6 +1658,44 @@
         }
       }
     },
+    "/api/rentals/launch": {
+      "post": {
+        "summary": "Rental Launch",
+        "operationId": "rental_launch_api_rentals_launch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RentalLaunchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaunchResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/devices": {
       "get": {
         "summary": "Devices",
@@ -4935,6 +4973,60 @@
         ],
         "title": "Removed"
       },
+      "RentalApp": {
+        "properties": {
+          "service_id": {
+            "type": "string",
+            "title": "Service Id"
+          },
+          "service_name": {
+            "type": "string",
+            "title": "Service Name"
+          },
+          "content_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "service_id",
+          "service_name",
+          "content_id"
+        ],
+        "title": "RentalApp"
+      },
+      "RentalLaunchBody": {
+        "properties": {
+          "service_id": {
+            "type": "string",
+            "title": "Service Id"
+          },
+          "content_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "service_id"
+        ],
+        "title": "RentalLaunchBody"
+      },
       "RentalOffer": {
         "properties": {
           "service_id": {
@@ -4967,6 +5059,16 @@
           "vf": {
             "type": "boolean",
             "title": "Vf"
+          },
+          "tv": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RentalApp"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -4976,7 +5078,8 @@
           "kind",
           "price",
           "qualities",
-          "vf"
+          "vf",
+          "tv"
         ],
         "title": "RentalOffer"
       },

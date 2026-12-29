@@ -129,6 +129,7 @@ def _rental_offers(raw_offers: list[dict[str, Any]] | None) -> list[RentalOffer]
             price=cheapest["retailPrice"],
             qualities=tuple(q.removeprefix("_") for q in QUALITIES if q in present),
             vf=any(map(_french, offers)),
+            url=cheapest.get("standardWebURL") or next((o["standardWebURL"] for o in offers if o.get("standardWebURL")), None),
         )))
     rows.sort(key=lambda row: (row[0], row[1].kind != "rent", row[1].service_name))
     return [rental for _, rental in rows]

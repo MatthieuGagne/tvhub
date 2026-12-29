@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, describe, type Plan, type SearchHit, type Session } from './api';
+  import { api, describe, type Plan, type RentalApp, type SearchHit, type Session } from './api';
   import AddToPlaylist from './AddToPlaylist.svelte';
   import FilmCard from './FilmCard.svelte';
   import FilmInfo from './FilmInfo.svelte';
@@ -7,7 +7,7 @@
   import LogForm from './LogForm.svelte';
   import SimilarFilms from './SimilarFilms.svelte';
   import type { PanelKind } from './filmCard';
-  import { metaLine, rentalLine } from './filmCard';
+  import { metaLine, rentalAction, rentalLine } from './filmCard';
   import { filmOpenFromHit, originLabel, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import { filmByTmdb } from './films.svelte';
   import { lookup } from './lookupState.svelte';
@@ -80,6 +80,7 @@
 
   const play = (filmId: number, plan: Plan) => onTv(() => tv.play(filmId, plan, (s) => (lookup.current = s)));
   const rentOnYouTube = (videoId: string) => onTv(() => tv.youtubeLaunch(videoId));
+  const rentOnTv = (app: RentalApp) => onTv(() => tv.rentalLaunch(app.service_id, app.content_id));
 
   async function close(session: Session, status: 'unfinished' | 'not_watched') {
     try {
@@ -168,20 +169,29 @@
       {#if detail.plans.length === 0}
         <p class="muted">Not streaming on your services.</p>
         <!-- `?.`: screens saved before rentals existed are restored from localStorage without them. -->
-        {#if detail.rentals?.length}
-          <div>
-            <span class="muted">Rent or buy</span>
+        <!-- YouTube beats every store; else the backend's first-ranked rental, when its store's app is on the TV. -->
+        {@const rentals = detail.rentals ?? []}
+        {@const first = rentals[0]}
+        {@const store = !detail.youtube_rental && first?.tv ? { ...first, tv: first.tv } : null}
+        {#if detail.youtube_rental}
+          <button type="button" class="primary" disabled={lookup.busy || nowPlaying.tvDown} onclick={() => rentOnYouTube(detail.youtube_rental!)}>
+            Rent on YouTube
+          </button>
+        {:else if store}
+          <button type="button" class="primary" disabled={lookup.busy || nowPlaying.tvDown} onclick={() => rentOnTv(store.tv)}>
+            {rentalAction(store)}
+          </button>
+        {/if}
+        {@const others = store ? rentals.slice(1) : rentals}
+        {#if others.length}
+          <details>
+            <summary class="muted">Other stores</summary>
             <ul class="rentals">
-              {#each detail.rentals as rental (`${rental.service_id}:${rental.kind}`)}
+              {#each others as rental (`${rental.service_id}:${rental.kind}`)}
                 <li>{rentalLine(rental)}</li>
               {/each}
             </ul>
-          </div>
-        {/if}
-        {#if detail.youtube_rental}
-          <button type="button" disabled={lookup.busy || nowPlaying.tvDown} onclick={() => rentOnYouTube(detail.youtube_rental!)}>
-            Rent on YouTube
-          </button>
+          </details>
         {/if}
       {:else}
         {#each detail.plans as plan, i}

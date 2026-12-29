@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { SLOT_LABEL, availabilityBadge, initials, metaLine, rentalLine, scoreLine } from './filmCard';
+import { SLOT_LABEL, availabilityBadge, initials, metaLine, rentalAction, rentalLine, scoreLine } from './filmCard';
+
+describe('rentalAction', () => {
+  const offer = { service_id: 'itunes', service_name: 'Apple TV Store', kind: 'buy' as const, price: 'CA$ 19.99', qualities: [], vf: false };
+
+  it('names the TV app and price when the film opens on its page', () => {
+    expect(rentalAction({ ...offer, kind: 'rent', tv: { service_id: 'prime', service_name: 'Prime Video', content_id: 'g' } })).toBe(
+      'Rent on Prime Video · CA$ 19.99',
+    );
+  });
+
+  it('says the app opens on its home when there is no film id', () => {
+    expect(rentalAction({ ...offer, tv: { service_id: 'appletv', service_name: 'Apple TV', content_id: null } })).toBe(
+      'Open Apple TV to buy · CA$ 19.99',
+    );
+  });
+});
 
 describe('initials', () => {
   it('takes the first letter of the first two words', () => {
@@ -30,7 +46,7 @@ describe('metaLine', () => {
 describe('rentalLine', () => {
   const rental = {
     service_id: 'itunes', service_name: 'Apple TV Store', kind: 'rent' as const, price: 'CA$ 6.99',
-    qualities: ['HD', '4K'], vf: true,
+    qualities: ['HD', '4K'], vf: true, tv: null,
   };
   it('shows store, kind, price, qualities and VF', () => {
     expect(rentalLine(rental)).toBe('Apple TV Store · Rent · CA$ 6.99 · HD/4K · VF');

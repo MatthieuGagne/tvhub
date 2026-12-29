@@ -14,6 +14,7 @@ export type RemoteApp = S['RemoteApp'];
 export type NowPlaying = S['NowPlaying'];
 export type WatchOption = S['WatchOption'];
 export type RentalOffer = S['RentalOffer'];
+export type RentalApp = S['RentalApp'];
 export type FilmDetail = S['FilmDetail'];
 export type SearchHit = S['SearchHit'];
 export type Page<T> = Omit<S['SearchPage'], 'items'> & { items: T[] };
@@ -240,6 +241,8 @@ export const api = {
     if (cursor) p.set('cursor', cursor);
     return call<Page<YouTubeVideo>>('GET', `/api/youtube/search?${p}`);
   },
+  rentalLaunch: (serviceId: string, contentId: string | null) =>
+    call<LaunchResult>('POST', '/api/rentals/launch', { service_id: serviceId, content_id: contentId }),
   youtubeLaunch: (videoId: string) =>
     call<LaunchResult>('POST', `/api/youtube/videos/${encodeURIComponent(videoId)}/launch`),
   devices: () => call<DeviceRecord[]>('GET', '/api/devices'),

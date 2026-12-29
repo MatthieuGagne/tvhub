@@ -1,10 +1,13 @@
-from tvhub.models import Link, StreamOffer, WatchOption
+from tvhub.models import Link, RentalApp, RentalKind, RentalOffer, StreamOffer, WatchOption
 from tvhub.resolver import (
     RULES,
     build_plans,
     links_from_offers,
     offered_services,
+    rank_rentals,
     rank_services,
+    rental_app,
+    rental_plan,
     rule_for,
     where_to_watch,
 )
@@ -438,3 +441,57 @@ def test_youtube_rule_selects_profile_after_launch() -> None:
     assert rule.post_launch_attempts == 3
     assert rule.post_launch_settle_s > 0
     assert rule.post_launch_retry_s > 0
+
+
+def _rental(service_id: str, kind: RentalKind = "rent", url: str | None = "https://store/x") -> RentalOffer:
+    return RentalOffer(service_id, service_id, kind, "CA$ 1", (), False, url)
+
+
+def _ids(rentals: list[RentalOffer]) -> list[tuple[str, str]]:
+    return [(r.service_id, r.kind) for r in rank_rentals(rentals)]
+
+
+def test_rentals_follow_store_order_not_price_order() -> None:
+    cheapest_first = [_rental("itunes"), _rental("cineplex"), _rental("plex"), _rental("amazon")]
+    assert _ids(cheapest_first) == [("amazon", "rent"), ("plex", "rent"), ("itunes", "rent"), ("cineplex", "rent")]
+
+
+def test_unlisted_stores_come_last_in_their_cheapest_first_order() -> None:
+    assert _ids([_rental("newstore"), _rental("otherstore"), _rental("bloodstream")]) == [
+        ("bloodstream", "rent"), ("newstore", "rent"), ("otherstore", "rent"),
+    ]
+
+
+def test_rent_comes_before_buy_at_the_same_store() -> None:
+    assert _ids([_rental("amazon", "buy"), _rental("amazon", "rent")]) == [("amazon", "rent"), ("amazon", "buy")]
+
+
+def test_stores_the_tv_can_rent_from_come_before_the_others() -> None:
+    assert _ids([_rental("flixfling"), _rental("newstore"), _rental("cineplex")]) == [
+        ("cineplex", "rent"), ("flixfling", "rent"), ("newstore", "rent"),
+    ]
+
+
+def test_rental_app_deep_links_prime_and_plex_and_opens_apple_tv() -> None:
+    gti = "amzn1.dv.gti.77d12857-eaab-4dd4-a69c-ebb823aa54b8"
+    assert rental_app(_rental("amazon", url=f"https://app.primevideo.com/detail?gti={gti}")) == RentalApp(
+        "prime", "Prime Video", gti
+    )
+    plex_url = "https://watch.plex.tv/movie/drive-my-car?utm_content=5d776d1747dd6e001f6d0a3b"
+    assert rental_app(_rental("plex", url=plex_url)) == RentalApp("plex", "Plex", "plex://movie/5d776d1747dd6e001f6d0a3b")
+    assert rental_app(_rental("itunes", url="https://tv.apple.com/ca/movie/x")) == RentalApp("appletv", "Apple TV", None)
+    assert rental_app(_rental("amazon", url=None)) == RentalApp("prime", "Prime Video", None)
+    assert rental_app(_rental("cineplex")) == RentalApp("cosmogo", "CosmoGO", None)
+    assert rental_app(_rental("flixfling")) is None
+
+
+def test_rental_plan_never_presses_a_key_after_launch() -> None:
+    # Prime and Plex press Select after a free film opens; on a rent page that could pay.
+    plan = rental_plan("prime", "amzn1.dv.gti.x")
+    assert (plan.kind, plan.channel_id, plan.content_id, plan.post_launch_key) == ("deep_link", "13", "amzn1.dv.gti.x", None)
+    assert rental_plan("appletv", None).kind == "open"
+
+
+def test_rental_plan_rejects_apps_that_are_not_rental_stores() -> None:
+    with pytest.raises(ValueError):
+        rental_plan("tubi", None)

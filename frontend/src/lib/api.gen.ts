@@ -570,6 +570,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/rentals/launch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rental Launch */
+        post: operations["rental_launch_api_rentals_launch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/devices": {
         parameters: {
             query?: never;
@@ -1520,6 +1537,22 @@ export interface components {
             /** Removed */
             removed: boolean;
         };
+        /** RentalApp */
+        RentalApp: {
+            /** Service Id */
+            service_id: string;
+            /** Service Name */
+            service_name: string;
+            /** Content Id */
+            content_id: string | null;
+        };
+        /** RentalLaunchBody */
+        RentalLaunchBody: {
+            /** Service Id */
+            service_id: string;
+            /** Content Id */
+            content_id?: string | null;
+        };
         /** RentalOffer */
         RentalOffer: {
             /** Service Id */
@@ -1537,6 +1570,7 @@ export interface components {
             qualities: string[];
             /** Vf */
             vf: boolean;
+            tv: components["schemas"]["RentalApp"] | null;
         };
         /** SearchHit */
         SearchHit: {
@@ -2908,6 +2942,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaunchResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rental_launch_api_rentals_launch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RentalLaunchBody"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
