@@ -373,7 +373,8 @@ def list_diary(conn: sqlite3.Connection, offset: int = 0, limit: int | None = No
 
 def get_diary_entry(conn: sqlite3.Connection, entry_id: int) -> sqlite3.Row | None:
     return conn.execute(
-        """SELECT d.*, f.title, f.year, f.letterboxd_slug FROM diary_entry d JOIN film f ON f.id = d.film_id
+        """SELECT d.*, f.title, f.year, f.letterboxd_slug, f.poster_url
+           FROM diary_entry d JOIN film f ON f.id = d.film_id
            WHERE d.id = ? AND d.lb_sync_state != 'deleted'""",
         (entry_id,),
     ).fetchone()

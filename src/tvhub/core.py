@@ -14,7 +14,7 @@ from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from . import identity, library, seen_session, watch
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
@@ -46,6 +46,7 @@ from .resolver import (
 )
 from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError
+from .schemas import DiaryEntry, DiaryPage, LogResult, MyEntry
 from .tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbUnavailable, TmdbMovie, poster_url
 from .toutv import TouTv, TouTvError
 from .sync import Sync
@@ -63,7 +64,7 @@ _request_defer: ContextVar[Callable[[Callable[[], None]], None] | None] = Contex
 )
 
 
-def _paged_local(items: list[dict], offset: int, total: int) -> dict:
+def _paged_local(items: list, offset: int, total: int) -> dict[str, Any]:
     has_more = offset + len(items) < total
     return {
         "items": items,
@@ -138,12 +139,9 @@ def _load_details(raw: str) -> JustWatchDetails:
     )
 
 
-def _my_entry(entry: sqlite3.Row | None) -> dict | None:
+def _my_entry(entry: sqlite3.Row | None) -> MyEntry | None:
     """The film's latest diary entry as the API shows it."""
-    if entry is None:
-        return None
-    return {"watched_date": entry["watched_date"], "rating": entry["rating"],
-            "liked": bool(entry["liked"]), "review_text": entry["review_text"]}
+    return None if entry is None else MyEntry.from_row(entry)
 
 
 def utcnow() -> str:
@@ -602,7 +600,7 @@ class Hub:
             library.close_session(conn, session_id, status, self.now())
         return self.session(session_id)
 
-    def log(self, session_id: int, req: LogRequest) -> dict:
+    def log(self, session_id: int, req: LogRequest) -> LogResult:
         with self._db() as conn:
             session = self._open_session(conn, session_id)
             entry_id = watch.record_watch(
@@ -610,16 +608,16 @@ class Hub:
             )
         self._diary_changed()
         with self._db() as conn:
-            return library.log_result(conn, entry_id)
+            return LogResult.model_validate(library.log_result(conn, entry_id))
 
-    def log_film(self, film_id: int, req: LogRequest) -> dict:
+    def log_film(self, film_id: int, req: LogRequest) -> LogResult:
         with self._db() as conn:
             if library.get_film(conn, film_id) is None:
                 raise NotFound(f"film {film_id}")
             entry_id = watch.record_watch(conn, film_id, req, watch.Manual(), self.now())
         self._diary_changed()
         with self._db() as conn:
-            return library.log_result(conn, entry_id)
+            return LogResult.model_validate(library.log_result(conn, entry_id))
 
     def answer_seen(
         self, tmdb_id: int, status: str, *, rating: float | None = None,
@@ -771,37 +769,37 @@ class Hub:
                 raise NotFound(f"film {film_id} in playlist {playlist_id}")
         return {"moved": True}
 
-    def diary(self, offset: int = 0, limit: int | None = None) -> dict:
+    def diary(self, offset: int = 0, limit: int | None = None) -> DiaryPage:
         with self._db() as conn:
             rows = library.list_diary(conn, offset, limit)
             total = library.count_diary(conn)
-        return _paged_local([dict(r) for r in rows], offset, total)
+        return DiaryPage(**_paged_local([DiaryEntry.from_row(r) for r in rows], offset, total))
 
-    def diary_entry(self, entry_id: int) -> dict:
+    def diary_entry(self, entry_id: int) -> DiaryEntry:
         with self._db() as conn:
             row = library.get_diary_entry(conn, entry_id)
         if row is None:
             raise NotFound(f"diary entry {entry_id}")
-        return dict(row)
+        return DiaryEntry.from_row(row)
 
-    def update_diary(self, entry_id: int, req: LogRequest) -> dict:
+    def update_diary(self, entry_id: int, req: LogRequest) -> DiaryEntry:
         with self._db() as conn:
             if not library.update_diary_entry(conn, entry_id, req):
                 raise NotFound(f"diary entry {entry_id}")
-            row = conn.execute("SELECT * FROM diary_entry WHERE id = ?", (entry_id,)).fetchone()
+            row = library.get_diary_entry(conn, entry_id)
         self._diary_changed()
-        return dict(row)
+        return DiaryEntry.from_row(row)
 
-    def edit_diary(self, entry_id: int, **changes: object) -> dict:
+    def edit_diary(self, entry_id: int, **changes: object) -> DiaryEntry:
         """Change only the given LogRequest fields of an entry, in one transaction; returns the entry."""
         with self._db() as conn:
             row = library.get_diary_entry(conn, entry_id)
             if row is None:
                 raise NotFound(f"diary entry {entry_id}")
             library.update_diary_entry(conn, entry_id, replace(library.diary_log_request(row), **changes))
-            result = dict(library.get_diary_entry(conn, entry_id))
+            result = library.get_diary_entry(conn, entry_id)
         self._diary_changed()
-        return result
+        return DiaryEntry.from_row(result)
 
     def delete_diary(self, entry_id: int) -> None:
         with self._db() as conn:

@@ -1,0 +1,49 @@
+import sqlite3
+from datetime import date
+
+from fastapi.testclient import TestClient
+
+from hubs import build_hub
+from tvhub import identity
+from tvhub.api import create_app
+from tvhub.models import LogRequest
+from tvhub.schemas import DiaryEntry
+
+
+def _row(**values) -> sqlite3.Row:
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    cols = ", ".join(f"? AS {k}" for k in values)
+    return conn.execute(f"SELECT {cols}", tuple(values.values())).fetchone()
+
+
+DIARY = dict(
+    id=1, film_id=2, watched_date="2026-12-01", rating=None, liked=1, rewatch=0, review_text=None,
+    tags=None, origin="app", lb_sync_state="pending", lb_error=None, title="Arrival", year=2016,
+    letterboxd_slug=None, poster_url=None,
+)
+
+
+def test_from_row_turns_sqlite_ints_into_bools():
+    entry = DiaryEntry.from_row(_row(**DIARY))
+    assert entry.liked is True and entry.rewatch is False
+
+
+def test_from_row_keeps_null_slug_as_none():
+    assert DiaryEntry.from_row(_row(**DIARY)).letterboxd_slug is None
+
+
+def test_from_row_ignores_columns_the_model_does_not_declare():
+    entry = DiaryEntry.from_row(_row(**DIARY, lb_claimed_at="x"))
+    assert "lb_claimed_at" not in entry.model_dump()
+
+
+def test_diary_route_sends_real_booleans(tmp_path):
+    hub = build_hub(tmp_path / "t.db")
+    hub.startup()
+    with hub.database.connect() as conn:
+        fid = identity.find_or_create(conn, title="Arrival", year=2016, tmdb_id=329865)
+    hub.log_film(fid, LogRequest(watched_date=date(2026, 12, 1), rating=None,
+                                 review=None, liked=True, rewatch=False, tags=()))
+    item = TestClient(create_app(hub)).get("/api/diary").json()["items"][0]
+    assert item["liked"] is True and item["rewatch"] is False

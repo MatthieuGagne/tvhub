@@ -19,6 +19,7 @@ from .library import PlaylistSort
 from .models import LogRequest
 from .playback import FilmTarget, Launch, TouTvTarget, YouTubeTarget
 from .roku import RokuControlDisabled, RokuError, RokuUnreachable
+from .schemas import DiaryDeleted, DiaryEntry, DiaryPage, LogResult
 from .tmdb import TmdbError, TmdbNotFound, TmdbUnavailable
 from .toutv import TouTvError
 from .youtube import YouTubeError
@@ -222,11 +223,11 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.record_launch_check(session_id, body.ok, body.position_s, body.duration_s, body.link_source)
 
     @app.post("/api/sessions/{session_id}/log")
-    def log_session(session_id: int, body: LogBody) -> dict:
+    def log_session(session_id: int, body: LogBody) -> LogResult:
         return hub.log(session_id, body.to_request())
 
     @app.post("/api/films/{film_id}/log")
-    def log_film(film_id: int, body: LogBody) -> dict:
+    def log_film(film_id: int, body: LogBody) -> LogResult:
         return hub.log_film(film_id, body.to_request())
 
     @app.post("/api/sessions/{session_id}/close")
@@ -277,17 +278,17 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.move_playlist_entry(playlist_id, film_id, body.position)
 
     @app.get("/api/diary")
-    def diary(offset: int = 0, limit: int | None = None) -> dict:
+    def diary(offset: int = 0, limit: int | None = None) -> DiaryPage:
         return hub.diary(max(0, offset), _page_limit(limit, 100))
 
     @app.patch("/api/diary/{entry_id}")
-    def update_diary(entry_id: int, body: LogBody) -> dict:
+    def update_diary(entry_id: int, body: LogBody) -> DiaryEntry:
         return hub.update_diary(entry_id, body.to_request())
 
     @app.delete("/api/diary/{entry_id}")
-    def delete_diary(entry_id: int) -> dict:
+    def delete_diary(entry_id: int) -> DiaryDeleted:
         hub.delete_diary(entry_id)
-        return {"deleted": entry_id}
+        return DiaryDeleted(deleted=entry_id)
 
     @app.post("/api/letterboxd/sync")
     def letterboxd_sync() -> dict:

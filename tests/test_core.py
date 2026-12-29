@@ -25,6 +25,7 @@ from tvhub.models import LogRequest, RentalOffer, SearchHit, StreamOffer, YouTub
 from tvhub.pluto import Pluto
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
+from tvhub.schemas import MyEntry
 from tvhub.tmdb import TmdbDetails
 from tvhub.youtube import YOUTUBE_MOVIES_CHANNEL
 
@@ -359,9 +360,10 @@ def test_film_shows_my_latest_diary_entry(env) -> None:
     fid = film_id(hub)
     hub.log_film(fid, LogRequest(date(2025, 1, 2), rating=3.0, review="Old take"))
     hub.log_film(fid, LogRequest(date(2026, 5, 6), rating=4.5, liked=True, review="Better now"))
-    assert hub.film(fid)["my_entry"] == {
-        "watched_date": "2026-05-06", "rating": 4.5, "liked": True, "review_text": "Better now",
-    }
+    entry = hub.film(fid)["my_entry"]
+    assert (entry.watched_date, entry.rating, entry.liked, entry.review_text) == (
+        "2026-05-06", 4.5, True, "Better now",
+    )
 
 
 def test_film_not_on_justwatch_has_no_plans(tmp_path: Path) -> None:
@@ -599,7 +601,7 @@ def test_current_sessions_open_carries_library_state(env) -> None:
         )
         library.add_playlist_entry(conn, library.local_playlist_id(conn, "Watchlist"), fid, hub.now())
     assert hub.current_sessions()["open"]["library"] == {
-        "my_entry": {"watched_date": "2026-12-01", "rating": 4.5, "liked": True, "review_text": "Great"},
+        "my_entry": MyEntry(watched_date="2026-12-01", rating=4.5, liked=True, review_text="Great"),
         "playlists": ["Watchlist"],
     }
 
@@ -671,12 +673,12 @@ def test_log_saves_to_diary_and_finishes_session(env) -> None:
     session_id = start_session(hub, fid)
     calls_before = len(runner.calls)
     result = hub.log(session_id, LogRequest(date(2026, 12, 16), rating=4.0, liked=True))
-    assert result["lb_sync_state"] == "synced"
-    assert set(result) == {"diary_entry_id", "lb_sync_state"}
+    assert result.lb_sync_state == "synced"
+    assert set(result.model_dump()) == {"diary_entry_id", "lb_sync_state"}
     assert [args[0] for args in runner.calls[calls_before:]] == ["log"]
     assert hub.letterboxd_status()["counts"]["synced"] == 1
     s = hub.session(session_id)
-    assert (s["status"], s["diary_entry_id"]) == ("finished", result["diary_entry_id"])
+    assert (s["status"], s["diary_entry_id"]) == ("finished", result.diary_entry_id)
     with hub.database.connect() as conn:
         seen = conn.execute("SELECT source FROM seen_film WHERE film_id = ?", (fid,)).fetchone()
     assert seen["source"] == "diary"
@@ -694,9 +696,9 @@ def test_log_closes_earlier_unfinished_sessions(env) -> None:
     result = hub.log(later, LogRequest(date(2026, 12, 16)))
     assert hub.session(earlier)["status"] == "finished"
     assert hub.session(earlier)["diary_entry_id"] is None  # one entry, only on the logged session
-    assert hub.session(later)["diary_entry_id"] == result["diary_entry_id"]
+    assert hub.session(later)["diary_entry_id"] == result.diary_entry_id
     assert hub.current_sessions()["continue_watching"] == []
-    assert len(hub.diary()["items"]) == 1
+    assert len(hub.diary().items) == 1
 
 
 def test_log_finishes_other_playing_session_of_the_same_film(env) -> None:
