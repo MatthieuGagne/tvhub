@@ -91,6 +91,7 @@ async function parse<T>(res: Response): Promise<T> {
 }
 
 const TIMEOUT_MS = 15_000;
+const timedOut = () => new ApiError(0, 'server_unreachable', 'timed out');
 let onUnauthorized: () => void = () => {};
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
@@ -105,14 +106,23 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', p
   const headers: Record<string, string> = {};
   if (contentType) headers['content-type'] = contentType;
   if (token) headers['authorization'] = `Bearer ${token}`;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new ApiError(0, 'server_unreachable', 'timed out')), TIMEOUT_MS);
-  });
-  let res: Response;
+  // The timeout covers the whole exchange, body included, and aborts the fetch so a timed-out
+  // request is not left running behind the UI's back.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    res = await Promise.race([fetch(apiUrl(path), { method, headers, body }), timeout]);
+    const res = await fetch(apiUrl(path), { method, headers, body, signal: controller.signal });
+    if (res.status === 401) onUnauthorized();
+    const data = await parse<T>(res);
+    // parse() swallows a body-read failure, so an abort mid-body surfaces here.
+    if (controller.signal.aborted) throw timedOut();
+    connectivity.offline = false;
+    return data;
   } catch (e) {
+    if (controller.signal.aborted) {
+      connectivity.offline = true;
+      throw timedOut();
+    }
     if (e instanceof ApiError) {
       if (e.code === 'server_unreachable') connectivity.offline = true;
       throw e;
@@ -121,15 +131,6 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', p
     throw new ApiError(0, 'server_unreachable', String(e));
   } finally {
     clearTimeout(timer);
-  }
-  if (res.status === 401) onUnauthorized();
-  try {
-    const data = await parse<T>(res);
-    connectivity.offline = false;
-    return data;
-  } catch (e) {
-    if (e instanceof ApiError && e.code === 'server_unreachable') connectivity.offline = true;
-    throw e;
   }
 }
 
