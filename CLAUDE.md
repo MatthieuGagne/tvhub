@@ -2,8 +2,18 @@
 
 - Backlog order lives in `docs/backlog.md`: pick work from the top, and update it when an issue is filed or closed.
 - Ticket work goes through the `ship` skill (`/ship <issue-number>`): design/spec → plan → build → simplify → review → PR, pausing for approval after design, build, simplify and review. Nothing is posted to GitHub between the ticket and the PR: no issues, comments or sub-issues.
-- CLI commands call `wiring` directly (`wiring.database(config, sandbox=args.sandbox)`, `wiring.hub(...)`, `wiring.tmdb(config)`). Never wrap those calls in a per-command helper (`_connect`, `_target(config, args)`): #205 deleted that pattern because it hides which database a command uses. Simplify reviews keep suggesting it; skip that finding.
+- CLI commands call `wiring` directly (`wiring.database(config, sandbox=args.sandbox)`, `wiring.hub(...)`, `wiring.tmdb(config)`). Never wrap those calls in a per-command helper (`_connect`, `_target(config, args)`); simplify reviews keep suggesting it, skip that finding (ADR 0002).
 - Run the app in the Android emulator with `pwsh frontend/scripts/emulator.ps1`: it installs the latest `android-v*` release APK, starts the `tvhub_test` AVD if needed, and injects the backend URL, app token (from gcloud `app-token`) and TV IP (`tv_ip` in `config.toml`) into the app over WebView DevTools, then checks both connections. Use it instead of setting up the app by hand. `-KeepToken` leaves the saved token untouched; `-Apk <path>` installs a local build (e.g. `frontend/android/app/build/outputs/apk/debug/app-debug.apk`) instead of the release.
+
+## Design rules
+
+Domain terms come from `GLOSSARY.md`. Decisions not to reopen are in `docs/adr/`; read them before proposing a structural change.
+
+- Reads don't change user state: a GET route or read-only command may fill caches (TMDB metadata, offers, film rows a lookup creates), never sessions, diary, playlists, recommendations or settings (ADR 0006). `tests/test_get_routes_read_only.py` checks every GET route; its `KNOWN_WRITERS` lists the two left (#259, #255).
+- A concept's rules and its tables' SQL live in the module that owns it (`watch.py`, `identity.py`, `syncstate.py` are the pattern; ADR 0005): callers ask for an outcome ("record a watch", "start a session") and never chain its SQL steps themselves. SQL lives only there, in `library.py` or in `db.py` (#259, #260, #261).
+- A rule written a second time is extracted before merge: title matching, row → `LogRequest`, the error tables and plan choice each drifted once copied (#256, #262, #213, #264). A rule both the app and the backend need belongs to the side that acts on it; the other side's copy gets a test that the two agree (ADR 0007).
+- Modules hand each other typed values (dataclasses, pydantic models), not `sqlite3.Row` or dicts (#249, #255).
+- A background task saves its progress so a stalled one can be seen and restarted; Cloud Run throttles CPU after the response (ADR 0008).
 
 ## Tests
 
