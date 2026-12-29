@@ -18,6 +18,7 @@
   import { filmOpenFromRecommendation, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import { recommendedCache } from './listCache.svelte';
   import { elapsedLabel } from './elapsed';
+  import { waitUntilDone as pollUntilDone } from './waitUntilDone';
 
   let { onopen }: { onopen: (open: FilmOpen, origin: FilmOrigin) => void } = $props();
 
@@ -32,6 +33,7 @@
   let moodPrompt = $state('');
   let moodOnce = $state(false);
   let moodExpanded = $state(false);
+  let gaveUp = $state(false);
 
   const mood = $derived(data?.mood ?? null);
   const moodBusy = $derived(mood?.status === 'parsing' || mood?.status === 'filling');
@@ -98,14 +100,12 @@
     } else {
       refreshStartedAt = null;
     }
+    return data;
   }
 
   async function waitUntilDone() {
-    for (let i = 0; i < 160; i++) {
-      await load();
-      if (data?.status !== 'running') return;
-      await new Promise((r) => setTimeout(r, 1500));
-    }
+    gaveUp = false;
+    gaveUp = (await pollUntilDone(load)) === 'gave_up';
   }
 
   onMount(async () => {
@@ -263,6 +263,9 @@
       {rebuilding ? 'Showing previous recommendations while rebuilding…' : 'Building recommendations…'}
       {#if elapsed}{' '}{elapsed}{/if}
     </p>
+  {/if}
+  {#if gaveUp && data?.status === 'running'}
+    <p class="muted" role="status">Still finding films. Pull to refresh.</p>
   {/if}
   {#if data?.last_error}<p class="error">Last refresh failed: {data.last_error}</p>{/if}
   {#if data?.batch?.note}<p class="muted">{data.batch.note}</p>{/if}

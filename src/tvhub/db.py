@@ -483,6 +483,24 @@ class LibsqlConnection:
             _TRANSACTION_LOCK.release()
 
 
+@contextmanager
+def unlocked(conn: "sqlite3.Connection | LibsqlConnection") -> Iterator[None]:
+    """Commit and let other requests write while a long network call runs inside a `with conn` block.
+
+    The libsql transaction lock is process-wide: held across JustWatch/TMDB calls it stalls every
+    request on the instance (a 30 s poll timed out the app's wait for a mood set, #240).
+    """
+    conn.commit()
+    if not isinstance(conn, LibsqlConnection):
+        yield
+        return
+    _TRANSACTION_LOCK.release()
+    try:
+        yield
+    finally:
+        _TRANSACTION_LOCK.acquire()
+
+
 def _open_libsql(path: Path, sync_url: str | None, auth_token: str | None) -> LibsqlConnection:
     import libsql  # only needed in Turso mode and by its tests
 
