@@ -118,7 +118,11 @@
   });
 
   async function refresh() {
-    if (building) return;
+    if (building) {
+      // After giving up, a pull resumes waiting for the running build instead of starting another.
+      if (gaveUp) await waitForBuild().catch((e) => (error = describe(e)));
+      return;
+    }
     error = null;
     busy = true;
     refreshStartedAt = Date.now();

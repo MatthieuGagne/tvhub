@@ -194,3 +194,55 @@ def test_fresh_schema_has_v2_columns(tmp_path: Path) -> None:
     conn.close()
 
 
+
+
+def _lock_free_from_another_thread() -> bool:
+    import threading
+
+    got: list[bool] = []
+
+    def take() -> None:
+        ok = db._TRANSACTION_LOCK.acquire(timeout=2)
+        if ok:
+            db._TRANSACTION_LOCK.release()
+        got.append(ok)
+
+    t = threading.Thread(target=take)
+    t.start()
+    t.join()
+    return got == [True]
+
+
+def test_libsql_reads_do_not_hold_the_write_lock_but_writes_do_until_commit(tmp_path: Path) -> None:
+    # #240: the lock used to be held for whole `with conn` blocks, stalling every request.
+    conn = db._open_libsql(tmp_path / "t.db", sync_url=None, auth_token=None)
+    db.init_schema(conn)
+    with conn:
+        conn.execute("SELECT 1").fetchone()
+        assert _lock_free_from_another_thread()
+        conn.execute("INSERT INTO service (id, name) VALUES ('a', 'A')")
+        assert not _lock_free_from_another_thread()
+        conn.commit()
+        assert _lock_free_from_another_thread()
+    conn.close()
+
+
+def test_failed_schema_setup_releases_the_write_lock(tmp_path: Path, monkeypatch) -> None:
+    from tvhub.config import TursoConfig
+
+    open_local = db._open_libsql
+
+    def local(path, url, token):
+        conn = open_local(path, sync_url=None, auth_token=None)
+        conn.sync = lambda: None  # no Turso primary to sync with
+        return conn
+
+    def failing_init(conn) -> None:
+        conn.execute("PRAGMA foreign_keys = ON")
+        raise db.MigrationError("too old")
+
+    monkeypatch.setattr(db, "_open_libsql", local)
+    monkeypatch.setattr(db, "init_schema", failing_init)
+    with pytest.raises(db.MigrationError):
+        db.connect(tmp_path / "t.db", TursoConfig("libsql://unused", "x"))
+    assert _lock_free_from_another_thread()

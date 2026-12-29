@@ -322,7 +322,11 @@ def connect(path: Path, turso: TursoConfig | None = None) -> "sqlite3.Connection
     # (~120 ms per PRAGMA), and the migration script toggles foreign keys itself.
     key = (str(path.resolve()), turso.url)
     if key not in _schema_ready:
-        init_schema(conn)
+        try:
+            init_schema(conn)
+        except BaseException:
+            conn.close()  # releases the write lock its statements took
+            raise
         _schema_ready.add(key)
     return conn
 
