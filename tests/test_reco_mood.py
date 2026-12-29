@@ -105,5 +105,5 @@ def test_blend_and_mood_fit():
     assert blend(80.0, 40.0) == 68.0
     q = MoodQuery(anchors=("Anchor",), anchor_ids=(1,), vibe="tense")
     metas = {10: meta(10, ["Horror"], 2000)}
-    scores = mood_fit_scores(metas, q, ["Anchor"], FakeEmbedder())
+    scores = mood_fit_scores(metas, q, FakeEmbedder())
     assert 0.0 <= scores[10] <= 100.0

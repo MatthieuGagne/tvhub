@@ -168,7 +168,6 @@
       moodOpen = false;
       moodPrompt = '';
       moodExpanded = false;
-      recommendedCache.data = null;
       await waitUntilDone();
     } catch (e) {
       error = describe(e);
@@ -178,7 +177,6 @@
   async function clearMood() {
     error = null;
     try {
-      recommendedCache.data = null;
       const r = await api.clearMood();
       moodExpanded = false;
       data = r;

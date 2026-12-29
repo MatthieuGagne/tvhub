@@ -67,7 +67,7 @@ class FilmMeta:
     def from_details(cls, d: "TmdbDetails") -> "FilmMeta":
         return cls(
             d.tmdb_id, d.directors, d.cast, d.keywords, d.genres, d.release_date, d.vote_average, d.vote_count,
-            d.overview, d.runtime, getattr(d, "countries", ()),
+            d.overview, d.runtime, d.countries,
         )
 
 
@@ -957,25 +957,18 @@ def create_recommendation_batch(
     return cur.lastrowid
 
 
-def set_batch_mood(conn: sqlite3.Connection, batch_id: int, mood: str) -> None:
-    conn.execute("UPDATE recommendation_batch SET mood = ? WHERE id = ?", (mood, batch_id))
-
-
-def mood_batch_item_remaining(conn: sqlite3.Connection, item_id: int) -> tuple[bool, bool, str | None]:
-    """(batch has a mood, an unanswered item remains in that batch, the batch's mood prompt)."""
+def mood_batch_item_remaining(conn: sqlite3.Connection, item_id: int) -> tuple[bool, str | None]:
+    """(an unanswered item remains in the batch, the batch's mood prompt; None when untagged)."""
     row = conn.execute(
-        "SELECT b.mood FROM recommendation_item i JOIN recommendation_batch b ON b.id = i.batch_id "
-        "WHERE i.id = ?",
+        "SELECT b.mood AS mood, EXISTS ("
+        "SELECT 1 FROM recommendation_item r WHERE r.batch_id = i.batch_id AND r.feedback IS NULL"
+        ") AS remaining FROM recommendation_item i "
+        "JOIN recommendation_batch b ON b.id = i.batch_id WHERE i.id = ?",
         (item_id,),
     ).fetchone()
     if row is None or row["mood"] is None:
-        return False, False, None
-    left = conn.execute(
-        "SELECT COUNT(*) FROM recommendation_item WHERE batch_id = "
-        "(SELECT batch_id FROM recommendation_item WHERE id = ?) AND feedback IS NULL",
-        (item_id,),
-    ).fetchone()[0]
-    return True, left > 0, row["mood"]
+        return False, None
+    return bool(row["remaining"]), row["mood"]
 
 
 def finish_recommendation_batch(
@@ -1264,7 +1257,7 @@ def get_mood(conn: sqlite3.Connection) -> sqlite3.Row | None:
 
 
 def put_mood(conn: sqlite3.Connection, prompt: str, once: bool, now: str) -> None:
-    conn.execute("DELETE FROM recommendation_mood")
+    delete_mood(conn)
     conn.execute(
         "INSERT INTO recommendation_mood (id, prompt, once, status, created_at) "
         "VALUES (1, ?, ?, 'parsing', ?)",

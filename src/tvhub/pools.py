@@ -9,11 +9,11 @@ from datetime import date
 from typing import Any, Literal
 
 from .config import RecommendConfig
-from .reco.mood import GENRE_IDS, MoodQuery
+from .reco.mood import MoodQuery
 from .slots import _years_before
 from .taste import Weights
 from .text import plain
-from .tmdb import Tmdb, TmdbError, TmdbMovie
+from .tmdb import GENRES, Tmdb, TmdbError, TmdbMovie
 
 log = logging.getLogger(__name__)
 
@@ -201,7 +201,7 @@ def gather_mood(
         any_ok = True
         keep(found)
 
-    genre_ids = tuple(GENRE_IDS[g] for g in query.genres if g in GENRE_IDS)
+    genre_ids = tuple(GENRES[g] for g in query.genres if g in GENRES)
     keyword_ids = tuple(kid for kid, _ in query.keywords)
     year_from = query.era[0] if query.era else None
     year_to = query.era[1] if query.era else None

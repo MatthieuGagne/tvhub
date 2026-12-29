@@ -422,7 +422,7 @@ class FakeNeighbors:
     def __init__(self, by_film):
         self.by_film, self.calls = by_film, []
 
-    def for_film(self, tmdb_id):
+    def for_film(self, tmdb_id, conn=None):
         self.calls.append(tmdb_id)
         return self.by_film.get(tmdb_id, NeighborSet([], []))
 

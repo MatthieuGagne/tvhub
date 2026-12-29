@@ -7,15 +7,7 @@ from dataclasses import asdict, dataclass
 
 from ..deepseek import DeepSeekError
 from ..library import FilmMeta
-from ..tmdb import Tmdb, TmdbError
-
-# TMDB /genre/movie/list ids, used for discover; hard filtering compares names.
-GENRE_IDS: dict[str, int] = {
-    "action": 28, "adventure": 12, "animation": 16, "comedy": 35, "crime": 80,
-    "documentary": 99, "drama": 18, "family": 10751, "fantasy": 14, "history": 36,
-    "horror": 27, "music": 10402, "mystery": 9648, "romance": 10749, "science fiction": 878,
-    "tv movie": 10770, "thriller": 53, "war": 10752, "western": 37,
-}
+from ..tmdb import GENRES, Tmdb, TmdbError, _year
 
 
 class MoodParseError(ValueError):
@@ -65,19 +57,16 @@ _SYSTEM = (
 )
 
 
-def _as_year(value) -> int | None:
-    try:
-        year = int(value)
-    except (TypeError, ValueError):
-        return None
-    return year if 1900 <= year <= 2100 else None
-
-
 def _as_int(value) -> int | None:
     try:
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+def _as_year(value) -> int | None:
+    year = _as_int(value)
+    return year if year is not None and 1900 <= year <= 2100 else None
 
 
 def parse_query(llm: object, prompt: str, tmdb: Tmdb) -> MoodQuery:
@@ -102,8 +91,12 @@ def parse_query(llm: object, prompt: str, tmdb: Tmdb) -> MoodQuery:
             anchors.append(name)
             anchor_ids.append(hits[0].tmdb_id)
 
-    genres = tuple(dict.fromkeys(str(g).strip().lower() for g in data.get("genres") or [] if str(g).strip()))
-    genres = tuple(g for g in genres if g in GENRE_IDS)
+    genres = tuple(
+        dict.fromkeys(
+            name for g in data.get("genres") or []
+            if (name := str(g).strip().lower()) in GENRES
+        )
+    )
 
     keywords: list[tuple[int, str]] = []
     seen_kw: set[int] = set()
@@ -176,12 +169,6 @@ def loosen_label(query: MoodQuery, step: str) -> str:
     return f"era widened to {lo}–{end}"
 
 
-def _year(meta: FilmMeta) -> int | None:
-    if meta.release_date and meta.release_date[:4].isdigit():
-        return int(meta.release_date[:4])
-    return None
-
-
 def filters_ok(meta: FilmMeta, query: MoodQuery, loosened: frozenset[str]) -> bool:
     if query.genres:
         have = {g.lower() for g in meta.genres}
@@ -189,7 +176,7 @@ def filters_ok(meta: FilmMeta, query: MoodQuery, loosened: frozenset[str]) -> bo
             return False
     era = loosened_era(query) if "era" in loosened else query.era
     if era is not None:
-        year = _year(meta)
+        year = _year(meta.release_date)
         lo, hi = era
         if year is None:
             return False
@@ -217,11 +204,11 @@ def blend(fit: float, mood_fit: float) -> float:
 def mood_fit_scores(
     metas: dict[int, FilmMeta],
     query: MoodQuery,
-    anchor_texts: list[str],
     embedder,
 ) -> dict[int, float]:
     """100 * mean(cosine to best anchor, cosine to vibe), clamped to 0..100."""
-    mood_texts = list(anchor_texts) + ([query.vibe] if query.vibe else [])
+    anchors = list(query.anchors)
+    mood_texts = anchors + ([query.vibe] if query.vibe else [])
     if not mood_texts or not metas:
         return {tmdb_id: 0.0 for tmdb_id in metas}
     from .embed import film_text
@@ -230,7 +217,7 @@ def mood_fit_scores(
     vectors = embedder.embed(texts + mood_texts)
     film_vecs = vectors[: len(texts)]
     mood_vecs = vectors[len(texts):]
-    n_anchor = len(anchor_texts)
+    n_anchor = len(anchors)
     out: dict[int, float] = {}
     for row, tmdb_id in enumerate(metas):
         terms: list[float] = []
