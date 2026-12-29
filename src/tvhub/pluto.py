@@ -8,6 +8,7 @@ import httpx
 
 from .models import StreamOffer
 from .resolver import links_from_offers
+from .tls import default_ssl_context
 
 PLUTO_MOVIE_URL = "https://pluto.tv/on-demand/movies/"
 PLUTO_TIMEOUT_S = 10.0
@@ -28,7 +29,7 @@ class Pluto:
         try:
             with httpx.Client(
                 transport=self._transport, timeout=PLUTO_TIMEOUT_S, follow_redirects=True,
-                headers={"User-Agent": "Mozilla/5.0"},
+                headers={"User-Agent": "Mozilla/5.0"}, verify=default_ssl_context(),
             ) as client:
                 resp = client.get(PLUTO_MOVIE_URL + slug)
         except httpx.TransportError:

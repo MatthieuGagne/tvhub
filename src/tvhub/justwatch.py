@@ -8,6 +8,7 @@ import httpx
 from .models import RentalKind, RentalOffer, SearchHit, StreamOffer
 from .ratelimit import RateLimiter
 from .resolver import is_hidden_package
+from .tls import default_ssl_context
 
 JW_URL = "https://apis.justwatch.com/graphql"
 JW_TIMEOUT_S = 10.0
@@ -147,7 +148,9 @@ class JustWatch:
     ) -> None:
         self.country = country
         self.language = language
-        self._client = httpx.Client(timeout=JW_TIMEOUT_S, transport=transport)
+        self._client = httpx.Client(
+            timeout=JW_TIMEOUT_S, transport=transport, verify=default_ssl_context(),
+        )
         self._limiter = RateLimiter(rate)
 
     def _query(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
