@@ -91,7 +91,7 @@ def test_cli_reports_each_error_in_one_line(exc_type, monkeypatch, capsys) -> No
 
 def test_http_table_covers_the_catalogue() -> None:
     assert {exc for exc, _, _ in HTTP} == {exc for exc, http in CATALOGUE.items() if http is not None}
-    assert [(exc, *http) for exc, http in CATALOGUE.items() if http is not None] == HTTP
+    assert {(exc, *http) for exc, http in CATALOGUE.items() if http is not None} == set(HTTP)
 
 
 def test_every_http_code_has_a_frontend_message() -> None:

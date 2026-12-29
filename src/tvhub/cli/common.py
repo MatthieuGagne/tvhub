@@ -5,6 +5,7 @@ from datetime import date
 
 from .. import library
 from ..core import Hub
+from ..errors import NotFound
 from ..failures import CATALOGUE
 from ..models import LogRequest
 
