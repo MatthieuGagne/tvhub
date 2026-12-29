@@ -32,7 +32,6 @@ from .reco.features import Profile, film_features, year_from_timestamp
 from .reco.labels import is_positive
 from .reco.mood import (
     LOOSEN_ORDER,
-    MoodParseError,
     MoodQuery,
     blend,
     filters_ok,
@@ -44,7 +43,7 @@ from .reco.neighbors import Neighbors
 from .reco.retrieve import NEIGHBOUR_SEEDS, PER_SEED, neighbour_candidates, rotate
 from .resolver import offered_services, ranked_service_names
 from .slots import SLOTS, Slot, classify, slot_sizes
-from .taste import DiaryFilm, build_weights, love_seeds, normalized_fits
+from .taste import DiaryFilm, Weights, build_weights, love_seeds, normalized_fits
 from .text import plain
 from .tmdb import Tmdb, TmdbError, TmdbMovie, _year, fetch_details
 
@@ -257,11 +256,11 @@ class RecommendationEngine:
         llm: Any,
         config: RecommendConfig,
         *,
+        embedder: Callable[[], Embedder],
         now: Callable[[], str] | None = None,
         turso: TursoConfig | None = None,
         pluto: Pluto | None = None,
         neighbors: Neighbors | None = None,
-        embedder: Callable[[], Embedder] | None = None,
     ) -> None:
         self.db_path = db_path
         self.pluto = pluto if pluto is not None else Pluto()
@@ -330,13 +329,18 @@ class RecommendationEngine:
     def run_mood(self) -> None:
         self._note = None
         self._last_stats = None
-        with self._db() as conn:
-            row = library.get_mood(conn)
-        if row is None:
-            return
-        prompt, started = row["prompt"], row["created_at"]
+        started: str | None = None
         try:
-            query = parse_query(self.llm, prompt, self.tmdb)
+            with self._db() as conn:
+                row = library.get_mood(conn)
+            if row is None:
+                return
+            prompt, started, parsed_json = row["prompt"], row["created_at"], row["parsed_json"]
+            query = (
+                MoodQuery.from_json(parsed_json)
+                if parsed_json
+                else parse_query(self.llm, prompt, self.tmdb)
+            )
             with self._db() as conn:
                 current = library.get_mood(conn)
                 if current is None or current["created_at"] != started:
@@ -350,11 +354,11 @@ class RecommendationEngine:
                 library.update_mood(
                     conn, status="ok", loosened=json.dumps(loosened), error=""
                 )
-        except (MoodParseError, ValueError) as e:
-            self._fail_mood(started, str(e))
         except Exception as e:
-            log.warning("mood refill failed: %s", e)
-            self._fail_mood(started, str(e))
+            if not isinstance(e, ValueError):
+                log.warning("mood refill failed: %s", e)
+            if started is not None:
+                self._fail_mood(started, str(e))
 
     def _fail_mood(self, started: str, error: str) -> None:
         with self._db() as conn:
@@ -387,6 +391,28 @@ class RecommendationEngine:
             row = library.get_mood(conn)
         return self._mood_from_row(row)
 
+    @staticmethod
+    def _running_payload(
+        *,
+        running_since: str,
+        batch: dict | None,
+        items: list[dict],
+        maybe_later: list[dict],
+        queue_size: int,
+        mood: dict | None,
+    ) -> dict:
+        return {
+            "status": "running",
+            "error": None,
+            "last_error": None,
+            "running_since": running_since,
+            "batch": batch,
+            "items": items,
+            "maybe_later": maybe_later,
+            "queue_size": queue_size,
+            "mood": mood,
+        }
+
     def latest(self) -> dict:
         with self._db() as conn:
             running = library.latest_recommendation_batch(conn, "running")
@@ -407,17 +433,14 @@ class RecommendationEngine:
         if batch is not None and batch["stats"] is not None:
             batch["stats"] = json.loads(batch["stats"])
         if mood_building:
-            return {
-                "status": "running",
-                "error": None,
-                "last_error": None,
-                "running_since": mood_row["created_at"],
-                "batch": batch,
-                "items": items,
-                "maybe_later": maybe_later,
-                "queue_size": queue_size,
-                "mood": mood,
-            }
+            return self._running_payload(
+                running_since=mood_row["created_at"],
+                batch=batch,
+                items=items,
+                maybe_later=maybe_later,
+                queue_size=queue_size,
+                mood=mood,
+            )
         if running is not None:
             status = "running"
         elif attempt is not None:
@@ -426,21 +449,32 @@ class RecommendationEngine:
             status = None
         running_since = running["created_at"] if running is not None else None
         last_error = attempt["error"] if attempt is not None and attempt["status"] == "failed" else None
-        if running is None and mood_ready:
-            current_mood_batch = (
-                ok is not None
-                and ok["mood"] == mood_row["prompt"]
-                and ok["created_at"] >= mood_row["created_at"]
-                and bool(items)
-            )
-            if not current_mood_batch:
-                # Current mood chunk drained or not surfaced yet: serve only the mood pool.
-                batch_id, claimed = self._claim_drain_batch()
+        if running is None:
+            if mood_ready:
+                current_mood_batch = (
+                    ok is not None
+                    and ok["mood"] == mood_row["prompt"]
+                    and ok["created_at"] >= mood_row["created_at"]
+                    and bool(items)
+                )
+                drain = not current_mood_batch
+                drain_mood = mood_row["prompt"]
+            else:
+                drain = ok is not None and (
+                    not items or (mood_row is None and ok["mood"] is not None)
+                )
+                drain_mood = None
+            if drain:
+                # Current chunk drained or not surfaced yet: surface the next one, else refill first.
+                batch_id, claimed = self._claim_drain_batch(drain_mood)
                 if not claimed:
+                    # Another request already owns the drain/refill: observe it instead of surfacing again.
                     return self.latest()
                 try:
-                    surfaced = self._surface(
-                        batch_id, pool="mood", mood=mood_row["prompt"]
+                    surfaced = (
+                        self._surface(batch_id, pool="mood")
+                        if mood_ready
+                        else self._surface(batch_id)
                     )
                 except Exception as e:
                     with self._db() as conn:
@@ -451,53 +485,32 @@ class RecommendationEngine:
                         library.finish_recommendation_batch(
                             conn, batch_id, "failed", self._too_few_error()
                         )
-                    self._start_mood_refill_in_background()
-                    return {
-                        "status": "running",
-                        "error": None,
-                        "last_error": None,
-                        "running_since": mood_row["created_at"],
-                        "batch": batch,
-                        "items": [],
-                        "maybe_later": maybe_later,
-                        "queue_size": queue_size,
-                        "mood": mood,
-                    }
-                return self.latest()
-        elif (
-            running is None
-            and ok is not None
-            and (not items or (mood_row is None and ok["mood"] is not None))
-        ):
-            # Current chunk drained: surface the next one, else refill first.
-            batch_id, claimed = self._claim_drain_batch()
-            if not claimed:
-                # Another request already owns the drain/refill: observe it instead of surfacing again.
-                return self.latest()
-            try:
-                surfaced = self._surface(batch_id)
-            except Exception as e:
-                with self._db() as conn:
-                    library.finish_recommendation_batch(conn, batch_id, "failed", str(e))
-                raise
-            if surfaced is None:
-                with self._db() as conn:
-                    library.finish_recommendation_batch(
-                        conn, batch_id, "failed", self._too_few_error()
+                    if mood_ready:
+                        self._start_mood_refill_in_background()
+                        running_since = mood_row["created_at"]
+                        refill_queue = queue_size
+                    else:
+                        self._start_refill_in_background()
+                        running_since = self.now()
+                        refill_queue = self._queue_size()
+                    return self._running_payload(
+                        running_since=running_since,
+                        batch=batch,
+                        items=[],
+                        maybe_later=maybe_later,
+                        queue_size=refill_queue,
+                        mood=mood,
                     )
-                self._start_refill_in_background()
-                return {
-                    "status": "running",
-                    "error": None,
-                    "last_error": None,
-                    "running_since": self.now(),
-                    "batch": batch,
-                    "items": [],
-                    "maybe_later": maybe_later,
-                    "queue_size": self._queue_size(),
-                    "mood": mood,
-                }
-            return self.latest()
+                return self.latest()
+        if running is not None:
+            return self._running_payload(
+                running_since=running_since,
+                batch=batch,
+                items=items,
+                maybe_later=maybe_later,
+                queue_size=queue_size,
+                mood=mood,
+            )
         return {
             "status": status,
             "error": last_error,
@@ -531,8 +544,8 @@ class RecommendationEngine:
             library.set_recommendation_feedback(conn, item_id, status, now)
             expires_at = None if status in ("seen", "dismissed") else self._future(self.config.cooldown_days)
             library.upsert_recommendation_exclusion(conn, item["film_id"], status, now, expires_at)
-            has_mood, remaining, batch_mood = library.mood_batch_item_remaining(conn, item_id)
-            if has_mood and not remaining:
+            remaining, batch_mood = library.mood_batch_item_remaining(conn, item_id)
+            if batch_mood is not None and not remaining:
                 mood_row = library.get_mood(conn)
                 if (
                     mood_row is not None
@@ -624,14 +637,11 @@ class RecommendationEngine:
             library.update_mood(conn, status="filling")
 
         def run() -> None:
-            try:
-                self.run_mood()
-            except Exception as e:
-                log.warning("mood refill failed: %s", e)
+            self.run_mood()
 
         threading.Thread(target=run, name="recommend-mood-refill", daemon=True).start()
 
-    def _claim_drain_batch(self) -> tuple[int, bool]:
+    def _claim_drain_batch(self, mood: str | None = None) -> tuple[int, bool]:
         """Claim the drain-surface slot; returns (batch_id, created).
 
         Reuses an existing running batch id instead of raising Conflict so a concurrent GET
@@ -642,7 +652,9 @@ class RecommendationEngine:
             running = library.latest_recommendation_batch(conn, "running")
             if running is not None:
                 return int(running["id"]), False
-            batch_id = library.create_recommendation_batch(conn, self.now(), self.config.model)
+            batch_id = library.create_recommendation_batch(
+                conn, self.now(), self.config.model, mood=mood
+            )
             return int(batch_id), True
 
     def _too_few_error(self) -> str:
@@ -699,9 +711,7 @@ class RecommendationEngine:
                     chunk,
                 )
 
-    def _surface(
-        self, batch_id: int | None = None, *, pool: str = "normal", mood: str | None = None
-    ) -> int | None:
+    def _surface(self, batch_id: int | None = None, *, pool: str = "normal") -> int | None:
         """Pop and persist a chunk from the pool, or None when fewer than pool_floor remain.
 
         Zero JustWatch/DeepSeek calls: ranking already happened at refill time.
@@ -800,8 +810,6 @@ class RecommendationEngine:
             library.add_recommendation_items(conn, batch_id, item_rows)
             library.upsert_recommendation_exclusions(conn, film_ids, "shown", now, expires_at)
             library.delete_pool_films(conn, film_ids)
-            if mood is not None:
-                library.set_batch_mood(conn, batch_id, mood)
             library.finish_recommendation_batch(
                 conn, batch_id, "ok", note=self._note, stats=json.dumps(stats)
             )
@@ -1211,14 +1219,7 @@ class RecommendationEngine:
             )
 
         if candidates:
-            scorer = self._ranker(diary_films)
-            if scorer is not None:
-                probs = scorer([c.meta for c in candidates.values()])
-                fits = {
-                    tmdb_id: round(100.0 * probs[tmdb_id], 1) for tmdb_id in candidates
-                }
-            else:
-                fits = normalized_fits([c.meta for c in candidates.values()], weights)
+            fits = self._taste_fits(candidates, diary_films, weights)
 
             def loved(candidate: Candidate) -> str | None:
                 seed = love_origin.get(candidate.tmdb_id)
@@ -1248,7 +1249,30 @@ class RecommendationEngine:
             excluded_titles=excluded_titles,
             subscribed=subscribed,
         )
-        ranked_rows = self._rank_pool(banked, degraded=degraded)
+        self._finish_refill(banked, drops, degraded=degraded)
+
+    def _taste_fits(
+        self,
+        candidates: dict[int, Candidate],
+        diary_films: Sequence[DiaryFilm],
+        weights: Weights,
+    ) -> dict[int, float]:
+        scorer = self._ranker(diary_films)
+        if scorer is not None:
+            probs = scorer([c.meta for c in candidates.values()])
+            return {tmdb_id: round(100.0 * probs[tmdb_id], 1) for tmdb_id in candidates}
+        return normalized_fits([c.meta for c in candidates.values()], weights)
+
+    def _finish_refill(
+        self,
+        banked: list[library.PoolRow],
+        drops: Counter[str],
+        *,
+        degraded: bool,
+        mood_context: str | None = None,
+        mood_started: str | None = None,
+    ) -> bool:
+        ranked_rows = self._rank_pool(banked, degraded=degraded, mood_context=mood_context)
         if self._note == DEGRADED_NOTE:
             degraded = True
         if degraded:
@@ -1259,9 +1283,14 @@ class RecommendationEngine:
             "degraded": degraded,
         }
         with self._db() as conn:
+            if mood_started is not None:
+                current = library.get_mood(conn)
+                if current is None or current["created_at"] != mood_started:
+                    return False
             library.bank_pool_films(conn, ranked_rows)
             cutoff = self._future(-self.config.pool_max_age_days)
             library.drop_stale_pool(conn, cutoff)
+        return True
 
     def _bank_candidates(
         self,
@@ -1377,9 +1406,14 @@ class RecommendationEngine:
                 continue
             gathered_movies[tmdb_id] = movie
         if self.neighbors is not None and query.anchor_ids:
-            found = neighbour_candidates(
-                (self.neighbors.for_film(t) for t in query.anchor_ids[:12]), PER_SEED
-            )
+            with self._db() as conn:
+                found = neighbour_candidates(
+                    (
+                        self.neighbors.for_film(t, conn=conn)
+                        for t in query.anchor_ids[:NEIGHBOUR_SEEDS]
+                    ),
+                    PER_SEED,
+                )
             for tmdb_id, _score in found.items():
                 if tmdb_id in excluded_tmdb:
                     drops["excluded"] += 1
@@ -1401,15 +1435,17 @@ class RecommendationEngine:
         resolved_movies = {tmdb_id: movie for tmdb_id, movie in resolved_proposals}
         all_ids = list(dict.fromkeys([*gathered_movies, *resolved_movies]))
         metas = self._fill_meta(all_ids)
-        mood_metas = {
-            tmdb_id: metas[tmdb_id] for tmdb_id in all_ids if tmdb_id in metas
-        }
         chosen_loose: frozenset[str] | None = None
         loosened: list[str] = []
+        survivors: set[int] = set()
         for k in range(len(LOOSEN_ORDER) + 1):
             loose = frozenset(LOOSEN_ORDER[:k])
-            surviving = sum(1 for m in mood_metas.values() if filters_ok(m, query, loose))
-            if surviving >= self.config.chunk_size:
+            survivors = {
+                tmdb_id
+                for tmdb_id in all_ids
+                if (meta := metas.get(tmdb_id)) is not None and filters_ok(meta, query, loose)
+            }
+            if len(survivors) >= self.config.chunk_size:
                 chosen_loose = loose
                 loosened = [loosen_label(query, step) for step in LOOSEN_ORDER[:k]]
                 break
@@ -1418,13 +1454,13 @@ class RecommendationEngine:
 
         candidates: dict[int, Candidate] = {}
         for tmdb_id in all_ids:
-            meta = mood_metas.get(tmdb_id)
+            meta = metas.get(tmdb_id)
             if meta is None:
                 drops["unresolved"] += 1
                 continue
-            movie = gathered_movies.get(tmdb_id) or resolved_movies[tmdb_id]
-            if not filters_ok(meta, query, chosen_loose):
+            if tmdb_id not in survivors:
                 continue
+            movie = gathered_movies.get(tmdb_id) or resolved_movies[tmdb_id]
             slot = classify(meta, today, self.config)
             if slot is None:
                 drops["below_floor"] += 1
@@ -1448,20 +1484,13 @@ class RecommendationEngine:
             )
 
         if candidates:
-            scorer = self._ranker(diary_films)
-            if scorer is not None:
-                probs = scorer([c.meta for c in candidates.values()])
-                fits = {tmdb_id: round(100.0 * probs[tmdb_id], 1) for tmdb_id in candidates}
-            else:
-                fits = normalized_fits([c.meta for c in candidates.values()], weights)
+            fits = self._taste_fits(candidates, diary_films, weights)
             mood_query = replace(query, vibe=None) if "vibe" in chosen_loose else query
-            anchor_texts = [str(title) for title in query.anchors]
             try:
                 embedder = self._get_embedder()
                 mood_fits = mood_fit_scores(
                     {tmdb_id: c.meta for tmdb_id, c in candidates.items()},
                     mood_query,
-                    anchor_texts,
                     embedder,
                 )
             except Exception as e:
@@ -1484,35 +1513,15 @@ class RecommendationEngine:
             excluded_titles=excluded_titles,
             subscribed=subscribed,
         )
-        ranked_rows = self._rank_pool(banked, degraded=degraded, mood_context=prompt)
-        if self._note == DEGRADED_NOTE:
-            degraded = True
-        if degraded:
-            self._note = DEGRADED_NOTE
-        self._last_stats = {
-            "drops": {reason: drops[reason] for reason in DROP_REASONS},
-            "slots": {slot: 0 for slot in SLOTS},
-            "degraded": degraded,
-        }
-        with self._db() as conn:
-            current = library.get_mood(conn)
-            if current is None or current["created_at"] != started:
-                return []
-            library.bank_pool_films(conn, ranked_rows)
-            cutoff = self._future(-self.config.pool_max_age_days)
-            library.drop_stale_pool(conn, cutoff)
+        if not self._finish_refill(
+            banked, drops, degraded=degraded, mood_context=prompt, mood_started=started
+        ):
+            return []
         return loosened
 
     def _get_embedder(self) -> Embedder:
         if self._embedder_obj is None:
-            factory = self._embedder_factory
-            if factory is None and self.neighbors is not None:
-                factory = getattr(self.neighbors, "_embedder_factory", None)
-            if factory is None:
-                from .reco.embed import FastEmbedder
-
-                factory = FastEmbedder
-            self._embedder_obj = factory()
+            self._embedder_obj = self._embedder_factory()
         return self._embedder_obj
 
     def _fetch_poster(self, tmdb_id: int) -> str | None:

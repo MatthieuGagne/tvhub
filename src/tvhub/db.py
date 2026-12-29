@@ -527,20 +527,6 @@ def _migrate_v20(conn: Any) -> None:
 
 def _migrate_v21(conn: Any) -> None:
     """Mood prompt state, mood pool rows, batch mood tag, and runtime/country metadata (#194)."""
-    conn.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS recommendation_mood (
-            id           INTEGER PRIMARY KEY CHECK (id = 1),
-            prompt       TEXT NOT NULL,
-            once         INTEGER NOT NULL DEFAULT 0,
-            parsed_json  TEXT,
-            loosened_json TEXT NOT NULL DEFAULT '[]',
-            status       TEXT NOT NULL CHECK (status IN ('parsing', 'filling', 'ok', 'error')),
-            error        TEXT,
-            created_at   TEXT NOT NULL
-        );
-        """
-    )
     _add_columns(conn, "recommendation_pool", (("pool", "TEXT NOT NULL DEFAULT 'normal'"),))
     _add_columns(conn, "recommendation_batch", (("mood", "TEXT"),))
     _add_columns(conn, "tmdb_meta", (("runtime", "INTEGER"), ("countries", "TEXT")))
