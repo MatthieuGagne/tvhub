@@ -31,7 +31,7 @@ Whatever the class, read the ADRs in `docs/adr/` whose title touches the change 
 ### 3. Build
 Execute the plan with TDD, using `executing-plans` (or `subagent-driven-development` for independent tasks). Every behaviour change follows `test-driven-development`. Verify with the project's checks (CLAUDE.md Tests section). Commit.
 
-If the branch diff touches `frontend/`, verify the changed screen on the user's USB-connected phone yourself before pausing: install the build (`adb install -r <apk>`), drive to the changed screen, capture `adb exec-out screencap -p > <tmp>.png`, and look at it. Never ask the user whether they can see the change; show the screenshot.
+If the branch diff touches `frontend/`, verify the changed screen on the user's USB-connected phone yourself before pausing: install the build (`adb install -r <apk>`), drive to the changed screen, capture `adb exec-out screencap -p > <tmp>.png`, and look at it. Never ask the user whether they can see the change; show the screenshot. A local debug APK can't replace the phone's release install (version downgrade and signature mismatch; uninstalling wipes the saved token): verify a branch build with `pwsh frontend/scripts/emulator.ps1 -Apk <debug apk>` instead. A worktree build needs `frontend/android/local.properties` with `sdk.dir`.
 
 **Android release.** When the branch diff touches `frontend/` (anything in the APK; backend-only changes skip this):
 - If the diff does **not** touch backend deploy paths (`src/**`, `pyproject.toml`, `uv.lock`, `Dockerfile`, `deploy/**`), cut the release now on the branch head (steps below).
