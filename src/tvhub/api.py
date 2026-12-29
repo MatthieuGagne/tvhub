@@ -71,7 +71,7 @@ def _page_limit(limit: int | None, maximum: int) -> int:
 def _launch_response(launch: Launch, background: BackgroundTasks) -> LaunchResult:
     if launch.finish is not None:
         background.add_task(launch.finish)
-    return LaunchResult.from_launch(launch)
+    return LaunchResult.model_validate(launch)
 
 
 class PlayBody(BaseModel):

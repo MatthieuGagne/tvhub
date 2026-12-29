@@ -201,15 +201,20 @@ def films_by_tmdb(conn: sqlite3.Connection, tmdb_ids: Iterable[int]) -> dict[int
     return {r["tmdb_id"]: r for r in rows}
 
 
-def list_playlists(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute(
-        """SELECT p.*,
+_PLAYLIST_SUMMARY = """SELECT p.*,
              (SELECT COUNT(*) FROM playlist_entry e WHERE e.playlist_id = p.id) AS film_count,
              (SELECT f.poster_url FROM playlist_entry e JOIN film f ON f.id = e.film_id
               WHERE e.playlist_id = p.id AND f.poster_url IS NOT NULL
               ORDER BY e.position LIMIT 1) AS poster_url
-           FROM playlist p ORDER BY p.id"""
-    ).fetchall()
+           FROM playlist p"""
+
+
+def list_playlists(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(f"{_PLAYLIST_SUMMARY} ORDER BY p.id").fetchall()
+
+
+def playlist_summary(conn: sqlite3.Connection, playlist_id: int) -> sqlite3.Row | None:
+    return conn.execute(f"{_PLAYLIST_SUMMARY} WHERE p.id = ?", (playlist_id,)).fetchone()
 
 
 def get_playlist(conn: sqlite3.Connection, playlist_id: int) -> sqlite3.Row | None:

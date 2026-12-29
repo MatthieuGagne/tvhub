@@ -48,7 +48,7 @@
     busy = true;
     try {
       const playlist = await api.createPlaylist({ name });
-      playlists = [...playlists, { ...playlist, film_count: 0, poster_url: null }];
+      playlists = [...playlists, playlist];
       selected = playlist.id;
       newName = '';
       createOpen = false;

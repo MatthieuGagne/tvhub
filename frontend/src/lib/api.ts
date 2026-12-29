@@ -29,22 +29,14 @@ export type PostLaunch = S['PostLaunch'];
 export type EcpAction = S['EcpAction'];
 export type LaunchResult = S['LaunchResult'];
 export type RemoteContext = S['RemoteContext'];
-export type LogBody = {
-  watched_date: string;
-  rating: number | null;
-  review: string | null;
-  liked: boolean;
-  rewatch: boolean;
-  tags: string[];
-};
+export type LogBody = S['LogBody'];
 /** 'dirty': a rewatch overwrote an entry already on Letterboxd. */
 export type LogResult = S['LogResult'];
 export type LetterboxdStatus = S['LetterboxdStatus'];
 export type LetterboxdSyncResult = S['SyncReport'];
 export type DeviceRecord = S['DeviceRecord'];
 export type ServiceInfo = S['ServiceInfo'];
-export type ServiceSave = { id: string; channel_id?: string };
-export type Playlist = S['Playlist'];
+export type ServiceSave = S['ServiceItem'];
 export type PlaylistSummary = S['PlaylistSummary'];
 export type PlaylistDetail = S['PlaylistDetail'];
 export type PlaylistSort = 'position' | 'title' | 'year' | 'added';
@@ -63,7 +55,7 @@ export type Recommendations = S['Recommendations'];
 export type SimilarFilm = S['SimilarFilm'];
 export type LovedFilm = S['LovedFilm'];
 export type FilmSimilar = S['FilmSimilar'];
-export type NotInterestedReason = 'known' | 'mood' | 'weak';
+export type NotInterestedReason = S['ReasonBody']['reason'];
 export type RecommendationFeedbackBody = {
   status: 'seen' | 'not_seen' | 'dismissed';
   watched_date?: string;
@@ -195,9 +187,9 @@ export const api = {
   removeFromPlaylist: (playlistId: number, filmId: number) =>
     call<{ removed: boolean }>('DELETE', `/api/playlists/${playlistId}/films/${filmId}`),
   createPlaylist: (body: { name: string; description?: string | null }) =>
-    call<Playlist>('POST', '/api/playlists', body),
+    call<PlaylistSummary>('POST', '/api/playlists', body),
   updatePlaylist: (id: number, body: { name?: string }) =>
-    call<Playlist>('PATCH', `/api/playlists/${id}`, body),
+    call<PlaylistSummary>('PATCH', `/api/playlists/${id}`, body),
   deletePlaylist: (id: number) => call<{ deleted: boolean }>('DELETE', `/api/playlists/${id}`),
   moveFilm: (playlistId: number, filmId: number, position: number) =>
     call<{ moved: boolean }>('POST', `/api/playlists/${playlistId}/films/${filmId}/move`, { position }),

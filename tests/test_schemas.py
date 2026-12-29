@@ -2,6 +2,7 @@ import sqlite3
 import typing
 from datetime import date
 
+from fastapi import Response
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
@@ -88,6 +89,6 @@ def _typed(model) -> bool:
 def test_every_json_route_declares_a_response_model(tmp_path):
     app = create_app(build_hub(tmp_path / "t.db"))
     untyped = [f"{sorted(r.methods)} {r.path}" for r in app.routes
-               if isinstance(r, APIRoute) and r.path != "/api/remote/apps/{app_id}/icon"
+               if isinstance(r, APIRoute) and r.endpoint.__annotations__.get("return") is not Response
                and not _typed(r.response_model)]
     assert untyped == []

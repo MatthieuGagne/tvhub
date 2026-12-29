@@ -14,7 +14,7 @@ from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
 from . import identity, library, seen_session, watch
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
@@ -80,11 +80,13 @@ from .schemas import (
     ServiceInfo,
     Session,
     SessionLibrary,
+    SyncFailure,
     SyncReport,
     TouTvPage,
     TouTvTitle as TouTvTitleSchema,
     WatchOption,
     YouTubePage,
+    YouTubeVideo as YouTubeVideoSchema,
 )
 from .tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbUnavailable, TmdbMovie, poster_url
 from .toutv import TouTv, TouTvError
@@ -101,16 +103,6 @@ log = logging.getLogger(__name__)
 _request_defer: ContextVar[Callable[[Callable[[], None]], None] | None] = ContextVar(
     "tvhub_request_defer", default=None
 )
-
-
-def _paged_local(items: list, offset: int, total: int) -> dict[str, Any]:
-    has_more = offset + len(items) < total
-    return {
-        "items": items,
-        "total": total,
-        "has_more": has_more,
-        "next": str(offset + len(items)) if has_more else None,
-    }
 
 
 def _normalize_title(text: str) -> str:
@@ -550,7 +542,7 @@ class Hub:
             open_session = None
             if open_row is not None:
                 open_session = OpenSession(
-                    **Session.from_row(open_row).model_dump(),
+                    **{name: open_row[name] for name in Session.model_fields},
                     library=SessionLibrary(
                         my_entry=_my_entry(library.latest_diary_entry(conn, open_row["film_id"])),
                         playlists=library.film_playlist_names(conn, open_row["film_id"]),
@@ -712,13 +704,13 @@ class Hub:
 
     def sync_letterboxd(self) -> SyncReport:
         report = self.sync.run()
-        return SyncReport.model_validate({
-            "synced": report.synced,
-            "updated": report.updated,
-            "deleted": report.deleted,
-            "failed": [{"id": i, "error": e} for i, e in report.failed],
-            "planned": report.planned,
-        })
+        return SyncReport(
+            synced=report.synced,
+            updated=report.updated,
+            deleted=report.deleted,
+            failed=[SyncFailure(id=i, error=e) for i, e in report.failed],
+            planned=report.planned,
+        )
 
     def letterboxd_status(self) -> LetterboxdStatus:
         return LetterboxdStatus.model_validate(self.sync.status())
@@ -753,9 +745,8 @@ class Hub:
             else:
                 entries = library.playlist_entries(conn, playlist_id, offset, limit, sort)
                 total = library.count_playlist_entries(conn, playlist_id)
-        return PlaylistDetail(
-            playlist=Playlist.from_row(row),
-            **_paged_local([PlaylistEntry.from_row(e) for e in entries], offset, total),
+        return PlaylistDetail.paged(
+            [PlaylistEntry.from_row(e) for e in entries], offset, total, playlist=Playlist.from_row(row)
         )
 
     def add_to_playlist(self, playlist_id: int, film_id: int, note: str | None = None) -> Added:
@@ -784,16 +775,16 @@ class Hub:
 
     def create_playlist(
         self, name: str, description: str | None = None, remove_when_watched: bool = False
-    ) -> Playlist:
+    ) -> PlaylistSummary:
         name = name.strip()
         if not name:
             raise ValueError("playlist name cannot be empty")
         with self._db() as conn:
             playlist_id = library.create_playlist(conn, name, description, remove_when_watched)
-            row = library.get_playlist(conn, playlist_id)
-        return Playlist.from_row(row)
+            row = library.playlist_summary(conn, playlist_id)
+        return PlaylistSummary.from_row(row)
 
-    def update_playlist(self, playlist_id: int, name: str | None = None) -> Playlist:
+    def update_playlist(self, playlist_id: int, name: str | None = None) -> PlaylistSummary:
         with self._db() as conn:
             if library.get_playlist(conn, playlist_id) is None:
                 raise NotFound(f"playlist {playlist_id}")
@@ -802,8 +793,8 @@ class Hub:
                 if not name:
                     raise ValueError("playlist name cannot be empty")
                 library.rename_playlist(conn, playlist_id, name)
-            row = library.get_playlist(conn, playlist_id)
-        return Playlist.from_row(row)
+            row = library.playlist_summary(conn, playlist_id)
+        return PlaylistSummary.from_row(row)
 
     def delete_playlist(self, playlist_id: int) -> None:
         with self._db() as conn:
@@ -822,7 +813,7 @@ class Hub:
         with self._db() as conn:
             rows = library.list_diary(conn, offset, limit)
             total = library.count_diary(conn)
-        return DiaryPage(**_paged_local([DiaryEntry.from_row(r) for r in rows], offset, total))
+        return DiaryPage.paged([DiaryEntry.from_row(r) for r in rows], offset, total)
 
     def diary_entry(self, entry_id: int) -> DiaryEntry:
         with self._db() as conn:
@@ -958,7 +949,7 @@ class Hub:
                 return movie
         return None
 
-    def _fetch_toutv_titles(self) -> list[dict]:
+    def _fetch_toutv_titles(self) -> list[TouTvTitle]:
         titles = self.toutv.fetch_titles()
         with self._db() as conn:
             existing = library.toutv_matches(conn)
@@ -978,7 +969,7 @@ class Hub:
             matched = list(pool.map(match_one, titles))
         with self._db() as conn:
             library.replace_toutv_titles(conn, matched, self.now())
-        return [asdict(t) for t in matched]
+        return matched
 
     def toutv_titles(self, kind: TouTvKind = "film", offset: int = 0, limit: int | None = None) -> TouTvPage:
         with self._db() as conn:
@@ -989,7 +980,7 @@ class Hub:
             with self._db() as conn:
                 total = library.count_toutv_titles(conn, kind)
                 rows = library.list_toutv_titles(conn, kind, offset, limit)
-        return TouTvPage(**_paged_local([TouTvTitleSchema.from_row(r) for r in rows], offset, total))
+        return TouTvPage.paged([TouTvTitleSchema.from_row(r) for r in rows], offset, total)
 
     def refresh_toutv_titles(self) -> list[TouTvTitleSchema]:
         return [TouTvTitleSchema.model_validate(t) for t in self._fetch_toutv_titles()]
@@ -999,12 +990,12 @@ class Hub:
         if not query:
             raise ValueError("search query is empty")
         videos, next_token = self.youtube.search_paged(query, page_token=cursor, max_results=limit)
-        return YouTubePage.model_validate({
-            "items": [asdict(v) for v in videos],
-            "has_more": next_token is not None,
-            "next": next_token,
-            "total": None,
-        })
+        return YouTubePage(
+            items=[YouTubeVideoSchema.model_validate(v) for v in videos],
+            has_more=next_token is not None,
+            next=next_token,
+            total=None,
+        )
 
     def devices(self) -> list[DeviceRecord]:
         with self._db() as conn:

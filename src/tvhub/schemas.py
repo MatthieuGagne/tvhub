@@ -8,6 +8,8 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict
 
+from .models import PlanKind, TouTvKind
+
 
 class Schema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -22,6 +24,13 @@ class Page[T](Schema):
     has_more: bool
     next: str | None
     total: int | None
+
+    @classmethod
+    def paged(cls, items: list[T], offset: int, total: int, **extra: Any) -> Self:
+        """A page of an offset-paged local list of `total` items."""
+        has_more = offset + len(items) < total
+        return cls(items=items, has_more=has_more, total=total,
+                   next=str(offset + len(items)) if has_more else None, **extra)
 
 
 class MyEntry(Schema):
@@ -60,9 +69,6 @@ class DiaryPage(Page[DiaryEntry]):
 
 class DiaryDeleted(Schema):
     deleted: int
-
-
-PlanKind = Literal["deep_link", "open"]
 
 
 class Film(Schema):
@@ -221,11 +227,6 @@ class LaunchResult(Schema):
     plan: Plan
     session_id: int | None
     action: EcpAction | None
-
-    @classmethod
-    def from_launch(cls, launch: Any) -> Self:
-        return cls(plan=Plan.model_validate(launch.plan), session_id=launch.session_id,
-                   action=None if launch.action is None else EcpAction.model_validate(launch.action))
 
 
 class Playlist(Schema):
@@ -386,7 +387,7 @@ class LetterboxdStatus(Schema):
 
 
 class TouTvTitle(Schema):
-    kind: Literal["film", "serie"]
+    kind: TouTvKind
     slug: str
     key: str
     title: str
