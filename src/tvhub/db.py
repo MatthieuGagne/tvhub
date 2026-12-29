@@ -354,19 +354,20 @@ class Database:
 
 
 class Row:
-    """Read-only row matching the parts of sqlite3.Row that tvhub uses."""
+    """Read-only row matching the parts of sqlite3.Row that tvhub uses, including case-insensitive names."""
 
-    __slots__ = ("_index", "_values")
+    __slots__ = ("_names", "_index", "_values")
 
-    def __init__(self, index: dict[str, int], values: Sequence[Any]) -> None:
-        self._index = index
+    def __init__(self, names: list[str], index: dict[str, int], values: Sequence[Any]) -> None:
+        self._names = names
+        self._index = index  # lowercased name -> position
         self._values = tuple(values)
 
     def __getitem__(self, key: int | str) -> Any:
-        return self._values[self._index[key] if isinstance(key, str) else key]
+        return self._values[self._index[key.lower()] if isinstance(key, str) else key]
 
     def keys(self) -> list[str]:
-        return list(self._index)
+        return list(self._names)
 
     def __iter__(self) -> Iterator[Any]:
         return iter(self._values)
@@ -393,8 +394,10 @@ class _Cursor:
         self._raw = raw
         self._call = call
         description = call(lambda: raw.description)
-        names = [d[0] for d in (description or ())]
-        self._index = {name: i for i, name in enumerate(names)}
+        self._names = [d[0] for d in (description or ())]
+        self._index: dict[str, int] = {}
+        for i, name in enumerate(self._names):
+            self._index.setdefault(name.lower(), i)  # sqlite3.Row resolves a duplicate name to the first column
         # libsql tracks lastrowid on the connection, so snapshot it at execute() like sqlite3 does.
         self._lastrowid = call(lambda: raw.lastrowid)
         self._rowcount = call(lambda: raw.rowcount)
@@ -409,10 +412,10 @@ class _Cursor:
 
     def fetchone(self) -> Row | None:
         values = self._call(self._raw.fetchone)
-        return None if values is None else Row(self._index, values)
+        return None if values is None else Row(self._names, self._index, values)
 
     def fetchall(self) -> list[Row]:
-        return [Row(self._index, v) for v in self._call(self._raw.fetchall)]
+        return [Row(self._names, self._index, v) for v in self._call(self._raw.fetchall)]
 
     def __iter__(self) -> Iterator[Row]:
         return iter(self.fetchall())

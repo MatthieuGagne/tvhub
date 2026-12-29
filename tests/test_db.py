@@ -36,6 +36,14 @@ def test_rows_behave_like_sqlite_rows(tmp_path: Path, open_db) -> None:
     assert [r["title"] for r in conn.execute("SELECT title FROM film")] == ["X"]
 
 
+def test_row_names_match_case_insensitively(tmp_path: Path, open_db) -> None:
+    # The live database's play_session has a column spelled PLAN; sqlite3.Row finds it as "plan".
+    conn = open_db(tmp_path / "t.db")
+    row = conn.execute("SELECT 'open' AS PLAN").fetchone()
+    assert row["plan"] == "open"
+    assert row.keys() == ["PLAN"]
+
+
 def test_executemany_and_rollback(tmp_path: Path, open_db) -> None:
     conn = open_db(tmp_path / "t.db")
     with conn:
