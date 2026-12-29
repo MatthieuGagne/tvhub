@@ -11,7 +11,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #240 Recommended screen doesn't show the mood set when it finishes | Must leave and return to see the set | S | — |
 | #234 Mood anchors resolve to the first TMDB search hit | Wrong anchor skews the whole mood | S | — |
 | **Live defects** ||||
-| #276 `test_pools` mood tests flake on thread order | Failed CI on master and on #274; assert on `discover_calls[-1]` of parallel calls | S | — |
 | #259 Play sessions own the one-open-session rule | Two films can be "playing" at once; closing one resurrects the other. #224 adds a transition here | S | — |
 | #270 `api.ts` timeout rejects but never aborts the fetch | A retried POST can duplicate a request still being processed | S | — |
 | #271 `api.recommendationFeedback` fabricates missing response fields | Masks drift the generated types would catch | S | — |
