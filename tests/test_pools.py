@@ -158,10 +158,10 @@ def test_discover_mood_sends_all_constraints():
         genre_ids=(27,), keyword_ids=(10,), year_from=1950, year_to=1959,
         countries=("US",), runtime_max=120, sort_by="vote_count.desc", page=2,
     )
-    assert tmdb.discover_calls[-1] == {
+    assert tmdb.discover_calls == [{
         "genre_ids": [27], "keyword_ids": [10], "year_from": 1950, "year_to": 1959,
         "countries": ["US"], "runtime_max": 120, "sort_by": "vote_count.desc", "page": 2,
-    }
+    }]
 
 
 def test_gather_mood_uses_anchors_and_constraints():
@@ -172,10 +172,13 @@ def test_gather_mood_uses_anchors_and_constraints():
                   keywords=((99, "zombie"),), era=(1950, 1959))
     out = gather_mood(tmdb, q, excluded_tmdb=set())
     assert set(out or {}) == {101, 102}
-    call = tmdb.discover_calls[-1]
-    assert call["genre_ids"] == [27]
-    assert call["year_from"] == 1950 and call["year_to"] == 1959
-    assert call["keyword_ids"] == [99]
+    # The discover calls run in parallel, so pick the keyword variant by content, not position.
+    keyword_calls = [c for c in tmdb.discover_calls if c["keyword_ids"]]
+    assert keyword_calls
+    for call in keyword_calls:
+        assert call["genre_ids"] == [27]
+        assert call["year_from"] == 1950 and call["year_to"] == 1959
+        assert call["keyword_ids"] == [99]
 
 
 def test_gather_mood_filters_exclusions_and_returns_none_on_failure():
