@@ -1251,6 +1251,24 @@
         }
       }
     },
+    "/api/offers/refresh": {
+      "post": {
+        "summary": "Refresh Offers",
+        "operationId": "refresh_offers_api_offers_refresh_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferRefresh"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recommendations/mood": {
       "post": {
         "summary": "Set Recommendation Mood",
@@ -3824,6 +3842,23 @@
         ],
         "title": "NowPlayingApp"
       },
+      "OfferRefresh": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "started",
+              "running"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "OfferRefresh"
+      },
       "OpenSession": {
         "properties": {
           "id": {
@@ -4295,6 +4330,20 @@
               }
             ],
             "title": "Note"
+          },
+          "available": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available"
           }
         },
         "type": "object",

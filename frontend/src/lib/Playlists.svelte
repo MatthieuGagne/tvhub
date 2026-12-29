@@ -70,6 +70,8 @@
     }
   }
   onMount(() => {
+    // Best-effort: the Offers badge is optional, so a failed refresh shows no error here.
+    void api.refreshOffers().catch(() => {});
     if (playlistsCache.items === null) void load();
   });
 
@@ -283,6 +285,7 @@
             title={entry.title}
             year={entry.year}
             posterUrl={entry.poster_url}
+            availability={entry.available}
             onclick={() => onopen(filmOpenFromFilm(entry), { kind: 'playlist', name: playlistName })}
             menu={[
               { label: 'Play', action: () => playFilm(entry.id) },

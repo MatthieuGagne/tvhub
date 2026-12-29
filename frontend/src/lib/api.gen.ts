@@ -433,6 +433,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/offers/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Offers */
+        post: operations["refresh_offers_api_offers_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recommendations/mood": {
         parameters: {
             query?: never;
@@ -1233,6 +1250,14 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** OfferRefresh */
+        OfferRefresh: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "started" | "running";
+        };
         /** OpenSession */
         OpenSession: {
             /** Id */
@@ -1361,6 +1386,8 @@ export interface components {
             position: number;
             /** Note */
             note: string | null;
+            /** Available */
+            available?: string[] | null;
         };
         /** PlaylistSummary */
         PlaylistSummary: {
@@ -2687,6 +2714,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefreshStarted"];
+                };
+            };
+        };
+    };
+    refresh_offers_api_offers_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferRefresh"];
                 };
             };
         };
