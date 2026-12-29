@@ -182,11 +182,12 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
             return await call_next(request)
 
     # FastAPI picks the handler of the most specific class in the exception's MRO.
-    for exc_type, spec in CATALOGUE.items():
-        if spec.status is None:
+    for exc_type, http in CATALOGUE.items():
+        if http is None:
             continue
+        status, code = http
 
-        def handler(_: Request, exc: Exception, status: int = spec.status, code: str = spec.code) -> JSONResponse:
+        def handler(_: Request, exc: Exception, status: int = status, code: str = code) -> JSONResponse:
             return JSONResponse({"error": code, "detail": str(exc)}, status_code=status)
 
         app.add_exception_handler(exc_type, handler)

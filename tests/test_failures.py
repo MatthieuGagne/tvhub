@@ -1,5 +1,4 @@
 import re
-import sys
 from pathlib import Path
 
 import pytest
@@ -8,7 +7,7 @@ from fastapi.testclient import TestClient
 from tvhub import cli
 from tvhub.api import create_app
 from tvhub.deepseek import DeepSeekError, DeepSeekMissing
-from tvhub.errors import Conflict, DbUnreachable, NotFound, RemoteModeDisabled, SandboxNotSynced, SyncDisabled
+from tvhub.errors import Conflict, DbUnreachable, NotFound, RemoteModeDisabled, SyncDisabled
 from tvhub.failures import CATALOGUE
 from tvhub.justwatch import JustWatchError
 from tvhub.letterboxd import LbdError, LbdMissing
@@ -90,9 +89,14 @@ def test_cli_reports_each_error_in_one_line(exc_type, monkeypatch, capsys) -> No
     assert capsys.readouterr().err == f"error: {exc}\n"
 
 
+def test_http_table_covers_the_catalogue() -> None:
+    assert {exc for exc, _, _ in HTTP} == {exc for exc, http in CATALOGUE.items() if http is not None}
+    assert [(exc, *http) for exc, http in CATALOGUE.items() if http is not None] == HTTP
+
+
 def test_every_http_code_has_a_frontend_message() -> None:
     body = re.search(r"export const MESSAGES[^{]*\{(.*?)\n\};", API_TS.read_text(encoding="utf-8"), re.S)
     assert body, "MESSAGES not found in api.ts"
     keys = set(re.findall(r"^\s*(\w+):", body.group(1), re.M))
-    codes = {spec.code for spec in CATALOGUE.values() if spec.code}
+    codes = {http[1] for http in CATALOGUE.values() if http is not None}
     assert codes - keys == set()
