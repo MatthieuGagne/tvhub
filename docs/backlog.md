@@ -16,7 +16,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #232 PC app works out of the box: token from `.env`, Roku control | The local web UI needs a manual token paste and can't reach the TV; blocks testing Letterboxd sync from the PC | M | — |
 | #154 Open a film on the phone when no Roku is reachable | New capability: watch away from home; spike + PRD done | M | — |
 | #89 One search for TMDB and TOU.TV | TOU.TV now shares the Apps tab (with YouTube); one search form component comes first | L | #252 |
-| #169 Drag to reorder films in a playlist | Follow-up to #3: replace Move up/down with a touch drag UI; the position-based move endpoint already ships | S | — |
 | #64 Availability on playlist cards | The `film_offer` cache exists; left: typed fresh reads and a background refresh | M | #214 |
 | **TV control** ||||
 | #224 Close the play session as unfinished when the TV stops playing | Stopped films never reach Continue watching unless closed by hand; found testing #207 | M | — |
