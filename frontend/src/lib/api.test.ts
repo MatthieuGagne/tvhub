@@ -92,9 +92,9 @@ describe('api layer', () => {
       });
       return Promise.resolve(new Response(body, { status: 200 }));
     }));
-    const p = api.health();
+    const rejected = expect(api.health()).rejects.toMatchObject({ code: 'server_unreachable', message: 'timed out' });
     await vi.advanceTimersByTimeAsync(15_000);
-    await expect(p).rejects.toMatchObject({ code: 'server_unreachable', message: 'timed out' });
+    await rejected;
     expect(connectivity.offline).toBe(true);
     vi.useRealTimers();
   });
