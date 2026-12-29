@@ -10,6 +10,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #194 Mood prompt | Steerable feed | L | #192 |
 | #195 Feedback labels and v2 cleanup | Keeps learning; removes dead code | S | #192 |
 | **Mood prompt follow-ups** (simplify review of #194) ||||
+| #239 Mood filters reject valid multi-genre / country moods | Real moods end in "nothing available" | S | #194 |
 | #234 Mood anchors resolve to the first TMDB search hit | Wrong anchor skews the whole mood | S | #194 |
 | #235 Mood refill makes its TMDB requests one at a time | Mood set wait time | S | #194 |
 | #236 Mood-fit re-embeds every candidate on each mood refill | Refill CPU and delay | S–M | #194 |
