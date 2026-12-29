@@ -47,6 +47,7 @@ from .resolver import (
 from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError
 from .schemas import (
+    Added,
     CurrentSessions,
     DiaryEntry,
     DiaryPage,
@@ -55,9 +56,15 @@ from .schemas import (
     FilmDetails,
     FilmSimilar,
     LogResult,
+    Moved,
     MyEntry,
     OpenSession,
     Plan,
+    Playlist,
+    PlaylistDetail,
+    PlaylistEntry,
+    PlaylistSummary,
+    Removed,
     RentalOffer as RentalOfferSchema,
     SearchHit as SearchHitSchema,
     SearchPage,
@@ -705,9 +712,9 @@ class Hub:
 
     # --- playlists, diary ----------------------------------------------------
 
-    def playlists(self) -> list[dict]:
+    def playlists(self) -> list[PlaylistSummary]:
         with self._db() as conn:
-            return [dict(r) for r in library.list_playlists(conn)]
+            return [PlaylistSummary.from_row(r) for r in library.list_playlists(conn)]
 
     def playlist(
         self,
@@ -716,7 +723,7 @@ class Hub:
         limit: int | None = None,
         query: str = "",
         sort: library.PlaylistSort = "position",
-    ) -> dict:
+    ) -> PlaylistDetail:
         """One page of a playlist's films. `query` keeps titles containing it, ignoring case and accents."""
         wanted = plain(query)
         with self._db() as conn:
@@ -733,16 +740,19 @@ class Hub:
             else:
                 entries = library.playlist_entries(conn, playlist_id, offset, limit, sort)
                 total = library.count_playlist_entries(conn, playlist_id)
-        return {"playlist": dict(row), **_paged_local([dict(e) for e in entries], offset, total)}
+        return PlaylistDetail(
+            playlist=Playlist.from_row(row),
+            **_paged_local([PlaylistEntry.from_row(e) for e in entries], offset, total),
+        )
 
-    def add_to_playlist(self, playlist_id: int, film_id: int, note: str | None = None) -> dict:
+    def add_to_playlist(self, playlist_id: int, film_id: int, note: str | None = None) -> Added:
         with self._db() as conn:
             if library.get_playlist(conn, playlist_id) is None:
                 raise NotFound(f"playlist {playlist_id}")
             if library.get_film(conn, film_id) is None:
                 raise NotFound(f"film {film_id}")
             added = library.add_playlist_entry(conn, playlist_id, film_id, self.now(), note)
-        return {"added": added}
+        return Added(added=added)
 
     def set_playlist_note(self, playlist_id: int, film_id: int, note: str | None) -> None:
         with self._db() as conn:
@@ -751,26 +761,26 @@ class Hub:
             if not library.set_playlist_entry_note(conn, playlist_id, film_id, note):
                 raise NotFound(f"film {film_id} in playlist {playlist_id}")
 
-    def remove_from_playlist(self, playlist_id: int, film_id: int) -> dict:
+    def remove_from_playlist(self, playlist_id: int, film_id: int) -> Removed:
         with self._db() as conn:
             if library.get_playlist(conn, playlist_id) is None:
                 raise NotFound(f"playlist {playlist_id}")
             if not library.remove_playlist_entry(conn, playlist_id, film_id):
                 raise NotFound(f"film {film_id} in playlist {playlist_id}")
-        return {"removed": True}
+        return Removed(removed=True)
 
     def create_playlist(
         self, name: str, description: str | None = None, remove_when_watched: bool = False
-    ) -> dict:
+    ) -> Playlist:
         name = name.strip()
         if not name:
             raise ValueError("playlist name cannot be empty")
         with self._db() as conn:
             playlist_id = library.create_playlist(conn, name, description, remove_when_watched)
             row = library.get_playlist(conn, playlist_id)
-        return dict(row)
+        return Playlist.from_row(row)
 
-    def update_playlist(self, playlist_id: int, name: str | None = None) -> dict:
+    def update_playlist(self, playlist_id: int, name: str | None = None) -> Playlist:
         with self._db() as conn:
             if library.get_playlist(conn, playlist_id) is None:
                 raise NotFound(f"playlist {playlist_id}")
@@ -780,20 +790,20 @@ class Hub:
                     raise ValueError("playlist name cannot be empty")
                 library.rename_playlist(conn, playlist_id, name)
             row = library.get_playlist(conn, playlist_id)
-        return dict(row)
+        return Playlist.from_row(row)
 
     def delete_playlist(self, playlist_id: int) -> None:
         with self._db() as conn:
             if not library.delete_playlist(conn, playlist_id):
                 raise NotFound(f"playlist {playlist_id}")
 
-    def move_playlist_entry(self, playlist_id: int, film_id: int, position: int) -> dict:
+    def move_playlist_entry(self, playlist_id: int, film_id: int, position: int) -> Moved:
         with self._db() as conn:
             if library.get_playlist(conn, playlist_id) is None:
                 raise NotFound(f"playlist {playlist_id}")
             if not library.move_playlist_entry(conn, playlist_id, film_id, position):
                 raise NotFound(f"film {film_id} in playlist {playlist_id}")
-        return {"moved": True}
+        return Moved(moved=True)
 
     def diary(self, offset: int = 0, limit: int | None = None) -> DiaryPage:
         with self._db() as conn:

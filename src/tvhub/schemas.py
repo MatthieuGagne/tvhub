@@ -226,3 +226,41 @@ class LaunchResult(Schema):
     def from_launch(cls, launch: Any) -> Self:
         return cls(plan=Plan.model_validate(launch.plan), session_id=launch.session_id,
                    action=None if launch.action is None else EcpAction.model_validate(launch.action))
+
+
+class Playlist(Schema):
+    id: int
+    name: str
+    description: str | None
+    source: Literal["local", "letterboxd"]
+    remove_when_watched: bool
+
+
+class PlaylistSummary(Playlist):
+    film_count: int
+    poster_url: str | None
+
+
+class PlaylistEntry(Film):
+    position: int
+    note: str | None
+
+
+class PlaylistDetail(Page[PlaylistEntry]):
+    playlist: Playlist
+
+
+class Added(Schema):
+    added: bool
+
+
+class Removed(Schema):
+    removed: bool
+
+
+class Moved(Schema):
+    moved: bool
+
+
+class Deleted(Schema):
+    deleted: bool

@@ -20,7 +20,9 @@ from .models import LogRequest
 from .playback import FilmTarget, Launch, TouTvTarget, YouTubeTarget
 from .roku import RokuControlDisabled, RokuError, RokuUnreachable
 from .schemas import (
+    Added,
     CurrentSessions,
+    Deleted,
     DiaryDeleted,
     DiaryEntry,
     DiaryPage,
@@ -28,6 +30,11 @@ from .schemas import (
     FilmSimilar,
     LaunchResult,
     LogResult,
+    Moved,
+    Playlist,
+    PlaylistDetail,
+    PlaylistSummary,
+    Removed,
     SearchPage,
     Session,
 )
@@ -254,38 +261,38 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.record_progress(session_id, body.position_s, body.duration_s)
 
     @app.get("/api/playlists")
-    def playlists() -> list[dict]:
+    def playlists() -> list[PlaylistSummary]:
         return hub.playlists()
 
     @app.get("/api/playlists/{playlist_id}")
     def playlist(
         playlist_id: int, offset: int = 0, limit: int | None = None, q: str = "", sort: PlaylistSort = "position"
-    ) -> dict:
+    ) -> PlaylistDetail:
         return hub.playlist(playlist_id, max(0, offset), _page_limit(limit, 100), q, sort)
 
     @app.post("/api/playlists/{playlist_id}/films")
-    def add_to_playlist(playlist_id: int, body: AddFilmBody) -> dict:
+    def add_to_playlist(playlist_id: int, body: AddFilmBody) -> Added:
         return hub.add_to_playlist(playlist_id, body.film_id)
 
     @app.delete("/api/playlists/{playlist_id}/films/{film_id}")
-    def remove_from_playlist(playlist_id: int, film_id: int) -> dict:
+    def remove_from_playlist(playlist_id: int, film_id: int) -> Removed:
         return hub.remove_from_playlist(playlist_id, film_id)
 
     @app.post("/api/playlists")
-    def create_playlist(body: CreatePlaylistBody) -> dict:
+    def create_playlist(body: CreatePlaylistBody) -> Playlist:
         return hub.create_playlist(body.name, body.description)
 
     @app.patch("/api/playlists/{playlist_id}")
-    def update_playlist(playlist_id: int, body: UpdatePlaylistBody) -> dict:
+    def update_playlist(playlist_id: int, body: UpdatePlaylistBody) -> Playlist:
         return hub.update_playlist(playlist_id, body.name)
 
     @app.delete("/api/playlists/{playlist_id}")
-    def delete_playlist(playlist_id: int) -> dict:
+    def delete_playlist(playlist_id: int) -> Deleted:
         hub.delete_playlist(playlist_id)
-        return {"deleted": True}
+        return Deleted(deleted=True)
 
     @app.post("/api/playlists/{playlist_id}/films/{film_id}/move")
-    def move_film(playlist_id: int, film_id: int, body: MoveFilmBody) -> dict:
+    def move_film(playlist_id: int, film_id: int, body: MoveFilmBody) -> Moved:
         return hub.move_playlist_entry(playlist_id, film_id, body.position)
 
     @app.get("/api/diary")

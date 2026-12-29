@@ -7,7 +7,7 @@ from hubs import build_hub
 from tvhub import identity
 from tvhub.api import create_app
 from tvhub.models import LogRequest
-from tvhub.schemas import DiaryEntry, Session
+from tvhub.schemas import DiaryEntry, Film, Session
 
 
 def _row(**values) -> sqlite3.Row:
@@ -49,8 +49,6 @@ def test_diary_route_sends_real_booleans(tmp_path):
     assert item["liked"] is True and item["rewatch"] is False
 
 
-from tvhub.schemas import Film
-
 
 def test_film_slug_is_nullable():
     film = Film.from_row(_row(id=1, title="X", year=None, poster_url=None, runtime=None, director=None,
@@ -67,3 +65,11 @@ SESSION = dict(
 
 def test_session_manual_is_bool():
     assert Session.from_row(_row(**SESSION)).manual is True
+
+
+def test_playlists_route_sends_source_and_remove_when_watched(tmp_path):
+    hub = build_hub(tmp_path / "t.db")
+    hub.startup()
+    hub.create_playlist("Later", None)
+    summary = TestClient(create_app(hub)).get("/api/playlists").json()[0]
+    assert summary["source"] == "local" and summary["remove_when_watched"] is True
