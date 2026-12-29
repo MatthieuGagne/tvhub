@@ -163,7 +163,7 @@ def test_play_returns_before_prime_post_launch_finishes(tmp_path: Path) -> None:
     )
     hub.startup()
     seed_slug(hub)
-    fid = hub.film_detail("tmdb:10331")["film"]["id"]
+    fid = hub.film_detail("tmdb:10331").film.id
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -182,7 +182,7 @@ def test_play_returns_before_prime_post_launch_finishes(tmp_path: Path) -> None:
         assert r.status_code == 200
         # The response arrives while the post-launch settle sleep is still blocking the background task.
         assert settle_started.wait(2)
-        assert hub.session(r.json()["session_id"])["launch_check"] == "pending"
+        assert hub.session(r.json()["session_id"]).launch_check == "pending"
     finally:
         release.set()
         server.should_exit = True
@@ -1280,7 +1280,7 @@ def test_retry_pending_removed_and_startup_syncs_pending(tmp_path: Path) -> None
         roku=lambda: Roku("x", transport=fake.transport), sleep=lambda s: None, letterboxd_sync=True,
     )
     hub.startup()
-    assert hub.letterboxd_status()["counts"]["synced"] == 1
+    assert hub.letterboxd_status().counts["synced"] == 1
     assert any(args[0] == "log" for args in calls)
 
 

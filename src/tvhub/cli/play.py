@@ -32,16 +32,16 @@ def _play(config: Config, args: argparse.Namespace) -> None:
     hub = wiring.hub(config, sandbox=args.sandbox)
     hub.startup()
     detail = hub.film(resolve_cli_ref(hub, args.ref))
-    film = detail["film"]
-    print(f"{film['title']} ({film['year']})")
-    plans = [p for p in detail["plans"] if args.service in (None, p["service_id"])]
+    film = detail.film
+    print(f"{film.title} ({film.year})")
+    plans = [p for p in detail.plans if args.service in (None, p.service_id)]
     if not plans:
-        names = [w["service_name"] for w in detail["where_to_watch"]]
+        names = [w.service_name for w in detail.where_to_watch]
         print("not streaming on your services; streaming on: " + (", ".join(names) or "nothing"))
         return
     plan = plans[0]
-    kind = "open" if args.open else plan["kind"]
-    launch = hub.start(FilmTarget(film["id"], plan["service_id"], kind))
+    kind = "open" if args.open else plan.kind
+    launch = hub.start(FilmTarget(film.id, plan.service_id, kind))
     used = launch.plan
     print(
         f"session {launch.session_id}: {used.kind} on {used.service_name} "
@@ -57,21 +57,21 @@ def _play(config: Config, args: argparse.Namespace) -> None:
 
 
 def _prompt(config: Config, args: argparse.Namespace) -> None:
-    session = wiring.hub(config, sandbox=args.sandbox).current_sessions()["open"]
+    session = wiring.hub(config, sandbox=args.sandbox).current_sessions().open
     if session is None:
         print("no open session")
         return
-    print(f"session {session['id']}: {session['title']} started {session['started_at']} "
-          f"(launch_check={session['launch_check']}, position={session['last_position_s']}/{session['duration_s']})")
+    print(f"session {session.id}: {session.title} started {session.started_at} "
+          f"(launch_check={session.launch_check}, position={session.last_position_s}/{session.duration_s})")
 
 
 def _log(config: Config, args: argparse.Namespace) -> None:
     hub = wiring.hub(config, sandbox=args.sandbox)
     hub.startup()
     result = hub.log(args.session_id, log_request(args))
-    print(f"diary entry {result['diary_entry_id']}: {result['lb_sync_state']}")
+    print(f"diary entry {result.diary_entry_id}: {result.lb_sync_state}")
 
 
 def _close(config: Config, args: argparse.Namespace) -> None:
     session = wiring.hub(config, sandbox=args.sandbox).close(args.session_id, args.status)
-    print(f"session {session['id']}: {session['status']}")
+    print(f"session {session.id}: {session.status}")

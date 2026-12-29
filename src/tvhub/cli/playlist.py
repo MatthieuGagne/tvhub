@@ -64,17 +64,17 @@ def register(sub: argparse._SubParsersAction) -> None:
 
 def _list(config: Config, args: argparse.Namespace) -> None:
     for p in wiring.hub(config, sandbox=args.sandbox).playlists():
-        flag = "  (remove when watched)" if p["remove_when_watched"] else ""
-        print(f"{p['id']:>4}  {p['name']}  {p['film_count']} films  {p['source']}{flag}")
+        flag = "  (remove when watched)" if p.remove_when_watched else ""
+        print(f"{p.id:>4}  {p.name}  {p.film_count} films  {p.source}{flag}")
 
 
 def _show(config: Config, args: argparse.Namespace) -> None:
     hub = wiring.hub(config, sandbox=args.sandbox)
     page = hub.playlist(resolve_playlist(hub, args.playlist))
-    print(page["playlist"]["name"])
-    for f in page["items"]:
-        note = f"  — {f['note']}" if f["note"] else ""
-        print(f"{f['position']:>4}  {f['title']} ({year_str(f['year'])})  [film {f['id']}]{note}")
+    print(page.playlist.name)
+    for f in page.items:
+        note = f"  — {f.note}" if f.note else ""
+        print(f"{f.position:>4}  {f.title} ({year_str(f.year)})  [film {f.id}]{note}")
 
 
 def _add(config: Config, args: argparse.Namespace) -> None:
@@ -82,7 +82,7 @@ def _add(config: Config, args: argparse.Namespace) -> None:
     playlist_id = resolve_playlist(hub, args.playlist)
     for ref in args.refs:
         film_id = resolve_cli_ref(hub, ref)
-        added = hub.add_to_playlist(playlist_id, film_id, args.note)["added"]
+        added = hub.add_to_playlist(playlist_id, film_id, args.note).added
         print(f"film {film_id}: {'added' if added else 'already there'}")
 
 
@@ -100,12 +100,12 @@ def _create(config: Config, args: argparse.Namespace) -> None:
     row = wiring.hub(config, sandbox=args.sandbox).create_playlist(
         args.name, args.description, args.remove_when_watched
     )
-    print(f"playlist {row['id']}: {row['name']}")
+    print(f"playlist {row.id}: {row.name}")
 
 
 def _rename(config: Config, args: argparse.Namespace) -> None:
     row = wiring.hub(config, sandbox=args.sandbox).update_playlist(args.id, args.name)
-    print(f"playlist {row['id']}: {row['name']}")
+    print(f"playlist {row.id}: {row.name}")
 
 
 def _delete(config: Config, args: argparse.Namespace) -> None:

@@ -16,6 +16,7 @@ const baseDetail: FilmDetail = {
     runtime: 180,
     director: 'David Lynch',
     tmdb_id: 329865,
+    justwatch_id: null,
   },
   plans: [],
   where_to_watch: [],

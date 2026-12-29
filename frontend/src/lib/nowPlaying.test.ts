@@ -14,7 +14,8 @@ const session = (over: Partial<OpenSession> = {}): OpenSession => ({
   last_position_s: null,
   duration_s: null,
   launch_check: 'ok',
-  manual: 0,
+  diary_entry_id: null,
+  manual: false,
   title: 'Heat',
   poster_url: null,
   backdrop_url: null,
@@ -49,7 +50,7 @@ describe('deriveNow', () => {
   });
 
   it('keeps attach for a hand-matched session so a wrong match can be replaced', () => {
-    const v = deriveNow(tvNow(), { open: session({ manual: 1 }), continue_watching: [] }, NOW);
+    const v = deriveNow(tvNow(), { open: session({ manual: true }), continue_watching: [] }, NOW);
     expect(v.matched).toBe(true);
     expect(v.can_attach).toBe(true);
   });
