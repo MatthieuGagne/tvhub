@@ -203,21 +203,16 @@ def gather_mood(
     sort_by = "vote_count.desc" if query.popularity == "classic" else "popularity.desc"
     min_votes = 200 if query.popularity == "classic" else 50
 
+    # Every variant carries every constraint; variants differ only in genre/keyword steering (#239).
+    base = dict(countries=query.countries, runtime_max=query.runtime_max, sort_by=sort_by, min_votes=min_votes)
     variant_calls: list[dict] = []
     if genre_ids or keyword_ids or query.era:
+        base.update(genre_ids=genre_ids, year_from=year_from, year_to=year_to)
         if genre_ids and keyword_ids:
-            variant_calls.append(dict(
-                genre_ids=genre_ids, year_from=year_from, year_to=year_to,
-                sort_by=sort_by, min_votes=min_votes,
-            ))
-        variant_calls.append(dict(
-            genre_ids=genre_ids, keyword_ids=keyword_ids, year_from=year_from, year_to=year_to,
-            countries=query.countries, runtime_max=query.runtime_max, sort_by=sort_by, min_votes=min_votes,
-        ))
+            variant_calls.append(base)
+        variant_calls.append({**base, "keyword_ids": keyword_ids})
     elif query.countries or query.runtime_max:
-        variant_calls.append(dict(
-            countries=query.countries, runtime_max=query.runtime_max, sort_by=sort_by, min_votes=min_votes,
-        ))
+        variant_calls.append(base)
     anchor_ids = query.anchor_ids[:5]
     pages = range(1, DISCOVER_PAGES + 1)
     if not anchor_ids and not variant_calls:

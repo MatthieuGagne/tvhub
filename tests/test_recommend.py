@@ -314,6 +314,23 @@ def test_set_mood_builds_mood_batch_and_pool(tmp_path):
     assert result["items"][0]["source"] == "tmdb"
 
 
+def test_mood_surfaces_film_carrying_only_some_parsed_genres(tmp_path):
+    # #239: "slow-burn French thrillers from the 70s" parsed as Thriller+Crime+Drama, 1970s, FR.
+    parse = {
+        "anchors": [], "genres": ["thriller", "crime", "drama"], "keywords": [],
+        "era": {"from": 1970, "to": 1979}, "country": "FR", "vibe": "slow burn",
+    }
+    engine, tmdb, jw, llm = mood_engine(tmp_path, [parse, MOOD_PROPOSE, MOOD_RANK])
+    tmdb.movies[101] = replace(
+        tmdb.movies[101], genres=("Thriller", "Crime"), countries=("FR",), release_date="1975-03-01",
+    )
+    engine.set_mood("slow-burn French thrillers from the 70s", once=False)
+    engine.run_mood()
+    result = engine.latest()
+    assert result["mood"]["status"] == "ok"
+    assert [i["title"] for i in result["items"]] == ["Alpha"]
+
+
 def test_mood_with_nothing_available_errors_instead_of_refilling_forever(tmp_path):
     engine, tmdb, jw, llm = mood_engine(tmp_path)
     jw.hits.clear()  # Alpha passes the mood filters but nothing is streamable

@@ -53,7 +53,8 @@ _SYSTEM = (
     '{"anchors":[str],"genres":[str],"keywords":[str],"era":{"from":int|null,"to":int|null}|null,'
     '"runtime":int|null,"country":str|null,"popularity":"classic"|"popular"|null,"vibe":str|null}. '
     "anchors are specific film titles named or clearly implied; genres are TMDB genre names; "
-    "keywords are 1-5 short thematic tags; era is a release-year range; popularity is 'classic' "
+    "keywords are 1-5 short thematic tags, never country, nationality or language words (those go in "
+    "country as an ISO 3166-1 code); era is a release-year range; popularity is 'classic' "
     "for old acclaimed films; vibe is a short phrase describing tone. Leave fields empty when the "
     "prompt does not ask for them."
 )
@@ -174,7 +175,7 @@ def loosen_label(query: MoodQuery, step: str) -> str:
 def filters_ok(meta: FilmMeta, query: MoodQuery, loosened: frozenset[str]) -> bool:
     if query.genres:
         have = {g.lower() for g in meta.genres}
-        if not all(g in have for g in query.genres):
+        if not any(g in have for g in query.genres):
             return False
     era = loosened_era(query) if "era" in loosened else query.era
     if era is not None:

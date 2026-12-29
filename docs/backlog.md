@@ -7,7 +7,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Mood prompt follow-ups** (simplify review of #194) ||||
-| #239 Mood filters reject valid multi-genre / country moods | Real moods end in "nothing available" | S | — |
 | #240 Recommended screen doesn't show the mood set when it finishes | Must leave and return to see the set | S | — |
 | #234 Mood anchors resolve to the first TMDB search hit | Wrong anchor skews the whole mood | S | — |
 | **Live defects** ||||
@@ -38,7 +37,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #256 Film resolution and availability in one module | `recommend.py` is a library for `similar`/`backfill`; title rule 3× + skipped once (#234); absorbs #227–#229 | M | #214 |
 | #264 One frontend playback path to the TV | Three plan-choice paths, copied close/log; client half of #207 | S | — |
 | #257 One taste history and scorer for build and serving | Build and serving disagree on Want films and scores; artifact SQL in 4 sites | M | — |
-| #258 Mood plan lives in reco/mood.py | Mood rules split across 3 modules; #239 fixed in one place | M | #254 |
+| #258 Mood plan lives in reco/mood.py | Mood rules split across 3 modules | M | #254 |
 | #215 TV status module exposes label, down state and wake | Down rule, labels and wake logic copied into two screens | S | — |
 | #266 TV setup state out of Settings.svelte | 450-line untested component; probes race; after #215's status value | M | — |
 | #260 One playlist module; resolve remove_when_watched | `remove_when_watched` is a dead option | S | — |

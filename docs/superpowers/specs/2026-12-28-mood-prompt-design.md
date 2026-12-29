@@ -58,8 +58,10 @@ to the normal feed instantly.
 
 ### Hard filters
 
-Checked against `tmdb_meta`: genres ⊇ parsed genres; year within era; runtime and country when given; when
-keywords were parsed, at least one keyword must match. Keywords also steer TMDB discover. Normal exclusions
+Checked against `tmdb_meta`: at least one parsed genre (a multi-genre parse means any of them, #239); year
+within era; runtime and country when given; when keywords were parsed, at least one keyword must match.
+Genres and keywords also steer TMDB discover, ORed (`|`); every discover variant carries the country and
+runtime. Country and language words go to `country`, never `keywords`. Normal exclusions
 and availability (JustWatch budget) apply.
 
 ### Ranking

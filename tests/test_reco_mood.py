@@ -91,6 +91,12 @@ def test_filters_genre_era_keyword_runtime_country():
     assert not filters_ok(meta(6, ["Horror"], 1955, countries=("FR",)), q, frozenset())
 
 
+def test_filters_match_any_parsed_genre():
+    q = MoodQuery(genres=("thriller", "crime", "drama"))
+    assert filters_ok(meta(1, ["Thriller", "Crime"], 1975), q, frozenset())
+    assert not filters_ok(meta(2, ["Comedy"], 1975), q, frozenset())
+
+
 def test_loosening_order_and_labels():
     q = MoodQuery(era=(1950, 1959), keywords=((99, "zombie"),), vibe="tense")
     assert loosen_label(q, "vibe") == "vibe dropped"

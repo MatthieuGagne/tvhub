@@ -181,6 +181,17 @@ def test_gather_mood_uses_anchors_and_constraints():
         assert call["keyword_ids"] == [99]
 
 
+def test_gather_mood_every_variant_carries_country_and_runtime():
+    tmdb = StubTmdb()
+    q = MoodQuery(genres=("thriller",), keywords=((99, "slow burn"),), era=(1970, 1979),
+                  countries=("FR",), runtime_max=120)
+    gather_mood(tmdb, q, excluded_tmdb=set())
+    assert {bool(c["keyword_ids"]) for c in tmdb.discover_calls} == {True, False}
+    for call in tmdb.discover_calls:
+        assert call["countries"] == ["FR"]
+        assert call["runtime_max"] == 120
+
+
 def test_gather_mood_filters_exclusions_and_returns_none_on_failure():
     tmdb = StubTmdb()
     tmdb.fail = True
