@@ -4,6 +4,7 @@
 CLI-only. Every catalogued error is reported by the CLI as a single line.
 """
 
+from .db import MigrationError
 from .deepseek import DeepSeekError, DeepSeekMissing
 from .errors import Conflict, DbUnreachable, NotFound, RemoteModeDisabled, SandboxNotSynced, SyncDisabled
 from .justwatch import JustWatchError
@@ -36,4 +37,5 @@ CATALOGUE: dict[type[Exception], tuple[int, str] | None] = {
     Conflict: (409, "conflict"),
     ValueError: (400, "bad_request"),
     SandboxNotSynced: None,
+    MigrationError: None,
 }

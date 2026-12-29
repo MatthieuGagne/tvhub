@@ -16,7 +16,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #270 `api.ts` timeout rejects but never aborts the fetch | A retried POST can duplicate a request still being processed | S | — |
 | #271 `api.recommendationFeedback` fabricates missing response fields | Masks drift the generated types would catch | S | — |
 | **Quick UX wins** ||||
-| #203 CLI prints a traceback for `MigrationError` | Last of four after #273: `MigrationError` is missing from `failures.CATALOGUE` | S | — |
 | #233 `diary edit` prints `dirty` after it already synced | Stale CLI output: `edit_diary` reads the row before the inline sync; `log` already re-reads | S | — |
 | #102 Seen sessions cleanups | Small, nothing blocking | S | — |
 | #272 Card says "On your Want list" instead of Watchlist | One label and two test assertions; matches the glossary | S | — |

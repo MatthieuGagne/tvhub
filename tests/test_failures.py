@@ -6,8 +6,9 @@ from fastapi.testclient import TestClient
 
 from tvhub import cli
 from tvhub.api import create_app
+from tvhub.db import MigrationError
 from tvhub.deepseek import DeepSeekError, DeepSeekMissing
-from tvhub.errors import Conflict, DbUnreachable, NotFound, RemoteModeDisabled, SyncDisabled
+from tvhub.errors import Conflict, DbUnreachable, NotFound, RemoteModeDisabled, SandboxNotSynced, SyncDisabled
 from tvhub.failures import CATALOGUE
 from tvhub.justwatch import JustWatchError
 from tvhub.letterboxd import LbdError, LbdMissing
@@ -87,6 +88,10 @@ def test_cli_reports_each_error_in_one_line(exc_type, monkeypatch, capsys) -> No
             cli.main(["x"])
     assert exit_.value.code == 1
     assert capsys.readouterr().err == f"error: {exc}\n"
+
+
+def test_cli_only_errors_are_catalogued() -> None:
+    assert {exc for exc, http in CATALOGUE.items() if http is None} == {SandboxNotSynced, MigrationError}
 
 
 def test_http_table_covers_the_catalogue() -> None:
