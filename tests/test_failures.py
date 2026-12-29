@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from tvhub import cli
 from tvhub.api import create_app
+from tvhub.db import MigrationError
 from tvhub.deepseek import DeepSeekError, DeepSeekMissing
 from tvhub.errors import Conflict, DbUnreachable, NotFound, RemoteModeDisabled, SyncDisabled
 from tvhub.failures import CATALOGUE
@@ -87,6 +88,10 @@ def test_cli_reports_each_error_in_one_line(exc_type, monkeypatch, capsys) -> No
             cli.main(["x"])
     assert exit_.value.code == 1
     assert capsys.readouterr().err == f"error: {exc}\n"
+
+
+def test_migration_error_is_a_cli_error() -> None:
+    assert CATALOGUE[MigrationError] is None
 
 
 def test_http_table_covers_the_catalogue() -> None:
