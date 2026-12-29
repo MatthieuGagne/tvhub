@@ -1434,9 +1434,15 @@ class RecommendationEngine:
         resolved_movies = {tmdb_id: movie for tmdb_id, movie in resolved_proposals}
         all_ids = list(dict.fromkeys([*gathered_movies, *resolved_movies]))
         metas = self._fill_meta(all_ids)
-        chosen_loose: frozenset[str] | None = None
+        # A set surfaces only when the mood pool holds a full chunk; loosen until banking gets there,
+        # otherwise the drained pool would trigger the same empty refill forever.
+        needed = max(self.config.chunk_size, self.config.pool_floor)
+        with self._db() as conn:
+            pooled = library.pool_count(conn, "mood")
+        drops["unresolved"] += sum(1 for tmdb_id in all_ids if tmdb_id not in metas)
+        below_floor: set[int] = set()
+        banked: list[library.PoolRow] = []
         loosened: list[str] = []
-        survivors: set[int] = set()
         for k in range(len(LOOSEN_ORDER) + 1):
             loose = frozenset(LOOSEN_ORDER[:k])
             survivors = {
@@ -1444,25 +1450,54 @@ class RecommendationEngine:
                 for tmdb_id in all_ids
                 if (meta := metas.get(tmdb_id)) is not None and filters_ok(meta, query, loose)
             }
-            if len(survivors) >= self.config.chunk_size:
-                chosen_loose = loose
+            if len(survivors) < needed:
+                continue
+            candidates = self._mood_candidates(
+                query, loose, [t for t in all_ids if t in survivors], metas, gathered_movies,
+                resolved_movies, diary_films, weights, today, below_floor,
+            )
+            banked += self._bank_candidates(
+                candidates,
+                pool="mood",
+                drops=drops,
+                existing_pool=existing_pool,
+                excluded_tmdb=excluded_tmdb,
+                excluded_titles=excluded_titles,
+                subscribed=subscribed,
+            )
+            if pooled + len(banked) >= needed:
                 loosened = [loosen_label(query, step) for step in LOOSEN_ORDER[:k]]
                 break
-        if chosen_loose is None:
+        else:
             raise ValueError("nothing available for that mood")
+        drops["below_floor"] += len(below_floor)
 
+        if not self._finish_refill(
+            banked, drops, degraded=degraded, mood_context=prompt, mood_started=started
+        ):
+            return []
+        return loosened
+
+    def _mood_candidates(
+        self,
+        query: MoodQuery,
+        loose: frozenset[str],
+        survivors: list[int],
+        metas: dict[int, library.FilmMeta],
+        gathered_movies: dict[int, TmdbMovie],
+        resolved_movies: dict[int, TmdbMovie],
+        diary_films,
+        weights,
+        today,
+        below_floor: set[int],
+    ) -> dict[int, Candidate]:
         candidates: dict[int, Candidate] = {}
-        for tmdb_id in all_ids:
-            meta = metas.get(tmdb_id)
-            if meta is None:
-                drops["unresolved"] += 1
-                continue
-            if tmdb_id not in survivors:
-                continue
+        for tmdb_id in survivors:
+            meta = metas[tmdb_id]
             movie = gathered_movies.get(tmdb_id) or resolved_movies[tmdb_id]
             slot = classify(meta, today, self.config)
             if slot is None:
-                drops["below_floor"] += 1
+                below_floor.add(tmdb_id)
                 continue
             source: Source = (
                 "both"
@@ -1484,7 +1519,7 @@ class RecommendationEngine:
 
         if candidates:
             fits = self._taste_fits(candidates, diary_films, weights)
-            mood_query = replace(query, vibe=None) if "vibe" in chosen_loose else query
+            mood_query = replace(query, vibe=None) if "vibe" in loose else query
             try:
                 embedder = self._get_embedder()
                 mood_fits = mood_fit_scores(
@@ -1502,21 +1537,7 @@ class RecommendationEngine:
                 )
                 for tmdb_id, candidate in candidates.items()
             }
-
-        banked = self._bank_candidates(
-            candidates,
-            pool="mood",
-            drops=drops,
-            existing_pool=existing_pool,
-            excluded_tmdb=excluded_tmdb,
-            excluded_titles=excluded_titles,
-            subscribed=subscribed,
-        )
-        if not self._finish_refill(
-            banked, drops, degraded=degraded, mood_context=prompt, mood_started=started
-        ):
-            return []
-        return loosened
+        return candidates
 
     def _get_embedder(self) -> Embedder:
         if self._embedder_obj is None:

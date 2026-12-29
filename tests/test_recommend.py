@@ -314,6 +314,17 @@ def test_set_mood_builds_mood_batch_and_pool(tmp_path):
     assert result["items"][0]["source"] == "tmdb"
 
 
+def test_mood_with_nothing_available_errors_instead_of_refilling_forever(tmp_path):
+    engine, tmdb, jw, llm = mood_engine(tmp_path)
+    jw.hits.clear()  # Alpha passes the mood filters but nothing is streamable
+    engine.set_mood("scary horror", once=False)
+    engine.run_mood()
+    result = engine.latest()
+    assert result["mood"]["status"] == "error"
+    assert result["status"] != "running"
+    assert len(llm.calls) == 2  # parse + proposals only: no ranking, no refill restarted
+
+
 def test_clear_mood_returns_to_normal_pool(tmp_path):
     engine, tmdb, jw, llm = mood_engine(
         tmp_path, NORMAL_RESPONSES + [MOOD_PARSE, MOOD_PROPOSE, MOOD_RANK]
