@@ -270,13 +270,9 @@ class Playback:
     ) -> dict:
         """Store a launch verification, whether this backend or the phone ran it."""
         with self.db() as conn:
-            session = play_session.get(conn, session_id)
-            if session is None:
-                raise NotFound(f"session {session_id}")
             play_session.record_launch_check(conn, session_id, "ok" if ok else "failed")
             if ok:
                 play_session.record_progress(conn, session_id, position_s, duration_s)
-        with self.db() as conn:
             row = play_session.get(conn, session_id)
         if row is None:
             raise NotFound(f"session {session_id}")

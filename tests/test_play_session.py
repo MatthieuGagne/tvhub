@@ -66,9 +66,9 @@ def test_closing_the_newer_session_does_not_revive_the_older(conn) -> None:
     assert play_session.current(conn) is None
 
 
-def test_start_with_launch_check_and_manual(conn) -> None:
+def test_manual_start_needs_no_launch_check(conn) -> None:
     with conn:
-        sid = play_session.start(conn, new_film(conn), None, "open", NOW, manual=True, launch_check="ok")
+        sid = play_session.start(conn, new_film(conn), None, "open", NOW, manual=True)
     row = play_session.get(conn, sid)
     assert (row["manual"], row["launch_check"], row["service_id"]) == (1, "ok", None)
 
@@ -111,6 +111,18 @@ def test_start_trims_continue_watching(conn) -> None:
         play_session.start(conn, new_film(conn, 99), "tubi", "open", LATER)
     assert len(play_session.continue_watching(conn)) == play_session.CONTINUE_WATCHING_LIMIT
     assert play_session.get(conn, oldest) is None
+
+
+def test_starting_a_continue_watching_film_keeps_the_other(conn) -> None:
+    with conn:
+        b, x, a = new_film(conn, 0), new_film(conn, 1), new_film(conn, 2)
+        kept_x = play_session.start(conn, x, "tubi", "open", NOW)
+        play_session.close(conn, kept_x, "unfinished", NOW)
+        old_b = play_session.start(conn, b, "tubi", "open", NOW)  # more recent than X
+        play_session.close(conn, old_b, "unfinished", NOW)
+        playing_a = play_session.start(conn, a, "tubi", "open", NOW)
+        play_session.start(conn, b, "tubi", "open", LATER)  # resumes B, leaves A unfinished
+    assert [r["id"] for r in play_session.continue_watching(conn)] == [playing_a, kept_x]
 
 
 def test_finish_for_watch(conn) -> None:

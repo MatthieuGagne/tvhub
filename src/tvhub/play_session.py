@@ -13,9 +13,9 @@ _SELECT = (
     " f.letterboxd_slug FROM play_session s JOIN film f ON f.id = s.film_id"
 )
 
-# The latest session of each film, when that session is unfinished, most recent first.
+# Films whose latest session is unfinished, most recent first: Continue watching before its limit.
 _UNFINISHED = (
-    f"{_SELECT} WHERE s.status = 'unfinished' AND s.id = ("
+    " WHERE s.status = 'unfinished' AND s.id = ("
     "SELECT s2.id FROM play_session s2 WHERE s2.film_id = s.film_id "
     "ORDER BY s2.started_at DESC, s2.id DESC LIMIT 1) "
     "ORDER BY s.started_at DESC, s.id DESC"
@@ -31,17 +31,18 @@ def start(
     *,
     manual: bool = False,
     channel_id: str | None = None,
-    launch_check: str = "pending",
 ) -> int:
-    """Start a session for `film_id`; the one still playing is left unfinished."""
-    cur = conn.execute("UPDATE play_session SET status = 'unfinished', ended_at = ? WHERE status = 'playing'", (now,))
-    if cur.rowcount:
-        _trim(conn)
+    """Start a session for `film_id`; the one still playing is left unfinished.
+
+    A manual session records what the TV already shows: nothing was launched, so its launch check is ok.
+    """
+    conn.execute("UPDATE play_session SET status = 'unfinished', ended_at = ? WHERE status = 'playing'", (now,))
     cur = conn.execute(
         """INSERT INTO play_session (film_id, service_id, plan, status, started_at, launch_check, manual, channel_id)
            VALUES (?, ?, ?, 'playing', ?, ?, ?, ?)""",
-        (film_id, service_id, plan_kind, now, launch_check, int(manual), channel_id),
+        (film_id, service_id, plan_kind, now, "ok" if manual else "pending", int(manual), channel_id),
     )
+    _trim(conn)  # after the insert: the started film's old unfinished session no longer counts
     return cur.lastrowid
 
 
@@ -55,7 +56,7 @@ def current(conn: sqlite3.Connection) -> sqlite3.Row | None:
 
 
 def continue_watching(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute(f"{_UNFINISHED} LIMIT ?", (CONTINUE_WATCHING_LIMIT,)).fetchall()
+    return conn.execute(f"{_SELECT}{_UNFINISHED} LIMIT ?", (CONTINUE_WATCHING_LIMIT,)).fetchall()
 
 
 def record_launch_check(conn: sqlite3.Connection, session_id: int, result: str) -> None:
@@ -69,8 +70,13 @@ def record_progress(conn: sqlite3.Connection, session_id: int, position_s: int |
     )
 
 
-def close(conn: sqlite3.Connection, session_id: int, status: str, now: str) -> None:
-    conn.execute("UPDATE play_session SET status = ?, ended_at = ? WHERE id = ?", (status, now, session_id))
+def close(
+    conn: sqlite3.Connection, session_id: int, status: str, now: str, diary_entry_id: int | None = None
+) -> None:
+    conn.execute(
+        "UPDATE play_session SET status = ?, ended_at = ?, diary_entry_id = ? WHERE id = ?",
+        (status, now, diary_entry_id, session_id),
+    )
     if status == "unfinished":
         _trim(conn)
 
@@ -80,10 +86,7 @@ def finish_for_watch(
 ) -> None:
     """The film was logged as watched: its open and unfinished sessions finish, `session_id` linked to the entry."""
     if session_id is not None:
-        conn.execute(
-            "UPDATE play_session SET status = 'finished', ended_at = ?, diary_entry_id = ? WHERE id = ?",
-            (now, entry_id, session_id),
-        )
+        close(conn, session_id, "finished", now, entry_id)
     conn.execute(
         "UPDATE play_session SET status = 'finished', ended_at = ? "
         "WHERE film_id = ? AND status IN ('playing', 'unfinished')",
@@ -97,9 +100,8 @@ def unlink_diary_entry(conn: sqlite3.Connection, entry_id: int) -> None:
 
 def _trim(conn: sqlite3.Connection) -> None:
     """Delete the unfinished sessions of films beyond Continue watching's limit."""
-    dropped = [r["film_id"] for r in conn.execute(f"{_UNFINISHED} LIMIT -1 OFFSET ?", (CONTINUE_WATCHING_LIMIT,))]
-    if dropped:
-        conn.execute(
-            f"DELETE FROM play_session WHERE status = 'unfinished' AND film_id IN ({','.join('?' * len(dropped))})",
-            dropped,
-        )
+    conn.execute(
+        "DELETE FROM play_session WHERE status = 'unfinished' AND film_id IN ("
+        f"SELECT s.film_id FROM play_session s{_UNFINISHED} LIMIT -1 OFFSET ?)",
+        (CONTINUE_WATCHING_LIMIT,),
+    )

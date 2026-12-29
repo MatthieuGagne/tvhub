@@ -611,7 +611,6 @@ class Hub:
             session_id = play_session.start(
                 conn, film_id, service.id if service else None, "open", self.now(),
                 manual=True, channel_id=channel_id,
-                launch_check="ok",  # nothing was launched, so nothing to verify
             )
         return self.session(session_id)
 
