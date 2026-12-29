@@ -9,7 +9,7 @@ def test_default_env_file_is_read_at_call_time(tmp_path: Path, monkeypatch: pyte
     """conftest swaps the default .env per test; a default bound at import would read the repo's real one."""
     env = tmp_path / "other.env"
     env.write_text("TVHUB_API_TOKEN=sentinel\n", encoding="utf-8")
-    monkeypatch.setattr("tvhub.deepseek.DOTENV", env)
+    monkeypatch.setattr("tvhub.config.DOTENV", env)
     assert load_config(tmp_path / "nope.toml").api_token == "sentinel"
 
 
