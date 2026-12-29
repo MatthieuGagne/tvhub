@@ -98,3 +98,53 @@ describe('Playlists detail search and sort', () => {
     vi.useRealTimers();
   });
 });
+
+describe('Playlists drag to reorder', () => {
+  it('moves the dragged film to the absolute position it is dropped on, then reloads', async () => {
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+    playlistsCache.items = [{ id: 1, name: 'À voir', description: null, source: 'local', remove_when_watched: false, film_count: 3, poster_url: null }];
+    const summary = playlistsCache.items![0]!;
+    const playlist = vi.spyOn(api, 'playlist').mockResolvedValue({ playlist: summary, items: [ENTRY(1), ENTRY(2), ENTRY(3)], has_more: false, next: null, total: 3 });
+    const moveFilm = vi.spyOn(api, 'moveFilm').mockResolvedValue({ moved: true });
+    // Cards stacked 100px apart.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const i = [...(this.parentElement?.children ?? [])].indexOf(this);
+      return { top: i * 100, height: 100, bottom: i * 100 + 100, left: 0, right: 0, width: 0, x: 0, y: i * 100, toJSON() {} } as DOMRect;
+    });
+
+    const component = mount(Playlists, {
+      target: document.body,
+      props: { playlist: 1, onopen: () => {}, onplaylist: () => {}, onclose: () => {}, onfind: () => {}, onrecommended: () => {} },
+    });
+    destroy = () => unmount(component);
+    flushSync();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Film 3'));
+
+    const loads = playlist.mock.calls.length;
+    const handle = document.querySelectorAll<HTMLElement>('.drag-handle')[0];
+    handle.setPointerCapture = () => {};
+    handle.dispatchEvent(new PointerEvent('pointerdown', { clientY: 50, button: 0, bubbles: true }));
+    handle.dispatchEvent(new PointerEvent('pointermove', { clientY: 260, bubbles: true }));
+    handle.dispatchEvent(new PointerEvent('pointerup', { clientY: 260, bubbles: true }));
+
+    await vi.waitFor(() => expect(moveFilm).toHaveBeenCalledWith(1, 1, 3));
+    await vi.waitFor(() => expect(playlist.mock.calls.length).toBeGreaterThan(loads));
+  });
+
+  it('hides the handle while the playlist is sorted another way', async () => {
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+    playlistsCache.items = [{ id: 1, name: 'À voir', description: null, source: 'local', remove_when_watched: false, film_count: 1, poster_url: null }];
+    vi.spyOn(api, 'playlist').mockResolvedValue({ playlist: playlistsCache.items![0]!, items: [ENTRY(1)], has_more: false, next: null, total: 1 });
+    const component = mount(Playlists, {
+      target: document.body,
+      props: { playlist: 1, onopen: () => {}, onplaylist: () => {}, onclose: () => {}, onfind: () => {}, onrecommended: () => {} },
+    });
+    destroy = () => unmount(component);
+    flushSync();
+    await vi.waitFor(() => expect(document.querySelector('.drag-handle')).not.toBeNull());
+    const select = document.querySelector<HTMLSelectElement>('select[aria-label="Sort"]')!;
+    select.value = 'title';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.waitFor(() => expect(document.querySelector('.drag-handle')).toBeNull());
+  });
+});

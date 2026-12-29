@@ -9,6 +9,7 @@
   import InfiniteSentinel from './InfiniteSentinel.svelte';
   import PullToRefresh from './PullToRefresh.svelte';
   import { playlistEntriesList, playlistPages, playlistsCache } from './listCache.svelte';
+  import { dropIndex, shiftFor, targetPosition } from './reorder';
   import { nowPlaying } from './nowPlayingStore.svelte';
   import { tv } from './tv';
 
@@ -48,7 +49,7 @@
   const entries = $derived(pages?.list ?? null);
   const view = $derived(pages?.view ?? null);
   const query = $derived(view?.query.trim() ?? '');
-  // Move up/down only make sense on the playlist's own order, unfiltered.
+  // Dragging only makes sense on the playlist's own order, unfiltered.
   const canMove = $derived(view?.sort === 'position' && !query);
 
   // Typing waits for a pause before refetching; a new sort refetches at once.
@@ -160,20 +161,81 @@
     }
   }
 
-  async function move(filmId: number, delta: number) {
-    if (playlist === null || !entries?.items) return;
+  /** Edge band (px) where a held drag scrolls the page. */
+  const AUTO_SCROLL_EDGE = 64;
+  const AUTO_SCROLL_STEP = 12;
+
+  let listEl: HTMLElement | undefined = $state();
+  // `dy` is the dragged card's offset; `saving` keeps the dropped order on screen until the reload lands.
+  let drag = $state<{
+    from: number; to: number; dy: number; h: number; centres: number[];
+    startY: number; scroll0: number; clientY: number; saving: boolean;
+  } | null>(null);
+  let scrollFrame = 0;
+
+  function offsetFor(i: number): number {
+    if (!drag) return 0;
+    return i === drag.from ? drag.dy : shiftFor(i, drag.from, drag.to, drag.h);
+  }
+
+  function track() {
+    if (!drag || drag.saving) return;
+    drag.dy = drag.clientY - drag.startY + window.scrollY - drag.scroll0;
+    drag.to = dropIndex(drag.centres, drag.from, drag.centres[drag.from] + drag.dy);
+  }
+
+  function autoScroll() {
+    if (!drag || drag.saving) return;
+    const y = drag.clientY;
+    const step = y < AUTO_SCROLL_EDGE ? -AUTO_SCROLL_STEP : y > window.innerHeight - AUTO_SCROLL_EDGE ? AUTO_SCROLL_STEP : 0;
+    if (step) {
+      window.scrollBy(0, step);
+      track();
+    }
+    scrollFrame = requestAnimationFrame(autoScroll);
+  }
+
+  function dragStart(e: PointerEvent, from: number) {
+    if (!listEl || drag || e.button !== 0) return;
+    const cards = [...listEl.querySelectorAll<HTMLElement>(':scope > .reorder-item')];
+    const rects = cards.map((c) => c.getBoundingClientRect());
+    const centres = rects.map((r) => r.top + window.scrollY + r.height / 2);
+    // One slot = distance between neighbouring cards, so margins are included.
+    const h = rects.length > 1 ? (centres.at(-1)! - centres[0]) / (rects.length - 1) : rects[0].height;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    e.preventDefault();
+    drag = { from, to: from, dy: 0, h, centres, startY: e.clientY, scroll0: window.scrollY, clientY: e.clientY, saving: false };
+    scrollFrame = requestAnimationFrame(autoScroll);
+  }
+
+  function dragMove(e: PointerEvent) {
+    if (!drag || drag.saving) return;
+    drag.clientY = e.clientY;
+    track();
+  }
+
+  async function dragEnd() {
+    cancelAnimationFrame(scrollFrame);
+    if (!drag || drag.saving) return;
+    const items = entries?.items;
+    const target = playlist === null || !items ? null : targetPosition(items, drag.from, drag.to);
+    if (target === null || playlist === null || !items) {
+      drag = null;
+      return;
+    }
     const id = playlist;
-    const entry = entries.items.find((e) => e.id === filmId);
-    if (!entry) return;
-    const total = entries.total ?? entries.items.length;
-    const target = entry.position + delta;
-    if (target < 0 || target >= total) return;
+    drag.saving = true;
+    drag.dy = (drag.to - drag.from) * drag.h;
     error = null;
     try {
-      await api.moveFilm(id, filmId, target);
-      await playlistEntriesList(id).refresh();
+      await api.moveFilm(id, items[drag.from].id, target);
     } catch (e) {
       error = describe(e);
+    }
+    try {
+      await playlistEntriesList(id).refresh();
+    } finally {
+      drag = null;
     }
   }
 
@@ -278,7 +340,11 @@
           <button onclick={onrecommended}>Browse Recommended</button>
         </div>
       {:else if entries.items}
-        {#each entries.items as entry (entry.id)}
+        <div class="reorder-list" bind:this={listEl}>
+        {#each entries.items as entry, i (entry.id)}
+          <div class="reorder-item" class:dragging={drag?.from === i}
+            class:animate={drag !== null && (drag.from !== i || drag.saving)}
+            style:transform={drag ? `translateY(${offsetFor(i)}px)` : null}>
           <FilmCard
             title={entry.title}
             year={entry.year}
@@ -286,20 +352,26 @@
             onclick={() => onopen(filmOpenFromFilm(entry), { kind: 'playlist', name: playlistName })}
             menu={[
               { label: 'Play', action: () => playFilm(entry.id) },
-              ...(canMove && entry.position > 0 ? [{ label: 'Move up', action: () => move(entry.id, -1) }] : []),
-              ...(canMove && entry.position < (entries.total ?? 0) - 1
-                ? [{ label: 'Move down', action: () => move(entry.id, 1) }]
-                : []),
               { label: 'Add to playlist', action: () => (panel = { filmId: entry.id, kind: 'playlist' }) },
               { label: 'Log / rate', action: () => (panel = { filmId: entry.id, kind: 'log' }) },
               { label: 'Remove from playlist', action: () => void remove(entry.id) },
             ]}
           >
+            {#snippet handle()}
+              {#if canMove}
+                <span class="drag-handle" role="button" tabindex="-1" aria-label="Drag to reorder"
+                  ontouchstart={(e) => e.stopPropagation()}
+                  onpointerdown={(e) => dragStart(e, i)} onpointermove={dragMove}
+                  onpointerup={dragEnd} onpointercancel={dragEnd}>⠿</span>
+              {/if}
+            {/snippet}
             {#if panel?.filmId === entry.id}
               <FilmPanel kind={panel.kind} filmId={entry.id} title={entry.title} ondone={() => (panel = null)} onclose={() => (panel = null)} />
             {/if}
           </FilmCard>
+          </div>
         {/each}
+        </div>
         {#if entries.hasMore}
           <InfiniteSentinel onNearEnd={() => void entries.loadMore()} loading={entries.loadingMore} />
         {/if}
@@ -332,6 +404,21 @@
 </PullToRefresh>
 
 <style>
+  .reorder-item { position: relative; }
+  .reorder-item.animate { transition: transform 150ms ease; }
+  .reorder-item.dragging { z-index: 5; opacity: 0.9; }
+  .drag-handle {
+    flex-shrink: 0;
+    min-width: 32px;
+    align-self: stretch;
+    display: grid;
+    place-items: center;
+    font-size: 1.25rem;
+    color: var(--muted, inherit);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
   h2 { font-size: 1.1rem; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .phead {
     position: sticky;
