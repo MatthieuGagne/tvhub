@@ -44,6 +44,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #116 Dedup & consistency cleanup (title norm, db.session, Roku ordering, type drift, filmByTmdb, hygiene) | Low-risk one-source-of-truth fixes that stop frontend/backend drift | S | — |
 | #118 Operational risks (Cloud Run cpu-throttling, Roku key parity) | Decisions/parity tests, not urgent code | M | — |
 | #212 One frontend module for film search and lookup | Search state and `api.film` hints copied across four screens | S | — |
+| #252 One search-form component for Lookup and Now Playing | Search form markup still duplicated in two screens after #212 | S | #212 |
 | #213 One catalogue of errors for HTTP, CLI and app | Three hand-kept tables, already drifted (#202, #203) | S | — |
 | #214 Cached streaming offers own their expiry and encoding | `film_offer` leaks JSON and TTL into `core.py`; mirror `tmdb_meta` | S | — |
 | #215 TV status module exposes label, down state and wake | Down rule, labels and wake logic copied into two screens | S | — |
