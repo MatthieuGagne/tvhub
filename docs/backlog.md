@@ -9,6 +9,10 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | **Next: Recommendation engine v3** (epic #187) ||||
 | #194 Mood prompt | Steerable feed | L | #192 |
 | #195 Feedback labels and v2 cleanup | Keeps learning; removes dead code | S | #192 |
+| **Mood prompt follow-ups** (simplify review of #194) ||||
+| #234 Mood anchors resolve to the first TMDB search hit | Wrong anchor skews the whole mood | S | #194 |
+| #235 Mood refill makes its TMDB requests one at a time | Mood set wait time | S | #194 |
+| #236 Mood-fit re-embeds every candidate on each mood refill | Refill CPU and delay | S–M | #194 |
 | **Architecture: deepen shallow modules** (review 2026-12-28) ||||
 | #210 Typed API response shapes shared with the frontend | Responses are raw rows retyped by hand in `api.ts`; drift already filed in #116 | M | — |
 | #211 Move screen navigation out of App.svelte | Hottest frontend file, untested; owns the tab-depth rule and the openFilm race | M | — |
