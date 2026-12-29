@@ -329,7 +329,7 @@ class RecommendationEngine:
             query = (
                 MoodQuery.from_json(parsed_json)
                 if parsed_json
-                else parse_query(self.llm, prompt, self.tmdb)
+                else parse_query(self.llm, prompt, self.tmdb, self._match_anchor)
             )
             with self._db() as conn:
                 current = library.get_mood(conn)
@@ -1005,33 +1005,12 @@ class RecommendationEngine:
         excluded_titles: set[str],
     ) -> list[tuple[int, TmdbMovie]]:
         """Resolve proposed titles through TMDB search, caching misses and counting drops."""
-        miss_now = self.now()
-        miss_fresh_after = library.fresh_after(miss_now, TMDB_MISS_MAX_AGE)
         resolved: list[tuple[int, TmdbMovie]] = []
         proposed_ids: set[int] = set()
         with self._db() as conn:
             for title, year, _reason in proposals:
-                key = f"search:{title}:{year}"
-                if library.get_tmdb_miss(conn, key, miss_fresh_after):
-                    drops["unresolved"] += 1
-                    continue
-                try:
-                    hits = self.tmdb.search(title, None)
-                except TmdbError as e:
-                    log.warning("TMDB search %r skipped: %s", title, e)
-                    drops["unresolved"] += 1
-                    continue
-                match = None
-                for hit in hits:
-                    if not titles_match(hit.title, title):
-                        continue
-                    if year is not None and hit.year is not None and abs(hit.year - year) > 1:
-                        continue
-                    match = hit
-                    break
+                match = self._match_title(conn, title, year)
                 if match is None:
-                    library.put_tmdb_miss(conn, key, miss_now)
-                    conn.commit()
                     drops["unresolved"] += 1
                     continue
                 if match.tmdb_id in excluded_tmdb or plain(match.title) in excluded_titles:
@@ -1043,6 +1022,34 @@ class RecommendationEngine:
                 proposed_ids.add(match.tmdb_id)
                 resolved.append((match.tmdb_id, match))
         return resolved
+
+    def _match_title(self, conn: sqlite3.Connection, title: str, year: int | None) -> TmdbMovie | None:
+        """The TMDB film a named title means: a matching title, within a year when one is given.
+
+        No match is cached in `tmdb_miss`; a failed search is not.
+        """
+        now = self.now()
+        key = f"search:{title}:{year}"
+        if library.get_tmdb_miss(conn, key, library.fresh_after(now, TMDB_MISS_MAX_AGE)):
+            return None
+        try:
+            hits = self.tmdb.search(title, None)
+        except TmdbError as e:
+            log.warning("TMDB search %r skipped: %s", title, e)
+            return None
+        for hit in hits:
+            if titles_match(hit.title, title) and (
+                year is None or hit.year is None or abs(hit.year - year) <= 1
+            ):
+                return hit
+        library.put_tmdb_miss(conn, key, now)
+        conn.commit()
+        return None
+
+    def _match_anchor(self, title: str, year: int | None) -> int | None:
+        with self._db() as conn:
+            match = self._match_title(conn, title, year)
+        return match.tmdb_id if match is not None else None
 
     def _rank(
         self,
