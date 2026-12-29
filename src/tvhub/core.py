@@ -833,7 +833,7 @@ class Hub:
                 raise NotFound(f"diary entry {entry_id}")
             library.update_diary_entry(conn, entry_id, replace(library.diary_log_request(row), **changes))
         self._diary_changed()
-        return self.diary_entry(entry_id)
+        return self.diary_entry(entry_id)  # after the sync: an inline sync's state shows (#233)
 
     def delete_diary(self, entry_id: int) -> None:
         with self._db() as conn:
