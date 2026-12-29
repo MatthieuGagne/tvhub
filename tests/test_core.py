@@ -25,7 +25,7 @@ from tvhub.models import LogRequest, RentalOffer, SearchHit, StreamOffer, YouTub
 from tvhub.pluto import Pluto
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
-from tvhub.schemas import CurrentSessions, MyEntry, RentalOffer as RentalOfferSchema, SessionLibrary
+from tvhub.schemas import CurrentSessions, MyEntry, RentalOffer as RentalOfferSchema, SessionLibrary, SyncReport
 from tvhub.tmdb import TmdbDetails
 from tvhub.youtube import YOUTUBE_MOVIES_CHANNEL
 
@@ -676,7 +676,7 @@ def test_log_saves_to_diary_and_finishes_session(env) -> None:
     assert result.lb_sync_state == "synced"
     assert set(result.model_dump()) == {"diary_entry_id", "lb_sync_state"}
     assert [args[0] for args in runner.calls[calls_before:]] == ["log"]
-    assert hub.letterboxd_status()["counts"]["synced"] == 1
+    assert hub.letterboxd_status().counts["synced"] == 1
     s = hub.session(session_id)
     assert (s.status, s.diary_entry_id) == ("finished", result.diary_entry_id)
     with hub.database.connect() as conn:
@@ -715,7 +715,7 @@ def test_log_film_triggers_sync_inline_by_default(env) -> None:
     hub, _, _, _ = env
     hub.startup()
     hub.log_film(film_id(hub), LogRequest(date(2026, 12, 18)))
-    assert hub.letterboxd_status()["counts"]["synced"] == 1
+    assert hub.letterboxd_status().counts["synced"] == 1
 
 
 def test_sync_letterboxd_reports_failures_then_posts(env) -> None:
@@ -724,12 +724,12 @@ def test_sync_letterboxd_reports_failures_then_posts(env) -> None:
     runner.fail_log = True
     hub.log(session_id, LogRequest(date(2026, 12, 16), rating=3.5))
     report = hub.sync_letterboxd()
-    assert report["synced"] == 0 and len(report["failed"]) == 1
-    assert "session expired" in report["failed"][0]["error"]
-    assert hub.letterboxd_status()["counts"]["failed"] == 1
+    assert report.synced == 0 and len(report.failed) == 1
+    assert "session expired" in report.failed[0].error
+    assert hub.letterboxd_status().counts["failed"] == 1
     runner.fail_log = False
-    assert hub.sync_letterboxd() == {"synced": 1, "updated": 0, "deleted": 0, "failed": [], "planned": []}
-    assert hub.sync_letterboxd() == {"synced": 0, "updated": 0, "deleted": 0, "failed": [], "planned": []}
+    assert hub.sync_letterboxd() == SyncReport(synced=1, updated=0, deleted=0, failed=[], planned=[])
+    assert hub.sync_letterboxd() == SyncReport(synced=0, updated=0, deleted=0, failed=[], planned=[])
 
 
 def test_startup_does_not_raise_when_pending_post_fails(tmp_path: Path) -> None:
@@ -744,7 +744,7 @@ def test_startup_does_not_raise_when_pending_post_fails(tmp_path: Path) -> None:
     runner.fail_log = True
     hub.log(session_id, LogRequest(date(2026, 12, 16)))
     hub.startup()  # must log a warning, not raise
-    assert hub.letterboxd_status()["counts"]["failed"] == 1
+    assert hub.letterboxd_status().counts["failed"] == 1
 
 
 def test_play_returns_before_prime_post_launch_steps(tmp_path: Path) -> None:

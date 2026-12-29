@@ -1,7 +1,10 @@
 import sqlite3
+import typing
 from datetime import date
 
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
 
 from hubs import build_hub
 from tvhub import identity
@@ -73,3 +76,17 @@ def test_playlists_route_sends_source_and_remove_when_watched(tmp_path):
     hub.create_playlist("Later", None)
     summary = TestClient(create_app(hub)).get("/api/playlists").json()[0]
     assert summary["source"] == "local" and summary["remove_when_watched"] is True
+
+
+def _typed(model) -> bool:
+    args = typing.get_args(model)
+    target = args[0] if args else model
+    return isinstance(target, type) and issubclass(target, BaseModel)
+
+
+def test_every_json_route_declares_a_response_model(tmp_path):
+    app = create_app(build_hub(tmp_path / "t.db"))
+    untyped = [f"{sorted(r.methods)} {r.path}" for r in app.routes
+               if isinstance(r, APIRoute) and r.path != "/api/remote/apps/{app_id}/icon"
+               and not _typed(r.response_model)]
+    assert untyped == []

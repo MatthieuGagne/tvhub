@@ -81,10 +81,10 @@ def test_start_film_remote_returns_action_with_timings(tmp_path: Path) -> None:
 def test_start_toutv_film_remote_creates_session_and_action(tmp_path: Path) -> None:
     fake = FakeRoku()
     hub = make_hub(tmp_path, fake, mode="remote", services=("toutv",))
-    title = hub.toutv_titles("film")["items"][0]
-    launch = hub.start(TouTvTarget("film", title["slug"]))
+    title = hub.toutv_titles("film").items[0]
+    launch = hub.start(TouTvTarget("film", title.slug))
     assert launch.session_id is not None
-    assert launch.action["params"] == {"contentId": title["slug"], "mediaType": "movie"}
+    assert launch.action["params"] == {"contentId": title.slug, "mediaType": "movie"}
     assert launch.action["post_launch"] is None
     assert launch.action["verify_delay_s"] == VERIFY_DELAY_S
     assert fake.calls == []
@@ -94,11 +94,11 @@ def test_start_toutv_film_remote_creates_session_and_action(tmp_path: Path) -> N
 def test_start_toutv_series_has_no_session(tmp_path: Path) -> None:
     fake = FakeRoku()
     hub = make_hub(tmp_path, fake, mode="remote", services=("toutv",))
-    title = hub.toutv_titles("serie")["items"][0]
-    launch = hub.start(TouTvTarget("serie", title["slug"]))
+    title = hub.toutv_titles("serie").items[0]
+    launch = hub.start(TouTvTarget("serie", title.slug))
     assert launch.session_id is None
     assert launch.action["verify_delay_s"] is None
-    assert launch.action["params"] == {"contentId": title["slug"], "mediaType": "series"}
+    assert launch.action["params"] == {"contentId": title.slug, "mediaType": "series"}
 
 
 def test_start_youtube_local_runs_post_launch_and_has_no_session(tmp_path: Path) -> None:

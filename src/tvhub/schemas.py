@@ -363,3 +363,105 @@ class ReasonResult(Schema):
 class FeedbackResult(ReasonResult):
     diary_entry_id: int | None = None
     lb_sync_state: str | None = None
+
+
+class Health(Schema):
+    tv: Literal["connected", "unreachable", "control_disabled", "remote"]
+
+
+class SyncFailure(Schema):
+    id: int
+    error: str
+
+
+class SyncReport(Schema):
+    synced: int
+    updated: int
+    deleted: int
+    failed: list[SyncFailure]
+    planned: list[int]
+
+
+class LetterboxdStatus(Schema):
+    enabled: bool
+    counts: dict[str, int]
+
+
+class TouTvTitle(Schema):
+    kind: Literal["film", "serie"]
+    slug: str
+    key: str
+    title: str
+    info: str
+    tier: str
+    image_url: str
+    tmdb_id: int | None
+    year: int | None
+    poster_url: str | None
+
+
+class TouTvPage(Page[TouTvTitle]):
+    pass
+
+
+class YouTubeVideo(Schema):
+    video_id: str
+    title: str
+    channel: str
+    thumbnail_url: str
+
+
+class YouTubePage(Page[YouTubeVideo]):
+    pass
+
+
+class DeviceRecord(Schema):
+    mac: str
+    name: str | None
+    location: str | None
+    model: str | None
+    updated_at: str
+
+
+class DeviceDeleted(Schema):
+    deleted: str
+
+
+class ServiceInfo(Schema):
+    id: str
+    name: str
+    channel_id: str | None
+    app_name_re: str
+    deep_linkable: bool
+    subscribed: bool
+    priority: int
+
+
+class RemoteContext(Schema):
+    subscribed_channels: list[str]
+
+
+class KeyPressed(Schema):
+    key: str
+
+
+class RemoteApp(Schema):
+    id: str
+    name: str
+    subscribed: bool
+
+
+class AppLaunched(Schema):
+    app_id: str
+
+
+class NowPlayingApp(Schema):
+    id: str
+    name: str
+
+
+class NowPlaying(Schema):
+    app: NowPlayingApp | None
+    state: str
+    position_s: int | None
+    duration_s: int | None

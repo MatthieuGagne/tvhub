@@ -21,6 +21,7 @@ from tvhub.playback import (
     TouTvTarget,
 )
 from tvhub.roku import Roku
+from tvhub.schemas import RemoteContext
 
 AUTH = {"Authorization": "Bearer tok"}
 
@@ -122,16 +123,16 @@ def test_tv_status_is_remote(remote) -> None:
 def test_remote_context(remote) -> None:
     hub, _ = remote
     hub.start(FilmTarget(film_id(hub), "tubi", "deep_link"))
-    assert hub.remote_context() == {"subscribed_channels": ["41468"]}
+    assert hub.remote_context() == RemoteContext(subscribed_channels=["41468"])
 
 
 def test_toutv_launch_returns_action(tmp_path: Path) -> None:
     fake = FakeRoku()
     hub = make_hub(tmp_path, fake, "remote", ["toutv"])
     hub.startup()
-    title = hub.toutv_titles("film")["items"][0]
-    launch = hub.start(TouTvTarget("film", title["slug"]))
-    assert launch.action["params"] == {"contentId": title["slug"], "mediaType": "movie"}
+    title = hub.toutv_titles("film").items[0]
+    launch = hub.start(TouTvTarget("film", title.slug))
+    assert launch.action["params"] == {"contentId": title.slug, "mediaType": "movie"}
     assert launch.action["post_launch"] is None
     assert launch.action["verify_delay_s"] == VERIFY_DELAY_S
     assert launch.session_id is not None
@@ -142,9 +143,9 @@ def test_toutv_series_launch_has_no_session(tmp_path: Path) -> None:
     fake = FakeRoku()
     hub = make_hub(tmp_path, fake, "remote", ["toutv"])
     hub.startup()
-    title = hub.toutv_titles("serie")["items"][0]
-    launch = hub.start(TouTvTarget("serie", title["slug"]))
-    assert launch.action["params"] == {"contentId": title["slug"], "mediaType": "series"}
+    title = hub.toutv_titles("serie").items[0]
+    launch = hub.start(TouTvTarget("serie", title.slug))
+    assert launch.action["params"] == {"contentId": title.slug, "mediaType": "series"}
     assert launch.session_id is None
     assert launch.action["verify_delay_s"] is None
     assert fake.calls == []

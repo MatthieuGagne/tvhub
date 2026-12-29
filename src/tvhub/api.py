@@ -21,27 +21,41 @@ from .playback import FilmTarget, Launch, TouTvTarget, YouTubeTarget
 from .roku import RokuControlDisabled, RokuError, RokuUnreachable
 from .schemas import (
     Added,
+    AppLaunched,
     CurrentSessions,
     Deleted,
+    DeviceDeleted,
+    DeviceRecord,
     DiaryDeleted,
     DiaryEntry,
     DiaryPage,
     FeedbackResult,
     FilmDetail,
     FilmSimilar,
+    Health,
+    KeyPressed,
     LaunchResult,
+    LetterboxdStatus,
     LogResult,
     MoodSet,
     Moved,
+    NowPlaying,
     Playlist,
     PlaylistDetail,
     PlaylistSummary,
     ReasonResult,
     Recommendations,
     RefreshStarted,
+    RemoteApp,
+    RemoteContext,
     Removed,
     SearchPage,
+    ServiceInfo,
     Session,
+    SyncReport,
+    TouTvPage,
+    TouTvTitle,
+    YouTubePage,
 )
 from .tmdb import TmdbError, TmdbNotFound, TmdbUnavailable
 from .toutv import TouTvError
@@ -206,8 +220,8 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         app.add_exception_handler(exc_type, handler)
 
     @app.get("/api/health")
-    def health() -> dict:
-        return {"tv": hub.tv_status()}
+    def health() -> Health:
+        return Health(tv=hub.tv_status())
 
     @app.get("/api/films")
     def film(
@@ -314,11 +328,11 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return DiaryDeleted(deleted=entry_id)
 
     @app.post("/api/letterboxd/sync")
-    def letterboxd_sync() -> dict:
+    def letterboxd_sync() -> SyncReport:
         return hub.sync_letterboxd()
 
     @app.get("/api/letterboxd/status")
-    def letterboxd_status() -> dict:
+    def letterboxd_status() -> LetterboxdStatus:
         return hub.letterboxd_status()
 
     @app.get("/api/recommendations")
@@ -360,11 +374,11 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.recommendation_reason(item_id, body.reason)
 
     @app.get("/api/toutv/titles")
-    def toutv_titles(kind: Literal["film", "serie"] = "film", offset: int = 0, limit: int | None = None) -> dict:
+    def toutv_titles(kind: Literal["film", "serie"] = "film", offset: int = 0, limit: int | None = None) -> TouTvPage:
         return hub.toutv_titles(kind, max(0, offset), _page_limit(limit, 100))
 
     @app.post("/api/toutv/refresh")
-    def toutv_refresh() -> list[dict]:
+    def toutv_refresh() -> list[TouTvTitle]:
         return hub.refresh_toutv_titles()
 
     @app.post("/api/toutv/titles/{kind}/{slug}/launch")
@@ -374,7 +388,7 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return _launch_response(hub.start(TouTvTarget(kind, slug)), background)
 
     @app.get("/api/youtube/search")
-    def youtube_search(q: str = "", cursor: str | None = None, limit: int | None = None) -> dict:
+    def youtube_search(q: str = "", cursor: str | None = None, limit: int | None = None) -> YouTubePage:
         return hub.youtube_search(q, cursor, _page_limit(limit, 50))
 
     @app.post("/api/youtube/videos/{video_id}/launch")
@@ -382,39 +396,39 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return _launch_response(hub.start(YouTubeTarget(video_id)), background)
 
     @app.get("/api/devices")
-    def devices() -> list[dict]:
+    def devices() -> list[DeviceRecord]:
         return hub.devices()
 
     @app.put("/api/devices/{mac}")
-    def upsert_device(mac: str, body: DeviceBody) -> dict:
+    def upsert_device(mac: str, body: DeviceBody) -> DeviceRecord:
         return hub.upsert_device(mac, body.name, body.location, body.model)
 
     @app.delete("/api/devices/{mac}")
-    def delete_device(mac: str) -> dict:
+    def delete_device(mac: str) -> DeviceDeleted:
         hub.delete_device(mac)
-        return {"deleted": mac}
+        return DeviceDeleted(deleted=mac)
 
     @app.get("/api/services")
-    def services() -> list[dict]:
+    def services() -> list[ServiceInfo]:
         return hub.services()
 
     @app.put("/api/services")
-    def set_services(body: ServicesBody) -> list[dict]:
+    def set_services(body: ServicesBody) -> list[ServiceInfo]:
         ids = [it.id for it in body.services]
         channels = {it.id: it.channel_id for it in body.services if it.channel_id}
         return hub.set_services(ids, channels)
 
     @app.get("/api/remote/context")
-    def remote_context() -> dict:
+    def remote_context() -> RemoteContext:
         return hub.remote_context()
 
     @app.post("/api/remote/key/{key:path}")
-    def press(key: str) -> dict:
+    def press(key: str) -> KeyPressed:
         hub.press(key)
-        return {"key": key}
+        return KeyPressed(key=key)
 
     @app.get("/api/remote/apps")
-    def remote_apps() -> list[dict]:
+    def remote_apps() -> list[RemoteApp]:
         return hub.remote_apps()
 
     @app.get("/api/remote/apps/{app_id}/icon")
@@ -423,12 +437,12 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return Response(content, media_type=media_type, headers={"cache-control": "max-age=86400"})
 
     @app.post("/api/remote/apps/{app_id}/launch")
-    def launch_app(app_id: str) -> dict:
+    def launch_app(app_id: str) -> AppLaunched:
         hub.launch_app(app_id)
-        return {"app_id": app_id}
+        return AppLaunched(app_id=app_id)
 
     @app.get("/api/now-playing")
-    def now_playing() -> dict:
+    def now_playing() -> NowPlaying:
         return hub.now_playing()
 
     @app.middleware("http")

@@ -49,6 +49,7 @@ from .roku import Roku, RokuControlDisabled, RokuError
 from .schemas import (
     Added,
     CurrentSessions,
+    DeviceRecord,
     DiaryEntry,
     DiaryPage,
     FeedbackResult,
@@ -56,10 +57,12 @@ from .schemas import (
     FilmDetail,
     FilmDetails,
     FilmSimilar,
+    LetterboxdStatus,
     LogResult,
     MoodSet,
     Moved,
     MyEntry,
+    NowPlaying,
     OpenSession,
     Plan,
     Playlist,
@@ -68,13 +71,20 @@ from .schemas import (
     PlaylistSummary,
     ReasonResult,
     Recommendations,
+    RemoteApp,
+    RemoteContext,
     Removed,
     RentalOffer as RentalOfferSchema,
     SearchHit as SearchHitSchema,
     SearchPage,
+    ServiceInfo,
     Session,
     SessionLibrary,
+    SyncReport,
+    TouTvPage,
+    TouTvTitle as TouTvTitleSchema,
     WatchOption,
+    YouTubePage,
 )
 from .tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbUnavailable, TmdbMovie, poster_url
 from .toutv import TouTv, TouTvError
@@ -701,18 +711,18 @@ class Hub:
             self._diary_changed()
         return result
 
-    def sync_letterboxd(self) -> dict:
+    def sync_letterboxd(self) -> SyncReport:
         report = self.sync.run()
-        return {
+        return SyncReport.model_validate({
             "synced": report.synced,
             "updated": report.updated,
             "deleted": report.deleted,
             "failed": [{"id": i, "error": e} for i, e in report.failed],
             "planned": report.planned,
-        }
+        })
 
-    def letterboxd_status(self) -> dict:
-        return self.sync.status()
+    def letterboxd_status(self) -> LetterboxdStatus:
+        return LetterboxdStatus.model_validate(self.sync.status())
 
     # --- playlists, diary ----------------------------------------------------
 
@@ -971,7 +981,7 @@ class Hub:
             library.replace_toutv_titles(conn, matched, self.now())
         return [asdict(t) for t in matched]
 
-    def toutv_titles(self, kind: TouTvKind = "film", offset: int = 0, limit: int | None = None) -> dict:
+    def toutv_titles(self, kind: TouTvKind = "film", offset: int = 0, limit: int | None = None) -> TouTvPage:
         with self._db() as conn:
             total = library.count_toutv_titles(conn, kind)
             rows = library.list_toutv_titles(conn, kind, offset, limit) if total else []
@@ -980,34 +990,34 @@ class Hub:
             with self._db() as conn:
                 total = library.count_toutv_titles(conn, kind)
                 rows = library.list_toutv_titles(conn, kind, offset, limit)
-        return _paged_local([dict(r) for r in rows], offset, total)
+        return TouTvPage(**_paged_local([TouTvTitleSchema.from_row(r) for r in rows], offset, total))
 
-    def refresh_toutv_titles(self) -> list[dict]:
-        return self._fetch_toutv_titles()
+    def refresh_toutv_titles(self) -> list[TouTvTitleSchema]:
+        return [TouTvTitleSchema.model_validate(t) for t in self._fetch_toutv_titles()]
 
-    def youtube_search(self, query: str, cursor: str | None = None, limit: int = 30) -> dict:
+    def youtube_search(self, query: str, cursor: str | None = None, limit: int = 30) -> YouTubePage:
         query = query.strip()
         if not query:
             raise ValueError("search query is empty")
         videos, next_token = self.youtube.search_paged(query, page_token=cursor, max_results=limit)
-        return {
+        return YouTubePage.model_validate({
             "items": [asdict(v) for v in videos],
             "has_more": next_token is not None,
             "next": next_token,
             "total": None,
-        }
+        })
 
-    def devices(self) -> list[dict]:
+    def devices(self) -> list[DeviceRecord]:
         with self._db() as conn:
-            return library.list_devices(conn)
+            return [DeviceRecord.from_row(r) for r in library.list_devices(conn)]
 
-    def upsert_device(self, mac: str, name: str | None, location: str | None, model: str | None) -> dict:
+    def upsert_device(self, mac: str, name: str | None, location: str | None, model: str | None) -> DeviceRecord:
         with self._db() as conn:
             library.upsert_device(conn, mac, name=name, location=location, model=model, now=self.now())
             row = conn.execute(
                 "SELECT mac, name, location, model, updated_at FROM device WHERE mac = ?", (mac,)
             ).fetchone()
-        return dict(row)
+        return DeviceRecord.from_row(row)
 
     def delete_device(self, mac: str) -> None:
         with self._db() as conn:
@@ -1018,8 +1028,8 @@ class Hub:
     def press(self, key: str) -> None:
         self._remote.press(key)
 
-    def remote_apps(self) -> list[dict]:
-        return self._remote.remote_apps()
+    def remote_apps(self) -> list[RemoteApp]:
+        return [RemoteApp.model_validate(a) for a in self._remote.remote_apps()]
 
     def app_icon(self, app_id: str) -> tuple[bytes, str]:
         return self._remote.app_icon(app_id)
@@ -1027,27 +1037,27 @@ class Hub:
     def launch_app(self, app_id: str) -> None:
         self._remote.launch_app(app_id)
 
-    def remote_context(self) -> dict:
-        return self._remote.remote_context()
+    def remote_context(self) -> RemoteContext:
+        return RemoteContext.model_validate(self._remote.remote_context())
 
-    def services(self) -> list[dict]:
+    def services(self) -> list[ServiceInfo]:
         with self._db() as conn:
             states = {s.id: s for s in library.list_services(conn)}
         out = []
         for rule in RULES:
             st = states.get(rule.id)
-            out.append({
-                "id": rule.id,
-                "name": rule.name,
-                "channel_id": st.channel_id if st else rule.channel_id,
-                "app_name_re": rule.app_name_re,
-                "deep_linkable": rule.url_re != "(?!)",
-                "subscribed": st.subscribed if st else False,
-                "priority": st.priority if st else 1000,
-            })
-        return sorted(out, key=lambda s: s["priority"])
+            out.append(ServiceInfo(
+                id=rule.id,
+                name=rule.name,
+                channel_id=st.channel_id if st else rule.channel_id,
+                app_name_re=rule.app_name_re,
+                deep_linkable=rule.url_re != "(?!)",
+                subscribed=st.subscribed if st else False,
+                priority=st.priority if st else 1000,
+            ))
+        return sorted(out, key=lambda s: s.priority)
 
-    def set_services(self, ids: Sequence[str], channels: Mapping[str, str]) -> list[dict]:
+    def set_services(self, ids: Sequence[str], channels: Mapping[str, str]) -> list[ServiceInfo]:
         known = {r.id for r in RULES}
         unknown = [s for s in ids if s not in known]
         if unknown:
@@ -1058,8 +1068,8 @@ class Hub:
                 library.set_channel_id(conn, service_id, channel_id)
         return self.services()
 
-    def now_playing(self) -> dict:
-        return self._remote.now_playing()
+    def now_playing(self) -> NowPlaying:
+        return NowPlaying.model_validate(self._remote.now_playing())
 
     # --- status --------------------------------------------------------------
 

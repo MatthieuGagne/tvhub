@@ -1280,7 +1280,7 @@ def test_retry_pending_removed_and_startup_syncs_pending(tmp_path: Path) -> None
         roku=lambda: Roku("x", transport=fake.transport), sleep=lambda s: None, letterboxd_sync=True,
     )
     hub.startup()
-    assert hub.letterboxd_status()["counts"]["synced"] == 1
+    assert hub.letterboxd_status().counts["synced"] == 1
     assert any(args[0] == "log" for args in calls)
 
 
