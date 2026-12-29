@@ -44,10 +44,13 @@ export function titleForView(view: View): string {
   return TITLE_FOR_VIEW[view];
 }
 
-export function isLibraryView(view: View): view is 'playlists' | 'diary' {
+export type LibraryView = 'playlists' | 'diary';
+export type AppsView = 'toutv' | 'youtube';
+
+export function isLibraryView(view: View): view is LibraryView {
   return view === 'playlists' || view === 'diary';
 }
 
-export function isAppsView(view: View): view is 'toutv' | 'youtube' {
+export function isAppsView(view: View): view is AppsView {
   return view === 'toutv' || view === 'youtube';
 }
