@@ -183,6 +183,16 @@ def test_details_parses_keywords_and_votes() -> None:
     assert seen[0].url.params["append_to_response"] == "credits,videos,keywords"
 
 
+def test_discover_mood_ors_genres_and_keywords() -> None:
+    seen: list[httpx.Request] = []
+    client({"/3/discover/movie": {"results": []}}, seen).discover_mood(
+        genre_ids=(53, 80, 18), keyword_ids=(1, 2),
+    )
+    params = seen[0].url.params
+    assert params["with_genres"] == "53|80|18"
+    assert params["with_keywords"] == "1|2"
+
+
 def test_discover_with_keyword_builds_the_expected_query_string() -> None:
     seen: list[httpx.Request] = []
     tmdb = client({"/3/discover/movie": {"results": [

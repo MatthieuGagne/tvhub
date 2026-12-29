@@ -324,9 +324,9 @@ class Tmdb:
             "page": page,
         }
         if genre_ids:
-            params["with_genres"] = ",".join(str(g) for g in genre_ids)
+            params["with_genres"] = "|".join(str(g) for g in genre_ids)
         if keyword_ids:
-            params["with_keywords"] = ",".join(str(k) for k in keyword_ids)
+            params["with_keywords"] = "|".join(str(k) for k in keyword_ids)
         if year_from is not None:
             params["primary_release_date.gte"] = f"{year_from}-01-01"
         if year_to is not None:

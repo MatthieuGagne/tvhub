@@ -208,7 +208,7 @@ def gather_mood(
         if genre_ids and keyword_ids:
             variant_calls.append(dict(
                 genre_ids=genre_ids, year_from=year_from, year_to=year_to,
-                sort_by=sort_by, min_votes=min_votes,
+                countries=query.countries, runtime_max=query.runtime_max, sort_by=sort_by, min_votes=min_votes,
             ))
         variant_calls.append(dict(
             genre_ids=genre_ids, keyword_ids=keyword_ids, year_from=year_from, year_to=year_to,
