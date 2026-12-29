@@ -110,7 +110,7 @@
       title={entry.title}
       year={entry.year}
       posterUrl={entry.poster_url}
-      meta={[entry.watched_date, entry.rating !== null && `★ ${entry.rating}`, !!entry.rewatch && 'rewatch']}
+      meta={[entry.watched_date, entry.rating !== null && `★ ${entry.rating}`, entry.rewatch && 'rewatch']}
       onclick={() => onopen(filmOpenFromDiaryEntry(entry), { kind: 'diary' })}
       menu={[
         { label: 'Add to playlist', action: () => (panel = { entryId: entry.id, kind: 'playlist' }) },

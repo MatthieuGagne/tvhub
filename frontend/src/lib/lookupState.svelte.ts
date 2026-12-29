@@ -53,7 +53,7 @@ class LookupStore {
   logging = $state<Session | null>(null);
   busy = $state(false);
   error = $state<string | null>(null);
-  hitPanel = $state<{ tmdbId: number; filmId: number; kind: PanelKind } | null>(null);
+  hitPanel = $state<{ tmdbId: number | null; filmId: number; kind: PanelKind } | null>(null);
 
   /** True as soon as the search box differs from the query the visible results/film belong to. */
   stale = $derived(

@@ -32,20 +32,22 @@ afterEach(() => {
 
 const ENTRY = (id: number): PlaylistEntry => ({
   id,
-  letterboxd_slug: '',
+  letterboxd_slug: null,
   title: `Film ${id}`,
   year: null,
   poster_url: null,
   runtime: null,
   director: null,
   tmdb_id: null,
+  justwatch_id: null,
   position: id,
+  note: null,
 });
 
 describe('Playlists detail paging', () => {
   it('loads page 1 and appends the next page when the sentinel fires', async () => {
     vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
-    playlistsCache.items = [{ id: 1, name: 'À voir', description: null, film_count: 3, poster_url: null }];
+    playlistsCache.items = [{ id: 1, name: 'À voir', description: null, source: 'local', remove_when_watched: false, film_count: 3, poster_url: null }];
     const playlist = vi
       .spyOn(api, 'playlist')
       .mockResolvedValueOnce({ playlist: playlistsCache.items![0]!, items: [ENTRY(1), ENTRY(2)], has_more: true, next: '2', total: 3 })
@@ -70,8 +72,8 @@ describe('Playlists detail search and sort', () => {
   it('refetches with the debounced query and the chosen sort', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
-    playlistsCache.items = [{ id: 1, name: 'À voir', description: null, film_count: 3, poster_url: null }];
-    const summary = playlistsCache.items[0]!;
+    playlistsCache.items = [{ id: 1, name: 'À voir', description: null, source: 'local', remove_when_watched: false, film_count: 3, poster_url: null }];
+    const summary = playlistsCache.items![0]!;
     const playlist = vi
       .spyOn(api, 'playlist')
       .mockResolvedValue({ playlist: summary, items: [ENTRY(0), ENTRY(1)], has_more: false, next: null, total: 2 });

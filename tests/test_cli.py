@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -128,3 +129,10 @@ def test_play_cli_remote_does_not_touch_the_tv_or_record_a_check(
     assert "remote" in out and "phone" in out
     assert fake.calls == []
     assert hub.current_sessions().open.launch_check == "pending"
+
+
+def test_openapi_command_writes_typed_schema(tmp_path: Path) -> None:
+    out = tmp_path / "openapi.json"
+    main(["--config", str(tmp_path / "none.toml"), "openapi", "--out", str(out)])
+    schemas = json.loads(out.read_text(encoding="utf-8"))["components"]["schemas"]
+    assert schemas["DiaryEntry"]["properties"]["liked"]["type"] == "boolean"
