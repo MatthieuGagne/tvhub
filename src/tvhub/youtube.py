@@ -7,7 +7,7 @@ import httpx
 
 from .models import YouTubeVideo
 from .text import plain
-from .tls import default_ssl_context
+from .tls import client_verify
 
 YOUTUBE_SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
 YOUTUBE_TIMEOUT_S = 10.0
@@ -71,7 +71,7 @@ class YouTube:
         if video_type:
             params["videoType"] = video_type
         with httpx.Client(
-            timeout=YOUTUBE_TIMEOUT_S, transport=self._transport, verify=default_ssl_context(),
+            timeout=YOUTUBE_TIMEOUT_S, transport=self._transport, verify=client_verify(self._transport),
         ) as client:
             try:
                 resp = client.get(YOUTUBE_SEARCH_URL, params=params)

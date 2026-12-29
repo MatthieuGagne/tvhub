@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 
 from .ratelimit import RateLimiter
-from .tls import default_ssl_context
+from .tls import client_verify
 
 log = logging.getLogger(__name__)
 
@@ -167,7 +167,7 @@ class Tmdb:
         self._params = {"api_key": api_key} if api_key and not headers else {}
         self._http = httpx.Client(
             base_url=BASE_URL, headers=headers, timeout=TIMEOUT_S, transport=transport,
-            verify=default_ssl_context(),
+            verify=client_verify(transport),
         )
         self._limiter = RateLimiter(rate)
 

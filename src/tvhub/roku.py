@@ -7,8 +7,6 @@ from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
 
-from .tls import default_ssl_context
-
 ECP_PORT = 8060
 ECP_TIMEOUT_S = 2.0
 ECP_LAUNCH_TIMEOUT_S = 10.0  # Checkpoint 7a: a cold-start launch of Prime took >2 s
@@ -69,7 +67,6 @@ class Roku:
     def __init__(self, ip: str, transport: httpx.BaseTransport | None = None) -> None:
         self._client = httpx.Client(
             base_url=f"http://{ip}:{ECP_PORT}", timeout=ECP_TIMEOUT_S, transport=transport,
-            verify=default_ssl_context(),
             # The Roku drops idle keep-alive connections; httpx would reuse a dead pooled one.
             limits=httpx.Limits(max_keepalive_connections=0),
         )

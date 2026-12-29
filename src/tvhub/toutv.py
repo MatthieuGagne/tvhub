@@ -4,7 +4,7 @@ import httpx
 
 from .models import TouTvKind, TouTvTitle
 from .ratelimit import RateLimiter
-from .tls import default_ssl_context
+from .tls import client_verify
 
 TOUTV_URL = "https://services.radio-canada.ca/ott/catalog/v2/toutv/category"
 TOUTV_KINDS: tuple[TouTvKind, ...] = ("film", "serie")
@@ -82,7 +82,7 @@ class TouTv:
         titles: list[TouTvTitle] = []
         with httpx.Client(
             timeout=TOUTV_TIMEOUT_S, transport=self._transport, headers={"User-Agent": "Mozilla/5.0"},
-            verify=default_ssl_context(),
+            verify=client_verify(self._transport),
         ) as client:
             for kind in TOUTV_KINDS:
                 page_titles, total_pages = self._fetch_page(client, kind, 1)
