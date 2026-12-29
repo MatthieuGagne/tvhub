@@ -88,15 +88,14 @@ def entry_runner(configured_python: str | None) -> Runner:
 
 
 def _patch_body(req: LogRequest) -> str:
+    """Always sends rating and review: Letterboxd keeps an omitted field, and `null` clears it."""
     body: dict[str, Any] = {
         "diaryDetails": {"diaryDate": req.watched_date.isoformat(), "rewatch": req.rewatch},
+        "rating": req.rating,
+        "review": {"text": req.review, "containsSpoilers": False} if req.review else None,
         "like": req.liked,
         "tags": list(req.tags),
     }
-    if req.rating is not None:
-        body["rating"] = req.rating
-    if req.review:
-        body["review"] = {"text": req.review, "containsSpoilers": False}
     return json.dumps(body)
 
 
