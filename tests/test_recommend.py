@@ -280,6 +280,7 @@ MOOD_PARSE = {
     "vibe": "scary",
 }
 MOOD_PROPOSE = {"proposals": []}
+MOOD_PROPOSE_ALPHA = {"proposals": [{"title": "Alpha", "year": 2000, "reason": "x"}]}
 MOOD_RANK = {"ranking": {"gem": [{"id": 101, "reason": "fits your mood"}]}}
 
 
@@ -329,6 +330,54 @@ def test_mood_surfaces_film_carrying_only_some_parsed_genres(tmp_path):
     result = engine.latest()
     assert result["mood"]["status"] == "ok"
     assert [i["title"] for i in result["items"]] == ["Alpha"]
+
+
+def test_latest_answers_running_promptly_at_every_mood_step(tmp_path, monkeypatch):
+    # #240: a poll during the availability loop hung ~30 s (the refill held the process-wide libsql
+    # transaction lock across JustWatch/TMDB calls), the app's 15 s timeout fired and it stopped waiting.
+    ready: set[str] = set()
+
+    def local_libsql(path, turso=None):
+        conn = db._open_libsql(path, sync_url=None, auth_token=None)
+        if str(path) not in ready:
+            db.init_schema(conn)
+            ready.add(str(path))
+        return conn
+
+    monkeypatch.setattr(db, "connect", local_libsql)
+    seen: list[tuple[str, object]] = []
+
+    def probe(step: str) -> None:
+        out: list = []
+        t = threading.Thread(target=lambda: out.append(engine.latest()["status"]), daemon=True)
+        t.start()
+        t.join(timeout=5)
+        seen.append((step, out[0] if out else "blocked"))
+
+    class ProbingLLM(FakeLLM):
+        def complete_json(self, system: str, user: str) -> dict:
+            probe(f"llm{len(self.calls)}")
+            return super().complete_json(system, user)
+
+    engine, tmdb, jw, llm = mood_engine(tmp_path)
+    engine.llm = ProbingLLM([MOOD_PARSE, MOOD_PROPOSE_ALPHA, MOOD_RANK])
+    jw_search, tmdb_search = jw.search, tmdb.search
+
+    def probing_jw_search(query: str):
+        probe("justwatch")
+        return jw_search(query)
+
+    def probing_tmdb_search(*args, **kwargs):
+        probe("tmdb")
+        return tmdb_search(*args, **kwargs)
+
+    jw.search = probing_jw_search
+    tmdb.search = probing_tmdb_search
+    engine.set_mood("scary horror", once=False)
+    engine.run_mood()
+    assert [step for step, _ in seen] == ["llm0", "llm1", "tmdb", "justwatch", "llm2"]
+    assert all(status == "running" for _, status in seen), seen
+    assert engine.latest()["batch"]["mood"] == "scary horror"
 
 
 def test_mood_with_nothing_available_errors_instead_of_refilling_forever(tmp_path):

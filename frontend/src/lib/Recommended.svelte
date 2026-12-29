@@ -18,6 +18,7 @@
   import { filmOpenFromRecommendation, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import { recommendedCache } from './listCache.svelte';
   import { elapsedLabel } from './elapsed';
+  import { waitUntilDone } from './waitUntilDone';
 
   let { onopen }: { onopen: (open: FilmOpen, origin: FilmOrigin) => void } = $props();
 
@@ -32,6 +33,7 @@
   let moodPrompt = $state('');
   let moodOnce = $state(false);
   let moodExpanded = $state(false);
+  let gaveUp = $state(false);
 
   const mood = $derived(data?.mood ?? null);
   const moodBusy = $derived(mood?.status === 'parsing' || mood?.status === 'filling');
@@ -98,34 +100,36 @@
     } else {
       refreshStartedAt = null;
     }
+    return data;
   }
 
-  async function waitUntilDone() {
-    for (let i = 0; i < 160; i++) {
-      await load();
-      if (data?.status !== 'running') return;
-      await new Promise((r) => setTimeout(r, 1500));
-    }
+  async function waitForBuild() {
+    gaveUp = false;
+    gaveUp = (await waitUntilDone(load)) === 'gave_up';
   }
 
   onMount(async () => {
     try {
       if (recommendedCache.data === null) await load();
-      if (data?.status === 'running') await waitUntilDone();
+      if (data?.status === 'running') await waitForBuild();
     } catch (e) {
       error = describe(e);
     }
   });
 
   async function refresh() {
-    if (building) return;
+    if (building) {
+      // After giving up, a pull resumes waiting for the running build instead of starting another.
+      if (gaveUp) await waitForBuild().catch((e) => (error = describe(e)));
+      return;
+    }
     error = null;
     busy = true;
     refreshStartedAt = Date.now();
     now = refreshStartedAt;
     try {
       await api.recommendationsRefresh();
-      await waitUntilDone();
+      await waitForBuild();
     } catch (e) {
       error = describe(e);
     } finally {
@@ -168,7 +172,7 @@
       moodOpen = false;
       moodPrompt = '';
       moodExpanded = false;
-      await waitUntilDone();
+      await waitForBuild();
     } catch (e) {
       error = describe(e);
     }
@@ -263,6 +267,9 @@
       {rebuilding ? 'Showing previous recommendations while rebuilding…' : 'Building recommendations…'}
       {#if elapsed}{' '}{elapsed}{/if}
     </p>
+  {/if}
+  {#if gaveUp && data?.status === 'running'}
+    <p class="muted" role="status">Still finding films. Pull to refresh.</p>
   {/if}
   {#if data?.last_error}<p class="error">Last refresh failed: {data.last_error}</p>{/if}
   {#if data?.batch?.note}<p class="muted">{data.batch.note}</p>{/if}
