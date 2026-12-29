@@ -10,7 +10,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #194 Mood prompt | Steerable feed | L | #192 |
 | #195 Feedback labels and v2 cleanup | Keeps learning; removes dead code | S | #192 |
 | **Architecture: deepen shallow modules** (review 2026-12-28) ||||
-| #208 Give Letterboxd sync one owner | Sync state machine is 18 SQL fragments; HTTP and CLI apply different gates | L | — |
 | #210 Typed API response shapes shared with the frontend | Responses are raw rows retyped by hand in `api.ts`; drift already filed in #116 | M | — |
 | #211 Move screen navigation out of App.svelte | Hottest frontend file, untested; owns the tab-depth rule and the openFilm race | M | — |
 | #227 Attach JustWatch hint on existing TMDB row | Deferred minor from #209; decide whether resolve_tmdb should attach a missing hint | S | — |
@@ -18,13 +17,13 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #229 Narrow resolve_tmdb title before find_or_create | Deferred minor from #209; runtime-safe str \| None type mismatch | S | — |
 | **Letterboxd sync correctness** ||||
 | #175 Clearing a rating or review in tvhub leaves the old one on Letterboxd | Same edit sync as #138; one API probe for how to clear a field, then a `_patch_body` fix. #162's `--clear-review` needs it | S | — |
-| #204 HTTP Letterboxd sync result drops the updated and deleted counts | The app can't report edits or deletions that reached Letterboxd | S | — |
 | **Quick UX wins** ||||
 | #202 404 errors show the raw `not_found` code in the app | One missing message plus a backend/frontend code-parity test | S | — |
 | #203 CLI prints a traceback for four expected errors | Four types missing from `EXPECTED_ERRORS` | S | — |
 | #52 Undo after adding to or removing from a playlist or the Diary | All that's left of #52: add-to-playlist on every card and New playlist already shipped | S | — |
 | #102 Seen sessions cleanups | Small, nothing blocking | S | — |
 | **Core library features** ||||
+| #232 PC app works out of the box: token from `.env`, Roku control | The local web UI needs a manual token paste and can't reach the TV; blocks testing Letterboxd sync from the PC | M | — |
 | #154 Open a film on the phone when no Roku is reachable | New capability: watch away from home; spike + PRD done | M | — |
 | #89 One search for TMDB and TOU.TV | TOU.TV now shares the Apps tab (with YouTube); its dependencies are closed | L | — |
 | #169 Drag to reorder films in a playlist | Follow-up to #3: replace Move up/down with a touch drag UI; the position-based move endpoint already ships | S | — |
