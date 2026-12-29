@@ -25,6 +25,8 @@ Apply the `base-brainstorming` classification and announce it out loud:
 - **Bounded** — a well-scoped change to existing flow: ask the clarifying questions that matter, present a short spec and plan in chat. No files. Get the user's approval.
 - **Spike** — a feasibility question: answer it and stop. Implementing a spike's result is a separate ticket.
 
+Whatever the class, read the ADRs in `docs/adr/` whose title touches the change (the list is in CLAUDE.md "Decisions"), and use `GLOSSARY.md` terms. The design names the ADRs it relies on. If it contradicts one, say so before anything else; the user then approves a new ADR that replaces it as part of the design.
+
 ### 3. Build
 Execute the plan with TDD, using `executing-plans` (or `subagent-driven-development` for independent tasks). Every behaviour change follows `test-driven-development`. Verify with the project's checks (CLAUDE.md Tests section). Commit.
 
@@ -42,18 +44,18 @@ Release steps:
 Then pause and present what was built, the check results, the phone screenshot (if any), and the Android release (cut, deferred, or why none); wait for yes.
 
 ### 4. Simplify
-Run the `simplify` skill on the branch diff since `origin/master`. Skip the `wiring` helper finding (see CLAUDE.md). Commit accepted changes. Then pause and present what changed; wait for yes.
+Run the `simplify` skill on the branch diff since `origin/master`. Skip any finding an ADR in `docs/adr/` already rejects (the `wiring` helper is ADR 0002). Commit accepted changes. Then pause and present what changed; wait for yes.
 
 ### 5. Review
 Dispatch two reviewer subagents in parallel, each given the branch diff since `origin/master`, the ticket text, and (architectural) the spec and plan paths or (bounded) the approved in-chat design:
-- **Standards** — the diff against `CLAUDE.md` and the repo's conventions (direct `wiring` calls, `client_verify`, worker-safe tests, and the rest).
+- **Standards** — the diff against `CLAUDE.md`, the ADRs in `docs/adr/`, `GLOSSARY.md` terms and the repo's conventions (direct `wiring` calls, `client_verify`, worker-safe tests, and the rest).
 - **Spec** — the diff against the spec/plan/design and the ticket: missing behaviour and scope creep.
 
 Fix confirmed findings, commit, then pause and present the findings and fixes; wait for yes.
 
 ### 6. PR
 1. `git fetch origin` and merge `origin/master` into the branch. If the branch bumps `SCHEMA_VERSION` and master bumped it too, renumber the branch's migration above master's, then re-run the suites.
-2. Run the `finishing-a-development-branch` skill. Write the PR body to a fresh file from `mktemp` and pass it with `--body-file`; never reuse a fixed path. The body references `#<N>` with a closing keyword so merging closes the ticket, and contains a summary, test evidence, a merge-risk call, and whether an Android release is deferred to after merge.
+2. Run the `finishing-a-development-branch` skill. Write the PR body to a fresh file from `mktemp` and pass it with `--body-file`; never reuse a fixed path. The body references `#<N>` with a closing keyword so merging closes the ticket, and contains a summary, test evidence, a merge-risk call, the ADRs the change relies on or adds, and whether an Android release is deferred to after merge. A new ADR's title goes into CLAUDE.md "Decisions" in the same PR.
 3. Update `docs/backlog.md` per `CLAUDE.md`. Do not merge; report the PR URL.
 
 ### 7. Deferred Android release (only when Build deferred it)
