@@ -1,10 +1,10 @@
-import { api, type FilmDetail, type SearchHit } from './api';
+import { api, describe, type FilmDetail, type SearchHit } from './api';
 import { createPagedList, type PagedList } from './pagedList.svelte';
 
 export const EMPTY_QUERY_ERROR = 'Enter a film title to search.';
 
 /** A film known by its TMDB id; title and year let the backend match it before it is in the database. */
-export type TmdbFilm = { tmdb_id: number | null; title: string; year: number | null; justwatch_id?: string | null };
+type TmdbFilm = { tmdb_id: number | null; title: string; year: number | null; justwatch_id?: string | null };
 
 /** Fetches (and if needed creates) the film behind a TMDB search hit; rejects hits without a TMDB id. */
 export async function filmByTmdb(film: TmdbFilm): Promise<FilmDetail> {
@@ -24,11 +24,12 @@ export type FilmSearchSnapshot = {
   resultsQuery: string;
 };
 
-function pagedSearch(q: string, initial?: Pick<FilmSearchSnapshot, 'results' | 'resultsNext' | 'resultsHasMore'>) {
-  return createPagedList<SearchHit>(
-    (next) => api.search(q, next),
-    initial?.results ? { items: initial.results, next: initial.resultsNext, hasMore: initial.resultsHasMore, total: null } : null,
-  );
+export function emptyFilmSearchSnapshot(): FilmSearchSnapshot {
+  return { query: '', results: null, resultsNext: null, resultsHasMore: false, resultsQuery: '' };
+}
+
+function pagedSearch(q: string, initial: Parameters<typeof createPagedList<SearchHit>>[1] = null) {
+  return createPagedList<SearchHit>((next) => api.search(q, next), initial);
 }
 
 /** A film search box: the query, its validation, and the paged results of the last successful search. */
@@ -41,7 +42,7 @@ export class FilmSearch {
   /** True while a new search's first page is loading; the previous results stay visible meanwhile. */
   searching = $state(false);
   #error = $state<string | null>(null);
-  #results = $state<PagedList<SearchHit>>(pagedSearch(''));
+  #results = $state.raw<PagedList<SearchHit>>(pagedSearch(''));
   #generation = 0;
 
   get results(): PagedList<SearchHit> {
@@ -52,28 +53,33 @@ export class FilmSearch {
     return this.#error ?? this.#results.error;
   }
 
-  /** Runs a new search for the trimmed query. Resolves true when its results replaced the previous ones. */
+  /**
+   * Runs a new search for the trimmed query, dismissing the on-screen keyboard.
+   * Resolves true when its results replaced the previous ones.
+   */
   async submit(): Promise<boolean> {
     const q = this.query.trim();
     if (!q) {
       this.queryError = EMPTY_QUERY_ERROR;
       return false;
     }
+    (document.activeElement as HTMLElement | null)?.blur();
     const gen = ++this.#generation;
     this.queryError = null;
     this.#error = null;
     this.searching = true;
-    const list = pagedSearch(q);
-    await list.loadInitial();
-    if (gen !== this.#generation) return false;
-    this.searching = false;
-    if (list.error) {
-      this.#error = list.error;
+    try {
+      const page = await api.search(q);
+      if (gen !== this.#generation) return false;
+      this.#results = pagedSearch(q, { items: page.items, next: page.next, hasMore: page.has_more, total: page.total });
+      this.resultsQuery = q;
+      return true;
+    } catch (e) {
+      if (gen === this.#generation) this.#error = describe(e);
       return false;
+    } finally {
+      if (gen === this.#generation) this.searching = false;
     }
-    this.#results = list;
-    this.resultsQuery = q;
-    return true;
   }
 
   loadMore(): Promise<void> {
@@ -101,11 +107,17 @@ export class FilmSearch {
     this.#generation += 1;
     this.query = typeof snap?.query === 'string' ? snap.query : '';
     this.resultsQuery = typeof snap?.resultsQuery === 'string' ? snap.resultsQuery : '';
-    this.#results = pagedSearch(this.resultsQuery, {
-      results: snap?.results ?? null,
-      resultsNext: typeof snap?.resultsNext === 'string' ? snap.resultsNext : null,
-      resultsHasMore: snap?.resultsHasMore === true,
-    });
+    this.#results = pagedSearch(
+      this.resultsQuery,
+      snap?.results
+        ? {
+            items: snap.results,
+            next: typeof snap.resultsNext === 'string' ? snap.resultsNext : null,
+            hasMore: snap.resultsHasMore === true,
+            total: null,
+          }
+        : null,
+    );
     this.queryError = null;
     this.#error = null;
     this.searching = false;

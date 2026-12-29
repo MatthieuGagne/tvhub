@@ -21,7 +21,6 @@
   /** The "Match a film" search is open. */
   let matching = $state(false);
   const search = new FilmSearch();
-  const hits = $derived(search.results.items);
   const closeMatch = () => ((matching = false), search.restore(null));
   backCloses(() => matching, closeMatch);
 
@@ -58,7 +57,6 @@
   async function submitSearch(event: SubmitEvent) {
     event.preventDefault();
     error = null;
-    if (search.query.trim()) (document.activeElement as HTMLElement | null)?.blur();
     await search.submit();
   }
 
@@ -189,12 +187,12 @@
       </form>
       {#if search.queryError}<p class="error">{search.queryError}</p>{/if}
       {#if search.error}<p class="error">{search.error}</p>{/if}
-      {#if hits !== null}
-        {#if hits.length === 0}
+      {#if search.results.items !== null}
+        {#if search.results.items.length === 0}
           <p class="muted">No films found</p>
         {:else}
           <div class="list">
-            {#each hits as hit (hit.tmdb_id)}
+            {#each search.results.items as hit (hit.tmdb_id)}
               <FilmCard title={hit.title} year={hit.year} posterUrl={hit.poster_url} disabled={busy || search.searching} onclick={() => attach(hit)} />
             {/each}
           </div>

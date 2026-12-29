@@ -1,6 +1,6 @@
 import { api, describe, type FilmDetail, type Session } from './api';
 import type { PanelKind } from './filmCard';
-import { FilmSearch, filmByTmdb, type FilmSearchSnapshot } from './films.svelte';
+import { FilmSearch, emptyFilmSearchSnapshot, filmByTmdb, type FilmSearchSnapshot } from './films.svelte';
 import {
   isStale,
   previewFromOpen,
@@ -31,7 +31,7 @@ export type LookupSnapshot = FilmSearchSnapshot & {
 };
 
 export function emptyLookupSnapshot(): LookupSnapshot {
-  return { query: '', results: null, resultsNext: null, resultsHasMore: false, resultsQuery: '', film: null };
+  return { ...emptyFilmSearchSnapshot(), film: null };
 }
 
 let seq = 0;

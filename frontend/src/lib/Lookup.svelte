@@ -30,6 +30,7 @@
   const backLabel = $derived(originLabel(lookup.film?.origin));
 
   const search = lookup.search;
+  const busy = $derived(lookup.busy || search.searching);
   let detailPanel = $state<{ filmKey: string; kind: PanelKind } | null>(null);
 
   async function detailPanelDone(filmKey: string) {
@@ -40,7 +41,6 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     lookup.error = null;
-    if (search.query.trim()) (document.activeElement as HTMLElement | null)?.blur();
     if (!(await search.submit())) return;
     lookup.film = null;
     lookup.hitPanel = null;
@@ -122,7 +122,7 @@
     {#if search.query}<button type="button" class="clear" aria-label="Clear search" onclick={() => search.clearQuery()}>×</button>{/if}
   </div>
   <div class="row">
-    <button class="primary" type="submit" disabled={lookup.busy || search.searching}>
+    <button class="primary" type="submit" disabled={busy}>
       {#if search.searching}<span class="spinner" aria-hidden="true"></span>{/if}
       {search.searching ? 'Searching…' : 'Find'}
     </button>
@@ -213,7 +213,7 @@
           posterUrl={hit.poster_url}
           meta={[hit.seen && '✓ Seen', hit.rating !== null && `★ ${hit.rating}`, hit.liked && '♥']}
           availability={hit.available}
-          disabled={lookup.busy || search.searching}
+          disabled={busy}
           onclick={() => openHit(hit)}
           menu={[
             { label: 'Add to playlist', action: () => showHitPanel(hit, 'playlist') },
@@ -227,7 +227,7 @@
       {/each}
     </div>
     {#if search.results.hasMore}
-      <button class="primary" onclick={() => void search.loadMore()} disabled={lookup.busy || search.searching || search.results.loadingMore}>
+      <button class="primary" onclick={() => void search.loadMore()} disabled={busy || search.results.loadingMore}>
         More results
       </button>
     {/if}
