@@ -40,9 +40,12 @@ class MyEntry(Schema):
     review_text: str | None
 
 
+LbSyncState = Literal["pending", "syncing", "synced", "failed", "dirty", "deleted"]
+
+
 class LogResult(Schema):
     diary_entry_id: int
-    lb_sync_state: Literal["pending", "syncing", "synced", "failed", "dirty", "deleted"]
+    lb_sync_state: LbSyncState
 
 
 class DiaryEntry(Schema):
@@ -368,7 +371,7 @@ class ReasonResult(Schema):
 
 class FeedbackResult(ReasonResult):
     diary_entry_id: int | None = None
-    lb_sync_state: str | None = None
+    lb_sync_state: LbSyncState | None = None
 
 
 class Health(Schema):

@@ -113,3 +113,21 @@ describe('api layer', () => {
     expect(JSON.parse(init.body)).toEqual({ name: 'Salon' });
   });
 });
+
+describe('recommendationSeen', () => {
+  it('returns the diary entry the seen answer logged', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response('{"item":null,"diary_entry_id":5,"lb_sync_state":"synced"}')),
+    );
+    await expect(api.recommendationSeen(3, { status: 'seen', rating: 4 })).resolves.toEqual({
+      diary_entry_id: 5,
+      lb_sync_state: 'synced',
+    });
+  });
+
+  it('fails when the server logged no diary entry', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"item":null}')));
+    await expect(api.recommendationSeen(3, { status: 'seen', rating: 4 })).rejects.toThrow();
+  });
+});

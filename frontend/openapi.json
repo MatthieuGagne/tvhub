@@ -2641,7 +2641,15 @@
           "lb_sync_state": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "syncing",
+                  "synced",
+                  "failed",
+                  "dirty",
+                  "deleted"
+                ]
               },
               {
                 "type": "null"

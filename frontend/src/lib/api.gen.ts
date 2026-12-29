@@ -923,7 +923,7 @@ export interface components {
             /** Diary Entry Id */
             diary_entry_id?: number | null;
             /** Lb Sync State */
-            lb_sync_state?: string | null;
+            lb_sync_state?: ("pending" | "syncing" | "synced" | "failed" | "dirty" | "deleted") | null;
         };
         /** Film */
         Film: {

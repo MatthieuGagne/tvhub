@@ -210,16 +210,14 @@ export const api = {
   setMood: (prompt: string, once: boolean) =>
     call<{ mood: MoodState }>('POST', '/api/recommendations/mood', { prompt, once }),
   clearMood: () => call<Recommendations>('DELETE', '/api/recommendations/mood'),
-  recommendationFeedback: async (id: number, body: RecommendationFeedbackBody): Promise<LogResult> => {
-    const res = await call<{ lb_sync_state?: LogResult['lb_sync_state']; diary_entry_id?: number }>(
-      'POST',
-      `/api/recommendations/${id}/feedback`,
-      body,
-    );
-    return {
-      diary_entry_id: res.diary_entry_id ?? 0,
-      lb_sync_state: res.lb_sync_state ?? 'pending',
-    };
+  recommendationFeedback: (id: number, body: RecommendationFeedbackBody) =>
+    call<S['FeedbackResult']>('POST', `/api/recommendations/${id}/feedback`, body),
+  recommendationSeen: async (id: number, body: RecommendationFeedbackBody): Promise<LogResult> => {
+    const { diary_entry_id, lb_sync_state } = await api.recommendationFeedback(id, body);
+    if (diary_entry_id == null || lb_sync_state == null) {
+      throw new Error('the seen answer logged no diary entry');
+    }
+    return { diary_entry_id, lb_sync_state };
   },
   recommendationReason: (id: number, reason: NotInterestedReason) =>
     call<{ item: RecommendationItem | null }>('POST', `/api/recommendations/${id}/reason`, { reason }),
