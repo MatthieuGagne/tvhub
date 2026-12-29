@@ -19,6 +19,31 @@ class StoredOffers:
     rentals: list[RentalOffer] | None
 
 
+@dataclass(frozen=True)
+class DueFilm:
+    film_id: int
+    title: str
+    year: int | None
+    tmdb_id: int | None
+    justwatch_id: str | None
+
+
+_DUE = """
+WITH wanted AS (
+    SELECT film_id, 0 AS tier FROM playlist_entry
+    UNION ALL SELECT film_id, 1 FROM recommendation_pool
+), ranked AS (SELECT film_id, MIN(tier) AS tier FROM wanted GROUP BY film_id)
+SELECT f.id, f.title, f.year, f.tmdb_id, f.justwatch_id, o.fetched_at
+FROM ranked r JOIN film f ON f.id = r.film_id
+LEFT JOIN film_offer o ON o.justwatch_id = f.justwatch_id
+LEFT JOIN offer_miss m ON m.film_id = f.id
+WHERE (o.fetched_at IS NULL OR o.fetched_at <= :cutoff)
+  AND (m.fetched_at IS NULL OR m.fetched_at <= :cutoff)
+ORDER BY r.tier, o.fetched_at IS NOT NULL, o.fetched_at, f.id
+LIMIT :limit
+"""
+
+
 def _dump_rentals(rows: Sequence[RentalOffer]) -> str:
     return json.dumps([asdict(row) for row in rows])
 
@@ -97,3 +122,19 @@ def fresh_many(conn: sqlite3.Connection, justwatch_ids: Iterable[str], now: str)
         ).fetchall()
         out.update({r["justwatch_id"]: load_offers(r["offers"]) for r in rows})
     return out
+
+
+def due(conn: sqlite3.Connection, now: str, limit: int) -> list[DueFilm]:
+    rows = conn.execute(_DUE, {"cutoff": _cutoff(now), "limit": limit}).fetchall()
+    return [
+        DueFilm(r["id"], r["title"], r["year"], r["tmdb_id"], r["justwatch_id"])
+        for r in rows
+    ]
+
+
+def store_miss(conn: sqlite3.Connection, film_id: int, now: str) -> None:
+    conn.execute(
+        "INSERT INTO offer_miss (film_id, fetched_at) VALUES (?, ?) "
+        "ON CONFLICT(film_id) DO UPDATE SET fetched_at = excluded.fetched_at",
+        (film_id, now),
+    )
