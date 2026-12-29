@@ -1,6 +1,6 @@
 import sqlite3
 import threading
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -249,19 +249,18 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 SCHEMA_VERSION = 22
 
 
-def _migrate_v22(conn: Any) -> None:
-    """Drop director_boost and llm_rank_score: neither feeds the score since the learned ranker (#195)."""
+def _migrate(conn: Any) -> None:
+    """Bring a database from SCHEMA_VERSION - 1 to SCHEMA_VERSION; only this one step is kept (#195).
+
+    To change the schema: edit SCHEMA, bump SCHEMA_VERSION, and replace this body with the new step
+    (`pass` when SCHEMA's new CREATE TABLE IF NOT EXISTS is the whole change). It runs after SCHEMA,
+    against tables still in the previous shape: SCHEMA never alters a table that already exists.
+
+    v22: drop director_boost and llm_rank_score, unused since the learned ranker.
+    """
     for table in ("recommendation_item", "recommendation_pool"):
         for column in ("director_boost", "llm_rank_score"):
             conn.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
-    conn.execute("UPDATE schema_version SET version = 22")
-
-
-# Forward migrations, keyed by the schema version they bring the database TO.
-# To add a migration, bump SCHEMA_VERSION and add an entry here; init_schema runs every entry
-# above the database's current version in order. Each migration must update schema_version itself.
-# Only the latest migration is kept (#195); a database more than one version behind must be recreated.
-MIGRATIONS: dict[int, Callable[[Any], None]] = {22: _migrate_v22}
 
 
 def _seed_defaults(conn: Any) -> None:
@@ -295,14 +294,14 @@ def init_schema(conn: Any) -> None:
         (SCHEMA_VERSION,),
     )
     version = conn.execute("SELECT version FROM schema_version").fetchone()[0]
-    while version < SCHEMA_VERSION:
-        migrate = MIGRATIONS.get(version + 1)
-        if migrate is None:
-            raise MigrationError(
-                f"database is at schema version {version}; no migration reaches version {version + 1}"
-            )
-        migrate(conn)
-        version = conn.execute("SELECT version FROM schema_version").fetchone()[0]
+    if version < SCHEMA_VERSION - 1:
+        raise MigrationError(
+            f"database is at schema version {version}; only version {SCHEMA_VERSION - 1} can be upgraded "
+            f"to {SCHEMA_VERSION}. Upgrade it with an older tvhub release or recreate it."
+        )
+    if version == SCHEMA_VERSION - 1:
+        _migrate(conn)
+        conn.execute("UPDATE schema_version SET version = ?", (SCHEMA_VERSION,))
     _seed_defaults(conn)
     conn.commit()
 

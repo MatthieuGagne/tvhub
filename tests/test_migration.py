@@ -1,5 +1,4 @@
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -25,25 +24,6 @@ def test_schema_init_is_idempotent(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "t.db")
     assert conn.execute("SELECT COUNT(*) FROM schema_version").fetchone()[0] == 1
     assert [r[0] for r in conn.execute("SELECT name FROM playlist")] == ["Watchlist"]
-
-
-def test_future_migration_runs_when_version_behind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[bool] = []
-
-    def fake_migrate(conn: Any) -> None:
-        calls.append(True)
-        conn.execute("UPDATE schema_version SET version = 7")
-
-    monkeypatch.setattr(db, "SCHEMA_VERSION", 7)
-    monkeypatch.setattr(db, "MIGRATIONS", {7: fake_migrate})
-    conn = db.connect(tmp_path / "t.db")
-    conn.execute("UPDATE schema_version SET version = 6")
-    conn.commit()
-    conn.close()
-    conn = db.connect(tmp_path / "t.db")
-    assert calls == [True]
-    assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == 7
-
 
 
 def test_v22_drops_director_boost_and_llm_rank_score(tmp_path):
