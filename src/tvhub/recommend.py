@@ -8,17 +8,16 @@ import re
 import sqlite3
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any, Literal
 
 import lightgbm as lgb
 
-from . import db, identity, library, sets
-from .config import RecommendConfig, TursoConfig
+from . import db, identity, library, sets, watch
+from .config import RecommendConfig
 from .deepseek import DeepSeekError
 from .errors import Conflict, NotFound
 from .justwatch import JustWatch
@@ -163,7 +162,7 @@ META_MAX_AGE = timedelta(days=30)
 # Days before a cached negative TMDB search result is retried.
 TMDB_MISS_MAX_AGE = timedelta(days=1)
 
-DROP_REASONS: tuple[str, ...] = ("excluded", "unresolved", "unavailable", "below_floor", "duplicate")
+DROP_REASONS: tuple[str, ...] = ("excluded", "unresolved", "unavailable", "duplicate")
 
 DEGRADED_NOTE = "AI ranking unavailable: ranked by taste only."
 # "Because you loved X" is shown only when the candidate shares this many TMDB keywords with X.
@@ -249,7 +248,7 @@ def link_resolved_film(conn: sqlite3.Connection, resolved: ResolvedFilm) -> int:
 class RecommendationEngine:
     def __init__(
         self,
-        db_path: Path,
+        database: db.Database,
         justwatch: JustWatch,
         tmdb: Tmdb,
         llm: Any,
@@ -257,16 +256,14 @@ class RecommendationEngine:
         *,
         embedder: Callable[[], Embedder],
         now: Callable[[], str] | None = None,
-        turso: TursoConfig | None = None,
         pluto: Pluto | None = None,
         neighbors: Neighbors | None = None,
     ) -> None:
-        self.db_path = db_path
+        self.database = database
         self.pluto = pluto if pluto is not None else Pluto()
         self.neighbors = neighbors
         self._embedder_factory = embedder
         self._embedder_obj: Embedder | None = None
-        self.turso = turso
         self.justwatch = justwatch
         self.tmdb = tmdb
         self.llm = llm
@@ -278,14 +275,8 @@ class RecommendationEngine:
         self._booster_cache: dict[int, Any] = {}
         self.now = now or (lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
-    @contextmanager
-    def _db(self) -> Iterator[sqlite3.Connection]:
-        conn = db.connect(self.db_path, self.turso)
-        try:
-            with conn:
-                yield conn
-        finally:
-            conn.close()
+    def _db(self) -> AbstractContextManager[sqlite3.Connection]:
+        return self.database.connect()
 
     def _subscribed_ids(self) -> list[str]:
         with self._db() as conn:
@@ -537,8 +528,7 @@ class RecommendationEngine:
             result: dict[str, Any] = {}
             if status == "seen":
                 assert req is not None
-                entry_id = library.add_diary_entry(conn, item["film_id"], req, origin="app")
-                library.add_seen_film(conn, item["film_id"], "feedback", now)
+                entry_id = watch.record_watch(conn, item["film_id"], req, watch.Manual(), now)
                 result = library.log_result(conn, entry_id)
             library.set_recommendation_feedback(conn, item_id, status, now)
             expires_at = None if status in ("seen", "dismissed") else self._future(self.config.cooldown_days)
@@ -690,9 +680,7 @@ class RecommendationEngine:
                         slot=item["slot"],
                         source=item["source"],
                         taste_score=item["taste_score"],
-                        director_boost=item["director_boost"],
                         code_score=code_score,
-                        llm_rank_score=item["llm_rank_score"],
                         reason=item["reason"],
                         available=item["available"],
                         gathered_at=now,
@@ -798,8 +786,6 @@ class RecommendationEngine:
                         reason=row["reason"] or "",
                         slot=row["slot"],
                         taste_score=row["taste_score"],
-                        director_boost=row["director_boost"],
-                        llm_rank_score=row["llm_rank_score"],
                         vote_average=meta.vote_average if meta is not None else None,
                         vote_count=meta.vote_count if meta is not None else None,
                         ranker_fit=row["code_score"] if ranker_active else None,
@@ -1185,16 +1171,12 @@ class RecommendationEngine:
             if meta is None:
                 drops["unresolved"] += 1
                 continue
-            slot = classify(meta, today, self.config, floor=tmdb_id not in wants)
-            if slot is None:
-                drops["below_floor"] += 1
-                continue
             candidates[tmdb_id] = Candidate(
                 tmdb_id,
                 movie.title,
                 movie.year if movie.year is not None else _year(meta.release_date),
                 meta,
-                slot,
+                classify(meta, today, self.config),
                 "tmdb",
                 0.0,
                 "",
@@ -1209,12 +1191,8 @@ class RecommendationEngine:
             if meta is None:
                 drops["unresolved"] += 1
                 continue
-            slot = classify(meta, today, self.config)
-            if slot is None:
-                drops["below_floor"] += 1
-                continue
             candidates[tmdb_id] = Candidate(
-                tmdb_id, movie.title, movie.year, meta, slot, "llm", 0.0, ""
+                tmdb_id, movie.title, movie.year, meta, classify(meta, today, self.config), "llm", 0.0, ""
             )
 
         if candidates:
@@ -1440,7 +1418,6 @@ class RecommendationEngine:
         with self._db() as conn:
             pooled = library.pool_count(conn, "mood")
         drops["unresolved"] += sum(1 for tmdb_id in all_ids if tmdb_id not in metas)
-        below_floor: set[int] = set()
         banked: list[library.PoolRow] = []
         loosened: list[str] = []
         for k in range(len(LOOSEN_ORDER) + 1):
@@ -1454,7 +1431,7 @@ class RecommendationEngine:
                 continue
             candidates = self._mood_candidates(
                 query, loose, [t for t in all_ids if t in survivors], metas, gathered_movies,
-                resolved_movies, diary_films, weights, today, below_floor,
+                resolved_movies, diary_films, weights, today,
             )
             banked += self._bank_candidates(
                 candidates,
@@ -1470,7 +1447,6 @@ class RecommendationEngine:
                 break
         else:
             raise ValueError("nothing available for that mood")
-        drops["below_floor"] += len(below_floor)
 
         if not self._finish_refill(
             banked, drops, degraded=degraded, mood_context=prompt, mood_started=started
@@ -1489,16 +1465,11 @@ class RecommendationEngine:
         diary_films,
         weights,
         today,
-        below_floor: set[int],
     ) -> dict[int, Candidate]:
         candidates: dict[int, Candidate] = {}
         for tmdb_id in survivors:
             meta = metas[tmdb_id]
             movie = gathered_movies.get(tmdb_id) or resolved_movies[tmdb_id]
-            slot = classify(meta, today, self.config)
-            if slot is None:
-                below_floor.add(tmdb_id)
-                continue
             source: Source = (
                 "both"
                 if tmdb_id in gathered_movies and tmdb_id in resolved_movies
@@ -1511,7 +1482,7 @@ class RecommendationEngine:
                 movie.title,
                 movie.year if movie.year is not None else _year(meta.release_date),
                 meta,
-                slot,
+                classify(meta, today, self.config),
                 source,
                 0.0,
                 "",
@@ -1642,9 +1613,7 @@ class RecommendationEngine:
             slot=candidate.slot,
             source=candidate.source,
             taste_score=candidate.taste,
-            director_boost=None,
             code_score=candidate.code_score,
-            llm_rank_score=None,
             reason=label,
             available=", ".join(avail) or None,
             gathered_at=self.now(),
@@ -1722,5 +1691,5 @@ class RecommendationEngine:
                 final_reason = f"{prefix} · {base_reason}"
             else:
                 final_reason = prefix or base_reason
-            out.append(row._replace(llm_rank_score=None, reason=final_reason))
+            out.append(row._replace(reason=final_reason))
         return out

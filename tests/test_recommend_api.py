@@ -114,7 +114,7 @@ def seed_loved_film(db_path: Path) -> None:
     try:
         with conn:
             film_id = identity.find_or_create(conn, title="Loved", year=1990, tmdb_id=LOVED_TMDB_ID)
-            library.add_diary_entry(
+            library.insert_diary_entry(
                 conn, film_id, LogRequest(watched_date=date(2026, 12, 1), rating=5.0), origin="app"
             )
     finally:
@@ -198,7 +198,6 @@ def test_recommendations_include_slots_and_stats(tmp_path: Path) -> None:
     alpha = body["items"][0]
     assert alpha["slot"] == "gem"
     assert alpha["taste_score"] is not None
-    assert alpha["llm_rank_score"] is None
     assert alpha["ranker_fit"] is None
     assert alpha["vote_average"] == 8.5
     assert alpha["vote_count"] == 600

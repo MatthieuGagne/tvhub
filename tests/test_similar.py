@@ -79,7 +79,7 @@ def add_film(conn, tmdb_id: int, *, rating: float | None = None, justwatch_id: s
         poster_url=f"https://img/{tmdb_id}.jpg", justwatch_id=justwatch_id,
     )
     if rating is not None:
-        library.add_diary_entry(
+        library.insert_diary_entry(
             conn, film_id, LogRequest(watched_date=date(2026, 12, 1), rating=rating), origin="app"
         )
     if justwatch_id is not None:
@@ -154,7 +154,7 @@ def test_seen_and_dismissed_neighbours_are_excluded(tmp_path: Path) -> None:
         source = add_film(conn, 500)
         for tmdb_id in range(201, 206):
             add_film(conn, tmdb_id)
-        library.add_diary_entry(
+        library.insert_diary_entry(
             conn, library.get_film_by_tmdb(conn, 201)["id"],
             LogRequest(watched_date=date(2026, 12, 1), rating=3.0), origin="app",
         )
@@ -174,7 +174,7 @@ def test_fewer_than_three_neighbours_hides_block_one(tmp_path: Path) -> None:
         source = add_film(conn, 500)
         for tmdb_id in range(201, 205):
             add_film(conn, tmdb_id)
-        library.add_diary_entry(
+        library.insert_diary_entry(
             conn, library.get_film_by_tmdb(conn, 201)["id"],
             LogRequest(watched_date=date(2026, 12, 1), rating=3.0), origin="app",
         )

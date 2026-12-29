@@ -230,7 +230,7 @@ def make_engine(
         chunk_size=1, pool_floor=1,
     )
     engine = RecommendationEngine(
-        tmp_path / "r.db",
+        db.Database(tmp_path / "r.db"),
         jw,
         tm,
         llm,
@@ -265,7 +265,7 @@ def seed_film(
             if seen:
                 library.add_seen_film(conn, film_id, "test", "2026-12-01T00:00:00")
             else:
-                library.add_diary_entry(
+                library.insert_diary_entry(
                     conn,
                     film_id,
                     LogRequest(watched_date=date(2026, 12, 1), rating=rating, liked=liked),
@@ -359,6 +359,22 @@ def test_mood_parse_error_leaves_feed_untouched(tmp_path):
     assert now["mood"]["status"] == "error"
     assert "DeepSeek" in now["mood"]["error"] or "unavailable" in now["mood"]["error"]
     assert now["batch"]["id"] == before["batch"]["id"]
+
+
+def test_card_rating_becomes_a_training_label(tmp_path: Path):
+    from tvhub.reco.labels import load_training
+
+    engine, _, _ = make_engine(tmp_path, FakeLLM([{"proposals": []}, {"ranking": {}}]))
+    seed_film(tmp_path)
+    [item] = engine.refresh()["items"]
+    engine.feedback(item["id"], "seen", LogRequest(watched_date=date(2026, 12, 20), rating=1.5))
+    conn = db.connect(tmp_path / "r.db")
+    try:
+        tmdb_id = conn.execute("SELECT tmdb_id FROM film WHERE id = ?", (item["film_id"],)).fetchone()[0]
+        labels = {meta.tmdb_id: label for meta, label in load_training(conn)}
+    finally:
+        conn.close()
+    assert labels[tmdb_id] == (0, 1.0)
 
 
 def test_once_mood_clears_after_all_items_answered(tmp_path):
@@ -508,15 +524,13 @@ def test_refresh_fills_slots_and_saves_score_parts(tmp_path: Path):
     }
     for item in items:
         assert item["taste_score"] is not None
-        assert item["director_boost"] is None
-        assert item["llm_rank_score"] is None
         assert item["ranker_fit"] is None
         assert item["score"] == round(item["pool_score"], 1)
         assert item["vote_average"] is not None
     stats = batch_stats(result)
     assert stats["slots"] == {"new": 2, "gem": 2, "classic": 0}
     assert stats["degraded"] is False
-    assert set(stats["drops"]) == {"excluded", "unresolved", "unavailable", "below_floor", "duplicate"}
+    assert set(stats["drops"]) == {"excluded", "unresolved", "unavailable", "duplicate"}
     assert all(v == 0 for v in stats["drops"].values())
 
 
@@ -543,7 +557,6 @@ def test_unavailable_shortlist_falls_through_to_unranked_candidates(tmp_path: Pa
     assert result["batch"]["status"] == "ok"
     [item] = result["items"]
     assert item["title"] in {"Gem 3", "Gem 4"}
-    assert item["llm_rank_score"] is None
     assert item["reason"] == "Directed by Dir · crime, drama"
     assert batch_stats(result)["drops"]["unavailable"] == 3
 
@@ -575,7 +588,6 @@ def test_loved_film_label_needs_two_shared_keywords_and_adds_no_boost(tmp_path: 
     items = {i["title"]: i for i in engine.refresh()["items"]}
     assert items["Close Kin"]["reason"] == "Because you loved Lost Highway · a"
     assert items["Loose Kin"]["reason"] == "b"
-    assert all(i["director_boost"] is None for i in items.values())
     assert all(i["score"] == round(i["pool_score"], 1) for i in items.values())
 
 
@@ -587,7 +599,6 @@ def test_deepseek_down_still_builds_batch_with_note(tmp_path: Path):
     assert result["batch"]["status"] == "ok"
     assert result["batch"]["note"] == "AI ranking unavailable: ranked by taste only."
     assert result["items"]
-    assert all(i["llm_rank_score"] is None for i in result["items"])
     assert all(i["reason"].startswith("Directed by Dir · crime, drama") for i in result["items"])
     assert batch_stats(result)["degraded"] is True
 
@@ -621,7 +632,6 @@ def test_deepseek_ranking_order_changes_only_reasons_not_scores(tmp_path: Path):
     for title in first:
         assert first[title]["score"] == second[title]["score"]
         assert first[title]["pool_score"] == second[title]["pool_score"]
-        assert first[title]["llm_rank_score"] is None
         assert first[title]["ranker_fit"] is None
     assert first["Alpha"]["reason"] == "alpha first"
     assert second["Alpha"]["reason"] == "alpha second"
@@ -644,7 +654,6 @@ def test_deepseek_ranking_failure_keeps_scored_cards_with_code_reasons(tmp_path:
     items = result["items"]
     assert {i["title"] for i in items} == {"Alpha", "Beta"}
     for item in items:
-        assert item["llm_rank_score"] is None
         assert item["reason"] == "Directed by Dir · crime, drama"
         assert item["score"] == round(item["pool_score"], 1)
         assert item["ranker_fit"] is None
@@ -853,11 +862,9 @@ def test_proposal_resolution_sources_and_drop_counting(tmp_path: Path):
     tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
     alpha = add_movie(tmdb, 101, "Alpha", 2000, votes=600)
     gamma = add_movie(tmdb, 401, "Gamma", 1998, votes=600)
-    obscure = add_movie(tmdb, 402, "Too Obscure", 1990, votes=100, release_date="1990-01-01")
     tmdb.recs[1] = [alpha]
     tmdb.search_results["Alpha"] = [alpha]
     tmdb.search_results["Gamma"] = [gamma]
-    tmdb.search_results["Too Obscure"] = [obscure]
     tmdb.search_results["Forbidden Film"] = [TmdbMovie(103, "Forbidden Film", 1999, 7.0, 600)]
     llm = FakeLLM([
         {"proposals": [
@@ -866,7 +873,6 @@ def test_proposal_resolution_sources_and_drop_counting(tmp_path: Path):
             {"title": "Gamma", "year": 1998, "reason": "again"},
             {"title": "Nowhere", "year": 1970, "reason": "unknown"},
             {"title": "Forbidden Film", "year": 1999, "reason": "excluded"},
-            {"title": "Too Obscure", "year": 1990, "reason": "too few votes"},
         ]},
         {"ranking": {"gem": [{"id": 101, "reason": "fit"}, {"id": 401, "reason": "cut"}]}},
     ])
@@ -890,7 +896,6 @@ def test_proposal_resolution_sources_and_drop_counting(tmp_path: Path):
     assert drops["duplicate"] == 1
     assert drops["unresolved"] == 1
     assert drops["excluded"] == 1
-    assert drops["below_floor"] == 1
 
 
 def test_healthy_tmdb_empty_candidates_builds_from_proposals(tmp_path: Path):
@@ -1246,7 +1251,7 @@ def test_persist_batches_item_and_exclusion_inserts(tmp_path: Path, monkeypatch,
     exclusion_inserts = [sql for sql in final if "INSERT INTO recommendation_exclusion" in sql]
     pool_deletes = [sql for sql in final if "DELETE FROM recommendation_pool" in sql]
     assert len(item_inserts) == 1
-    assert item_inserts[0].count("?") == 19 * count
+    assert item_inserts[0].count("?") == 17 * count
     assert len(exclusion_inserts) == 1
     assert exclusion_inserts[0].count("?") == 4 * count
     assert len(pool_deletes) == 1
@@ -1258,8 +1263,9 @@ def test_abandoned_film_counts_against_its_features(tmp_path: Path):
     conn = db.connect(tmp_path / "r.db")
     with conn:
         film = identity.find_or_create(conn, title="Seed", year=1990, tmdb_id=1)
-        library.add_diary_entry(conn, film, LogRequest(watched_date=date(2026, 12, 2), rating=5.0,
-                                                       tags=("abandoned",)), origin="app")
+        library.insert_diary_entry(
+            conn, film, LogRequest(watched_date=date(2026, 12, 2), rating=5.0, tags=("abandoned",)), origin="app"
+        )
     conn.close()
     [quit_] = engine._diary_films([])
     assert quit_.abandoned is True
@@ -1313,7 +1319,7 @@ def test_want_playlist_film_is_labelled_with_its_playlist(tmp_path: Path):
     assert item["reason"] == "From Fantasia picks · fits"
 
 
-def test_want_playlist_film_below_vote_floor_is_still_a_candidate(tmp_path: Path):
+def test_obscure_want_playlist_film_is_a_candidate(tmp_path: Path):
     tmdb = StubTmdb()
     tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
     add_movie(tmdb, 503, "Obscure Cut", 1988, votes=20, release_date="1988-01-01")
@@ -1334,7 +1340,6 @@ def test_want_playlist_film_below_vote_floor_is_still_a_candidate(tmp_path: Path
     result = engine.refresh()
     [item] = result["items"]
     assert (item["title"], item["slot"]) == ("Obscure Cut", "gem")
-    assert result["batch"]["stats"]["drops"]["below_floor"] == 0
 
 
 def test_want_it_film_is_not_a_love_seed(tmp_path: Path):
@@ -1430,7 +1435,6 @@ def test_refill_banks_available_candidates(tmp_path: Path):
     assert {r["tmdb_id"] for r in rows} == set(tubi_ids)
     for row in rows:
         assert row["available"] == "Tubi"
-        assert row["llm_rank_score"] is None
         assert row["reason"] == "pool fit"
         assert row["gathered_at"] == "2026-12-20T12:00:00+00:00"
     assert len(jw.search_calls) <= cfg.refill_budget
@@ -1651,9 +1655,7 @@ def bank_pool(
                         slot=slot,
                         source="tmdb",
                         taste_score=80.0,
-                        director_boost=0.0,
                         code_score=80.0 - i,
-                        llm_rank_score=100.0 - i,
                         reason=f"reason {i}",
                         available="Tubi",
                         gathered_at=now,

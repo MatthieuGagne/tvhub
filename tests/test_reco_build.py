@@ -33,10 +33,10 @@ def model_fixture(tmp_path):
     with conn:
         for tid in positives:
             fid = identity.find_or_create(conn, title=f"F{tid}", year=2000, tmdb_id=tid)
-            library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2025, 1, 1), rating=5.0), origin="app")
+            library.insert_diary_entry(conn, fid, LogRequest(watched_date=date(2025, 1, 1), rating=5.0), origin="app")
         for tid in negatives:
             fid = identity.find_or_create(conn, title=f"F{tid}", year=2000, tmdb_id=tid)
-            library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2025, 1, 1), rating=2.0), origin="app")
+            library.insert_diary_entry(conn, fid, LogRequest(watched_date=date(2025, 1, 1), rating=2.0), origin="app")
     return conn, tmdb, zip_path
 
 

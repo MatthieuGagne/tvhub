@@ -21,6 +21,9 @@ SEED_LIMIT = 30
 DISCOVER_PAGES = 3
 FOR_YOU_MIN_VOTES = 300
 ACCLAIMED_MIN_VOTES = 1500
+# TMDB discover thresholds for the person/keyword gathers; serving no longer drops films by votes.
+NEW_MIN_VOTES = 50
+GEM_MIN_VOTES = 150
 TOP_RATED_PAGES = 5
 RECOMMENDATION_PAGES = 2
 TOP_PEOPLE = 20
@@ -128,7 +131,7 @@ def gather(
             break
         queried.add(pid)
         try:
-            found = tmdb.discover_with_person(pid, cfg.new_min_votes, page=page)
+            found = tmdb.discover_with_person(pid, NEW_MIN_VOTES, page=page)
         except TmdbError as e:
             log.warning("TMDB person %s skipped: %s", pid, e)
             continue
@@ -154,7 +157,7 @@ def gather(
     )[:TOP_KEYWORDS]
     for kid, _ in top_keywords:
         try:
-            found = tmdb.discover_with_keyword(kid, min_votes=cfg.gem_min_votes, page=page)
+            found = tmdb.discover_with_keyword(kid, min_votes=GEM_MIN_VOTES, page=page)
         except TmdbError as e:
             log.warning("TMDB keyword %s skipped: %s", kid, e)
         else:
@@ -163,7 +166,7 @@ def gather(
                 keep(m)
         try:
             found = tmdb.discover_with_keyword(
-                kid, min_votes=cfg.new_min_votes, released_after=cutoff, page=page
+                kid, min_votes=NEW_MIN_VOTES, released_after=cutoff, page=page
             )
         except TmdbError as e:
             log.warning("TMDB keyword %s (new window) skipped: %s", kid, e)

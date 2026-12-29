@@ -53,8 +53,8 @@ def test_rated_history_keeps_latest_rating(tmp_path):
     try:
         with conn:
             fid = identity.find_or_create(conn, title="A", year=1990, tmdb_id=10)
-            library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2025, 1, 1), rating=2.0), origin="app")
-            library.add_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 6, 1), rating=4.0), origin="app")
+            library.insert_diary_entry(conn, fid, LogRequest(watched_date=date(2025, 1, 1), rating=2.0), origin="app")
+            library.insert_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 6, 1), rating=4.0), origin="app")
             identity.find_or_create(conn, title="No tmdb", year=1990)
         rows = library.rated_history(conn)
     finally:
@@ -76,7 +76,7 @@ def test_load_training_combines_diary_and_feedback_labels(tmp_path):
                 "2026-12-01T00:00:00+00:00",
             )
             diary_id = identity.find_or_create(conn, title="Diary", year=1990, tmdb_id=10)
-            library.add_diary_entry(
+            library.insert_diary_entry(
                 conn, diary_id, LogRequest(watched_date=date(2025, 1, 1), rating=5.0), origin="app"
             )
             batch = library.create_recommendation_batch(conn, "2026-12-01T00:00:00+00:00", "m")
@@ -90,8 +90,8 @@ def test_load_training_combines_diary_and_feedback_labels(tmp_path):
                     library.ItemRow(
                         position=pos, film_id=fid, title=title, year=1990, poster_url=None,
                         available=None, source="tmdb", score=50.0, pool_score=None, llm_confidence=None,
-                        reason="r", slot="gem", taste_score=50.0, director_boost=0.0,
-                        llm_rank_score=None, vote_average=7.0, vote_count=500, ranker_fit=None,
+                        reason="r", slot="gem", taste_score=50.0,
+                        vote_average=7.0, vote_count=500, ranker_fit=None,
                     )
                 )
             library.add_recommendation_items(conn, batch, items)

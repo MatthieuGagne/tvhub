@@ -24,10 +24,10 @@ def test_slot_constants_and_sizes():
     "release,avg,votes,expected",
     [
         ("2025-01-10", 2.1, 50, "new"),  # rating never matters
-        ("2024-12-21", 7.0, 49, None),  # new below vote floor
+        ("2024-12-21", 7.0, 3, "new"),  # no vote floor
         ("2024-12-20", 7.0, 4999, "gem"),  # exactly 2 years old → not new
         ("1999-05-01", 3.4, 150, "gem"),
-        ("1999-05-01", 9.0, 149, None),  # gem below vote floor
+        ("1999-05-01", 9.0, 0, "gem"),  # no vote floor
         ("1999-05-01", 4.0, 5000, "classic"),
         (None, 8.0, 100000, "classic"),  # unknown date counts as old
         ("not-a-date", 7.0, 150, "gem"),  # malformed date counts as unknown (old)
@@ -35,12 +35,6 @@ def test_slot_constants_and_sizes():
 )
 def test_classify(release, avg, votes, expected):
     assert classify(meta(release, avg, votes), TODAY, CFG) == expected
-
-
-def test_classify_without_floor_keeps_obscure_films_in_their_slot():
-    assert classify(meta("2025-01-10", 7.0, 3), TODAY, CFG, floor=False) == "new"
-    assert classify(meta("1999-05-01", 7.0, 0), TODAY, CFG, floor=False) == "gem"
-    assert classify(meta("1999-05-01", 7.0, 5000), TODAY, CFG, floor=False) == "classic"
 
 
 def test_classify_on_leap_day_uses_feb_28_cutoff():

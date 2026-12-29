@@ -28,15 +28,11 @@ def _release_date(meta: FilmMeta) -> date | None:
         return None
 
 
-def classify(meta: FilmMeta, today: date, cfg: RecommendConfig, *, floor: bool = True) -> Slot | None:
-    """Slot for a film, or None when it is below its slot's vote floor.
-
-    `floor=False` skips the floors, for films the user picked by hand (Want it, want playlists).
-    """
+def classify(meta: FilmMeta, today: date, cfg: RecommendConfig) -> Slot:
     released = _release_date(meta)
     cutoff = _years_before(today, cfg.new_window_years)
     if released is not None and released > cutoff:
-        return "new" if not floor or meta.vote_count >= cfg.new_min_votes else None
+        return "new"
     if meta.vote_count >= cfg.fame_votes:
         return "classic"
-    return "gem" if not floor or meta.vote_count >= cfg.gem_min_votes else None
+    return "gem"
