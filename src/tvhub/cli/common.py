@@ -7,7 +7,7 @@ from .. import library
 from ..core import Hub
 from ..errors import NotFound
 from ..failures import CATALOGUE
-from ..models import LogRequest
+from ..models import LogRequest, check_rating
 
 # Failures the CLI reports as one line instead of a traceback.
 EXPECTED_ERRORS: tuple[type[Exception], ...] = tuple(CATALOGUE)
@@ -58,14 +58,6 @@ def require_yes(args: argparse.Namespace, action: str) -> None:
     if not args.yes:
         where = "the Sandbox" if args.sandbox else "the Live database"
         raise ValueError(f"{action} is destructive on {where}; re-run with --yes")
-
-
-def check_rating(rating: float | None) -> float | None:
-    if rating is None:
-        return None
-    if not 0.5 <= rating <= 5.0 or abs(rating * 2 - round(rating * 2)) > 1e-9:
-        raise ValueError(f"rating must be between 0.5 and 5.0 in steps of 0.5, got {rating}")
-    return rating
 
 
 def resolve_playlist(hub: Hub, ref: str) -> int:

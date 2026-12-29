@@ -935,6 +935,11 @@ def remove_seen_film(conn: sqlite3.Connection, film_id: int) -> bool:
     return conn.execute("DELETE FROM seen_film WHERE film_id = ?", (film_id,)).rowcount == 1
 
 
+def session_answer_status(conn: sqlite3.Connection, film_id: int) -> str | None:
+    row = conn.execute("SELECT status FROM seen_session_answer WHERE film_id = ?", (film_id,)).fetchone()
+    return row["status"] if row is not None else None
+
+
 def record_session_answer(conn: sqlite3.Connection, film_id: int, status: str, now: str) -> None:
     conn.execute(
         """INSERT INTO seen_session_answer (film_id, status, answered_at) VALUES (?, ?, ?)

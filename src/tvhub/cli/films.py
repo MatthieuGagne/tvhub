@@ -6,7 +6,7 @@ import json
 from .. import seen_session, wiring
 from ..backfill import backfill_posters, backfill_tmdb
 from ..config import Config
-from .common import check_rating, year_str
+from .common import year_str
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -19,7 +19,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     posters.set_defaults(func=_backfill_posters)
     candidates = fsub.add_parser("seen-candidates", help="list unseen film candidates as JSON")
     candidates.add_argument("--genre", help="TMDB genre name")
-    candidates.add_argument("--decade", type=int, help="starting year of the decade (e.g. 1980)")
+    candidates.add_argument("--decade", type=int, help="any year in the decade (1985 means the 1980s)")
     candidates.add_argument("--person", help="cast or crew name")
     candidates.add_argument("--limit", type=int, default=50, help="maximum number of candidates")
     candidates.set_defaults(func=_seen_candidates)
@@ -84,10 +84,9 @@ def _seen_candidates(config: Config, args: argparse.Namespace) -> None:
 
 
 def _answer(config: Config, args: argparse.Namespace) -> None:
-    rating = check_rating(args.rating)
     hub = wiring.hub(config, sandbox=args.sandbox)
     result = hub.answer_seen(
-        args.tmdb_id, args.status, rating=rating, review=args.review, liked=args.liked,
+        args.tmdb_id, args.status, rating=args.rating, review=args.review, liked=args.liked,
     )
     if result["status"] == "want":
         result["playlist"] = seen_session.WANT_PLAYLIST

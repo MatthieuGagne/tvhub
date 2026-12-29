@@ -28,8 +28,8 @@ def _discover(
         person_id = tmdb.search_person(person)
         if person_id is None:
             raise ValueError(f"no person found on TMDB for {person!r}")
-    year_from = decade
-    year_to = decade + 9 if decade is not None else None
+    year_from = decade - decade % 10 if decade is not None else None
+    year_to = year_from + 9 if year_from is not None else None
     skipped = set(excluded_tmdb)
     picked: list[tuple[int, str, int | None]] = []
     for page in range(1, DISCOVER_PAGES + 1):
@@ -73,7 +73,9 @@ def candidates(
     if genre_key is None and decade is None and person is None:
         pool = build_pool(tmdb, library.seed_films(conn)[:SEED_LIMIT], excluded_tmdb, excluded_titles)
         if pool is None:
-            raise TmdbError("TMDB unavailable")
+            raise TmdbError(
+                "TMDB request failed while picking candidates; try again or pass --genre/--decade/--person"
+            )
         picked = [(c.tmdb_id, c.title, c.year) for c in pool[:limit]]
     else:
         genre_id = GENRES[genre_key] if genre_key is not None else None
