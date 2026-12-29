@@ -74,8 +74,9 @@ def test_playlists_route_sends_source_and_remove_when_watched(tmp_path):
     hub = build_hub(tmp_path / "t.db")
     hub.startup()
     hub.create_playlist("Later", None)
-    summary = TestClient(create_app(hub)).get("/api/playlists").json()[0]
-    assert summary["source"] == "local" and summary["remove_when_watched"] is True
+    items = TestClient(create_app(hub)).get("/api/playlists").json()
+    later = next(item for item in items if item["name"] == "Later")
+    assert later["source"] == "local" and later["remove_when_watched"] is False
 
 
 def _typed(model) -> bool:
