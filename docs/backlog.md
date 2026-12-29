@@ -10,6 +10,8 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #239 Mood filters reject valid multi-genre / country moods | Real moods end in "nothing available" | S | — |
 | #240 Recommended screen doesn't show the mood set when it finishes | Must leave and return to see the set | S | — |
 | #234 Mood anchors resolve to the first TMDB search hit | Wrong anchor skews the whole mood | S | — |
+| **Dev safety** ||||
+| #246 Tests can load and print the real API token from .env | Leaked the token in test output twice; one autouse fixture | S | — |
 | **Architecture: deepen shallow modules** (review 2026-12-28) ||||
 | #210 Typed API response shapes shared with the frontend | Responses are raw rows retyped by hand in `api.ts`; drift already filed in #116 | M | — |
 | #227 Attach JustWatch hint on existing TMDB row | Deferred minor from #209; decide whether resolve_tmdb should attach a missing hint | S | — |
