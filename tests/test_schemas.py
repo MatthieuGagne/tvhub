@@ -7,7 +7,7 @@ from hubs import build_hub
 from tvhub import identity
 from tvhub.api import create_app
 from tvhub.models import LogRequest
-from tvhub.schemas import DiaryEntry
+from tvhub.schemas import DiaryEntry, Session
 
 
 def _row(**values) -> sqlite3.Row:
@@ -56,3 +56,14 @@ def test_film_slug_is_nullable():
     film = Film.from_row(_row(id=1, title="X", year=None, poster_url=None, runtime=None, director=None,
                               tmdb_id=None, justwatch_id=None, letterboxd_slug=None))
     assert film.letterboxd_slug is None
+
+
+SESSION = dict(
+    id=1, film_id=2, service_id=None, plan="open", status="playing", started_at="t", last_position_s=None,
+    duration_s=None, launch_check="pending", diary_entry_id=None, manual=1, title="X", poster_url=None,
+    backdrop_url=None, year=None, runtime=None, channel_id=None,
+)
+
+
+def test_session_manual_is_bool():
+    assert Session.from_row(_row(**SESSION)).manual is True

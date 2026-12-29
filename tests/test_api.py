@@ -182,7 +182,7 @@ def test_play_returns_before_prime_post_launch_finishes(tmp_path: Path) -> None:
         assert r.status_code == 200
         # The response arrives while the post-launch settle sleep is still blocking the background task.
         assert settle_started.wait(2)
-        assert hub.session(r.json()["session_id"])["launch_check"] == "pending"
+        assert hub.session(r.json()["session_id"]).launch_check == "pending"
     finally:
         release.set()
         server.should_exit = True

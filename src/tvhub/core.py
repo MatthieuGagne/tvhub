@@ -47,6 +47,7 @@ from .resolver import (
 from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError
 from .schemas import (
+    CurrentSessions,
     DiaryEntry,
     DiaryPage,
     Film,
@@ -55,10 +56,13 @@ from .schemas import (
     FilmSimilar,
     LogResult,
     MyEntry,
+    OpenSession,
     Plan,
     RentalOffer as RentalOfferSchema,
     SearchHit as SearchHitSchema,
     SearchPage,
+    Session,
+    SessionLibrary,
     WatchOption,
 )
 from .tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbUnavailable, TmdbMovie, poster_url
@@ -498,19 +502,21 @@ class Hub:
 
     def record_launch_check(
         self, session_id: int, ok: bool, position_s: int | None, duration_s: int | None, link_source: str | None
-    ) -> dict:
-        return self._playback.record_launch_check(session_id, ok, position_s, duration_s, link_source)
+    ) -> Session:
+        return Session.model_validate(
+            self._playback.record_launch_check(session_id, ok, position_s, duration_s, link_source)
+        )
 
     # --- sessions ------------------------------------------------------------
 
-    def session(self, session_id: int) -> dict:
+    def session(self, session_id: int) -> Session:
         with self._db() as conn:
             row = library.get_session(conn, session_id)
         if row is None:
             raise NotFound(f"session {session_id}")
-        return dict(row)
+        return Session.from_row(row)
 
-    def current_sessions(self) -> dict:
+    def current_sessions(self) -> CurrentSessions:
         """The open session to match or close out, and the films left unfinished to resume."""
         film = None
         with self._db() as conn:
@@ -523,16 +529,20 @@ class Hub:
                 )
             open_session = None
             if open_row is not None:
-                open_session = dict(open_row)
-                open_session["library"] = {
-                    "my_entry": _my_entry(library.latest_diary_entry(conn, open_row["film_id"])),
-                    "playlists": library.film_playlist_names(conn, open_row["film_id"]),
-                }
+                open_session = OpenSession(
+                    **Session.from_row(open_row).model_dump(),
+                    library=SessionLibrary(
+                        my_entry=_my_entry(library.latest_diary_entry(conn, open_row["film_id"])),
+                        playlists=library.film_playlist_names(conn, open_row["film_id"]),
+                    ),
+                )
                 if open_row["backdrop_url"] is None:
                     film = library.get_film(conn, open_row["film_id"])
         if film is not None and film["backdrop_url"] is None and film["tmdb_id"] is not None:
-            open_session["backdrop_url"] = self._fetch_backdrop(film["id"], film["tmdb_id"])
-        return {"open": open_session, "continue_watching": [dict(r) for r in keep]}
+            open_session.backdrop_url = self._fetch_backdrop(film["id"], film["tmdb_id"])
+        return CurrentSessions(
+            open=open_session, continue_watching=[Session.from_row(r) for r in keep]
+        )
 
     def _fetch_backdrop(self, film_id: int, tmdb_id: int) -> str | None:
         """First time a film without a stored backdrop is the open session (#171): fetch and store its details.
@@ -576,7 +586,7 @@ class Hub:
             library.set_film_youtube_rental(conn, film["id"], video_id, self.now())
         return video_id
 
-    def attach(self, film_id: int, channel_id: str) -> dict:
+    def attach(self, film_id: int, channel_id: str) -> Session:
         """Record that `film_id` is what the TV shows on `channel_id`, which tvhub did not launch.
 
         The channel may be any Roku app: a known service (subscribed or not) links to it, an untracked
@@ -596,7 +606,7 @@ class Hub:
             library.set_launch_check(conn, session_id, "ok")  # nothing was launched, so nothing to verify
         return self.session(session_id)
 
-    def record_progress(self, session_id: int, position_s: int | None, duration_s: int | None) -> dict:
+    def record_progress(self, session_id: int, position_s: int | None, duration_s: int | None) -> Session:
         with self._db() as conn:
             self._open_session(conn, session_id)
             library.update_session_progress(conn, session_id, position_s, duration_s)
@@ -610,7 +620,7 @@ class Hub:
             raise Conflict(f"session {session_id} is already {row['status']}")
         return row
 
-    def close(self, session_id: int, status: Literal["unfinished", "not_watched"]) -> dict:
+    def close(self, session_id: int, status: Literal["unfinished", "not_watched"]) -> Session:
         with self._db() as conn:
             self._open_session(conn, session_id)
             library.close_session(conn, session_id, status, self.now())

@@ -25,7 +25,7 @@ from tvhub.models import LogRequest, RentalOffer, SearchHit, StreamOffer, YouTub
 from tvhub.pluto import Pluto
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
-from tvhub.schemas import MyEntry, RentalOffer as RentalOfferSchema
+from tvhub.schemas import CurrentSessions, MyEntry, RentalOffer as RentalOfferSchema, SessionLibrary
 from tvhub.tmdb import TmdbDetails
 from tvhub.youtube import YOUTUBE_MOVIES_CHANNEL
 
@@ -396,7 +396,7 @@ def test_play_deep_link_launches_and_creates_session(env) -> None:
     assert fake.calls == [("POST", "/launch/41468?contentId=675222&mediaType=movie")]
     assert sleeps == []
     s = hub.session(launch.session_id)
-    assert (s["status"], s["launch_check"], s["plan"], s["film_id"]) == ("playing", "pending", "deep_link", fid)
+    assert (s.status, s.launch_check, s.plan, s.film_id) == ("playing", "pending", "deep_link", fid)
 
 
 def test_play_open_has_no_keypress(env) -> None:
@@ -463,7 +463,7 @@ def test_play_shudder_deep_link_launches_film_directly(tmp_path: Path) -> None:
     assert launch.plan.kind == "deep_link"
     assert fake.calls == [("POST", "/launch/59997?contentId=826433&mediaType=movie")]
     s = hub.session(launch.session_id)
-    assert (s["status"], s["launch_check"], s["plan"], s["film_id"]) == ("playing", "pending", "deep_link", fid)
+    assert (s.status, s.launch_check, s.plan, s.film_id) == ("playing", "pending", "deep_link", fid)
 
 
 class StubPluto(Pluto):
@@ -543,7 +543,7 @@ def test_verify_launch_success_records_progress(env) -> None:
     assert launch.finish() is True
     assert sleeps[-1] == VERIFY_DELAY_S
     s = hub.session(launch.session_id)
-    assert (s["launch_check"], s["last_position_s"], s["duration_s"]) == ("ok", 5, 5760)
+    assert (s.launch_check, s.last_position_s, s.duration_s) == ("ok", 5, 5760)
 
 
 def test_verify_launch_failure_when_tv_left_the_app(env) -> None:
@@ -551,7 +551,7 @@ def test_verify_launch_failure_when_tv_left_the_app(env) -> None:
     launch = hub.start(FilmTarget(film_id(hub), "tubi", "deep_link"))
     fake.active = None
     assert launch.finish() is False
-    assert hub.session(launch.session_id)["launch_check"] == "failed"
+    assert hub.session(launch.session_id).launch_check == "failed"
 
 
 def test_verify_launch_failure_when_tv_unreachable(env) -> None:
@@ -559,16 +559,16 @@ def test_verify_launch_failure_when_tv_unreachable(env) -> None:
     launch = hub.start(FilmTarget(film_id(hub), "tubi", "deep_link"))
     fake.down = True
     assert launch.finish() is False
-    assert hub.session(launch.session_id)["launch_check"] == "failed"
+    assert hub.session(launch.session_id).launch_check == "failed"
 
 
 def test_close_session(env) -> None:
     hub, *_ = env
-    assert hub.current_sessions()["open"] is None
+    assert hub.current_sessions().open is None
     session_id = start_session(hub, film_id(hub))
-    assert hub.current_sessions()["open"]["id"] == session_id
-    assert hub.close(session_id, "unfinished")["status"] == "unfinished"
-    assert hub.current_sessions()["open"] is None
+    assert hub.current_sessions().open.id == session_id
+    assert hub.close(session_id, "unfinished").status == "unfinished"
+    assert hub.current_sessions().open is None
     with pytest.raises(Conflict):
         hub.close(session_id, "not_watched")
     with pytest.raises(NotFound):
@@ -577,33 +577,33 @@ def test_close_session(env) -> None:
 
 def test_current_sessions_open_and_continue_watching(env) -> None:
     hub, *_ = env
-    assert hub.current_sessions() == {"open": None, "continue_watching": []}
+    assert hub.current_sessions() == CurrentSessions(open=None, continue_watching=[])
     session_id = start_session(hub, film_id(hub))
     current = hub.current_sessions()
-    assert current["continue_watching"] == []
-    assert (current["open"]["id"], current["open"]["year"], current["open"]["channel_id"]) == (session_id, 1968, "41468")
+    assert current.continue_watching == []
+    assert (current.open.id, current.open.year, current.open.channel_id) == (session_id, 1968, "41468")
     with hub.database.connect() as conn:
         runtime = library.get_film(conn, film_id(hub))["runtime"]
-    assert "runtime" in current["open"]
-    assert current["open"]["runtime"] == runtime
+    assert "runtime" in current.open.model_dump()
+    assert current.open.runtime == runtime
     hub.close(session_id, "unfinished")
-    assert hub.current_sessions() == {"open": None, "continue_watching": [hub.session(session_id)]}
+    assert hub.current_sessions() == CurrentSessions(open=None, continue_watching=[hub.session(session_id)])
 
 
 def test_current_sessions_open_carries_library_state(env) -> None:
     hub, *_ = env
     fid = film_id(hub)
     hub.start(FilmTarget(fid, "tubi", "open"))
-    assert hub.current_sessions()["open"]["library"] == {"my_entry": None, "playlists": []}
+    assert hub.current_sessions().open.library == SessionLibrary(my_entry=None, playlists=[])
     with hub.database.connect() as conn:
         library.add_diary_entry(
             conn, fid, LogRequest(date(2026, 12, 1), rating=4.5, liked=True, review="Great"), "app"
         )
         library.add_playlist_entry(conn, library.local_playlist_id(conn, "Watchlist"), fid, hub.now())
-    assert hub.current_sessions()["open"]["library"] == {
-        "my_entry": MyEntry(watched_date="2026-12-01", rating=4.5, liked=True, review_text="Great"),
-        "playlists": ["Watchlist"],
-    }
+    assert hub.current_sessions().open.library == SessionLibrary(
+        my_entry=MyEntry(watched_date="2026-12-01", rating=4.5, liked=True, review_text="Great"),
+        playlists=["Watchlist"],
+    )
 
 
 def test_current_sessions_keeps_only_two_continue_watching(env) -> None:
@@ -620,12 +620,12 @@ def test_current_sessions_keeps_only_two_continue_watching(env) -> None:
             sessions.append(sid)
     current = hub.current_sessions()
     # equal timestamps, so most-recent-first is highest id: sessions[2] then sessions[1]
-    assert [s["id"] for s in current["continue_watching"]] == [sessions[2], sessions[1]]
+    assert [s.id for s in current.continue_watching] == [sessions[2], sessions[1]]
     # the oldest film's unfinished session is deleted, not just hidden
     with pytest.raises(NotFound):
         hub.session(sessions[0])
-    assert hub.session(sessions[1])["status"] == "unfinished"
-    assert hub.session(sessions[2])["status"] == "unfinished"
+    assert hub.session(sessions[1]).status == "unfinished"
+    assert hub.session(sessions[2]).status == "unfinished"
 
 
 def test_attach_creates_open_session_and_closes_previous(env) -> None:
@@ -634,12 +634,12 @@ def test_attach_creates_open_session_and_closes_previous(env) -> None:
     earlier = start_session(hub, fid)
     fake.calls.clear()
     session = hub.attach(fid, "13")  # Prime Video's channel
-    assert (session["service_id"], session["plan"], session["launch_check"], session["status"]) == (
+    assert (session.service_id, session.plan, session.launch_check, session.status) == (
         "prime", "open", "ok", "playing",
     )
-    assert (session["manual"], hub.session(earlier)["manual"]) == (1, 0)
-    assert hub.session(earlier)["status"] == "unfinished"
-    assert hub.current_sessions()["open"]["id"] == session["id"]
+    assert (session.manual, hub.session(earlier).manual) == (True, False)
+    assert hub.session(earlier).status == "unfinished"
+    assert hub.current_sessions().open.id == session.id
     assert fake.calls == []  # attaching never talks to the TV
 
 
@@ -649,17 +649,17 @@ def test_attach_rejects_unknown_film_and_links_known_channel(env) -> None:
         hub.attach(999, "13")
     # Disney+ is known but not subscribed: it still links, unlike an untracked app.
     session = hub.attach(film_id(hub), "291097")
-    assert (session["service_id"], session["channel_id"]) == ("disney", "291097")
+    assert (session.service_id, session.channel_id) == ("disney", "291097")
     # An app tvhub does not track stores only its channel, with no service.
     untracked = hub.attach(film_id(hub), "999999")
-    assert (untracked["service_id"], untracked["channel_id"]) == (None, "999999")
+    assert (untracked.service_id, untracked.channel_id) == (None, "999999")
 
 
 def test_record_progress(env) -> None:
     hub, *_ = env
     session_id = start_session(hub, film_id(hub))
     s = hub.record_progress(session_id, 600, 5400)
-    assert (s["last_position_s"], s["duration_s"]) == (600, 5400)
+    assert (s.last_position_s, s.duration_s) == (600, 5400)
     with pytest.raises(NotFound):
         hub.record_progress(999, 1, 2)
     hub.close(session_id, "unfinished")
@@ -678,7 +678,7 @@ def test_log_saves_to_diary_and_finishes_session(env) -> None:
     assert [args[0] for args in runner.calls[calls_before:]] == ["log"]
     assert hub.letterboxd_status()["counts"]["synced"] == 1
     s = hub.session(session_id)
-    assert (s["status"], s["diary_entry_id"]) == ("finished", result.diary_entry_id)
+    assert (s.status, s.diary_entry_id) == ("finished", result.diary_entry_id)
     with hub.database.connect() as conn:
         seen = conn.execute("SELECT source FROM seen_film WHERE film_id = ?", (fid,)).fetchone()
     assert seen["source"] == "diary"
@@ -694,10 +694,10 @@ def test_log_closes_earlier_unfinished_sessions(env) -> None:
     hub.close(earlier, "unfinished")
     later = start_session(hub, fid)
     result = hub.log(later, LogRequest(date(2026, 12, 16)))
-    assert hub.session(earlier)["status"] == "finished"
-    assert hub.session(earlier)["diary_entry_id"] is None  # one entry, only on the logged session
-    assert hub.session(later)["diary_entry_id"] == result.diary_entry_id
-    assert hub.current_sessions()["continue_watching"] == []
+    assert hub.session(earlier).status == "finished"
+    assert hub.session(earlier).diary_entry_id is None  # one entry, only on the logged session
+    assert hub.session(later).diary_entry_id == result.diary_entry_id
+    assert hub.current_sessions().continue_watching == []
     assert len(hub.diary().items) == 1
 
 
@@ -707,8 +707,8 @@ def test_log_finishes_other_playing_session_of_the_same_film(env) -> None:
     target = start_session(hub, fid)
     other = start_session(hub, fid)
     hub.log(target, LogRequest(date(2026, 12, 16)))
-    assert hub.session(other)["status"] == "finished"
-    assert hub.session(other)["diary_entry_id"] is None
+    assert hub.session(other).status == "finished"
+    assert hub.session(other).diary_entry_id is None
 
 
 def test_log_film_triggers_sync_inline_by_default(env) -> None:
@@ -761,7 +761,7 @@ def test_play_returns_before_prime_post_launch_steps(tmp_path: Path) -> None:
     assert launch.finish is not None
     assert fake.calls == [("POST", f"/launch/13?contentId={PRIME_GTI}&mediaType=movie")]
     assert sleeps == []
-    assert hub.session(launch.session_id)["launch_check"] == "pending"
+    assert hub.session(launch.session_id).launch_check == "pending"
     launch.finish()
     assert f"/keypress/{rule_for('prime').post_launch_key}" in [path for _, path in fake.calls]
 
@@ -981,7 +981,7 @@ def test_play_prime_skips_key_when_channel_never_activates(tmp_path: Path, caplo
     assert sleeps == [POST_LAUNCH_POLL_INTERVAL_S] * round(
         POST_LAUNCH_CHANNEL_TIMEOUT_S / POST_LAUNCH_POLL_INTERVAL_S
     ) + [VERIFY_DELAY_S]
-    assert hub.session(launch.session_id)["status"] == "playing"
+    assert hub.session(launch.session_id).status == "playing"
     assert "skipping key Select" in caplog.text
 
 
@@ -992,7 +992,7 @@ def test_verify_launch_accepts_none_duration(env) -> None:
     assert launch.finish() is True
     assert sleeps[-1] == VERIFY_DELAY_S
     s = hub.session(launch.session_id)
-    assert (s["launch_check"], s["last_position_s"], s["duration_s"]) == ("ok", 5, None)
+    assert (s.launch_check, s.last_position_s, s.duration_s) == ("ok", 5, None)
 
 
 def test_tv_status(env) -> None:
@@ -1128,7 +1128,7 @@ def test_film_details_store_backdrop(tmp_path: Path) -> None:
     with_backdrop(hub)
     hub.start(FilmTarget(film_id(hub), "tubi", "open"))
     hub.tmdb.calls.clear()
-    assert hub.current_sessions()["open"]["backdrop_url"] == TMDB_BACKDROP
+    assert hub.current_sessions().open.backdrop_url == TMDB_BACKDROP
     assert hub.tmdb.calls == []
 
 
@@ -1138,8 +1138,8 @@ def test_current_sessions_fetches_missing_backdrop_once(tmp_path: Path) -> None:
     hub.start(FilmTarget(film_id(hub), "tubi", "open"))
     forget_backdrop(hub)
     hub.tmdb.calls.clear()
-    assert hub.current_sessions()["open"]["backdrop_url"] == TMDB_BACKDROP
-    assert hub.current_sessions()["open"]["backdrop_url"] == TMDB_BACKDROP
+    assert hub.current_sessions().open.backdrop_url == TMDB_BACKDROP
+    assert hub.current_sessions().open.backdrop_url == TMDB_BACKDROP
     assert hub.tmdb.calls == ["details"]
 
 
@@ -1148,8 +1148,8 @@ def test_current_sessions_remembers_film_without_backdrop(tmp_path: Path) -> Non
     hub.start(FilmTarget(film_id(hub), "tubi", "open"))
     forget_backdrop(hub)
     hub.tmdb.calls.clear()
-    assert hub.current_sessions()["open"]["backdrop_url"] is None
-    assert hub.current_sessions()["open"]["backdrop_url"] is None
+    assert hub.current_sessions().open.backdrop_url is None
+    assert hub.current_sessions().open.backdrop_url is None
     assert hub.tmdb.calls == ["details"]
 
 
@@ -1159,9 +1159,9 @@ def test_current_sessions_retries_backdrop_after_tmdb_error(tmp_path: Path) -> N
     hub.start(FilmTarget(film_id(hub), "tubi", "open"))
     forget_backdrop(hub)
     hub.tmdb.fail = True
-    assert hub.current_sessions()["open"]["backdrop_url"] is None
+    assert hub.current_sessions().open.backdrop_url is None
     hub.tmdb.fail = False
-    assert hub.current_sessions()["open"]["backdrop_url"] == TMDB_BACKDROP
+    assert hub.current_sessions().open.backdrop_url == TMDB_BACKDROP
 
 
 def test_current_sessions_remembers_film_unknown_to_tmdb(tmp_path: Path) -> None:
@@ -1171,6 +1171,6 @@ def test_current_sessions_remembers_film_unknown_to_tmdb(tmp_path: Path) -> None
     forget_backdrop(hub)
     del hub.tmdb.movies[SEED_TMDB]  # TMDB 404: not found
     hub.tmdb.calls.clear()
-    assert hub.current_sessions()["open"]["backdrop_url"] is None
-    assert hub.current_sessions()["open"]["backdrop_url"] is None
+    assert hub.current_sessions().open.backdrop_url is None
+    assert hub.current_sessions().open.backdrop_url is None
     assert hub.tmdb.calls == ["details"]

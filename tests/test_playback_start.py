@@ -52,9 +52,9 @@ def test_start_film_local_launches_creates_session_and_finish_verifies(tmp_path:
     assert launch.session_id is not None
     assert launch.action is None
     assert launch.finish is not None
-    assert hub.session(launch.session_id)["launch_check"] == "pending"
+    assert hub.session(launch.session_id).launch_check == "pending"
     assert launch.finish() is True
-    assert hub.session(launch.session_id)["launch_check"] == "ok"
+    assert hub.session(launch.session_id).launch_check == "ok"
 
 
 def test_start_film_remote_returns_action_with_timings(tmp_path: Path) -> None:
@@ -75,7 +75,7 @@ def test_start_film_remote_returns_action_with_timings(tmp_path: Path) -> None:
         "player_poll_s": POST_LAUNCH_PLAYER_POLL_S,
     }
     assert launch.session_id is not None
-    assert hub.session(launch.session_id)["launch_check"] == "pending"
+    assert hub.session(launch.session_id).launch_check == "pending"
 
 
 def test_start_toutv_film_remote_creates_session_and_action(tmp_path: Path) -> None:
@@ -88,7 +88,7 @@ def test_start_toutv_film_remote_creates_session_and_action(tmp_path: Path) -> N
     assert launch.action["post_launch"] is None
     assert launch.action["verify_delay_s"] == VERIFY_DELAY_S
     assert fake.calls == []
-    assert hub.session(launch.session_id)["service_id"] == "toutv"
+    assert hub.session(launch.session_id).service_id == "toutv"
 
 
 def test_start_toutv_series_has_no_session(tmp_path: Path) -> None:

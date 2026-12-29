@@ -57,12 +57,12 @@ def _play(config: Config, args: argparse.Namespace) -> None:
 
 
 def _prompt(config: Config, args: argparse.Namespace) -> None:
-    session = wiring.hub(config, sandbox=args.sandbox).current_sessions()["open"]
+    session = wiring.hub(config, sandbox=args.sandbox).current_sessions().open
     if session is None:
         print("no open session")
         return
-    print(f"session {session['id']}: {session['title']} started {session['started_at']} "
-          f"(launch_check={session['launch_check']}, position={session['last_position_s']}/{session['duration_s']})")
+    print(f"session {session.id}: {session.title} started {session.started_at} "
+          f"(launch_check={session.launch_check}, position={session.last_position_s}/{session.duration_s})")
 
 
 def _log(config: Config, args: argparse.Namespace) -> None:
@@ -74,4 +74,4 @@ def _log(config: Config, args: argparse.Namespace) -> None:
 
 def _close(config: Config, args: argparse.Namespace) -> None:
     session = wiring.hub(config, sandbox=args.sandbox).close(args.session_id, args.status)
-    print(f"session {session['id']}: {session['status']}")
+    print(f"session {session.id}: {session.status}")

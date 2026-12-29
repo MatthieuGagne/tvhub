@@ -164,3 +164,65 @@ class FilmSimilar(Schema):
     seen: bool
     similar: list[SimilarFilm]
     loved: list[LovedFilm]
+
+
+class Session(Schema):
+    id: int
+    film_id: int
+    service_id: str | None
+    plan: str
+    status: Literal["playing", "finished", "unfinished", "not_watched"]
+    started_at: str
+    last_position_s: int | None
+    duration_s: int | None
+    launch_check: Literal["pending", "ok", "failed"]
+    diary_entry_id: int | None
+    manual: bool
+    title: str
+    poster_url: str | None
+    backdrop_url: str | None
+    year: int | None
+    runtime: int | None
+    channel_id: str | None
+
+
+class SessionLibrary(Schema):
+    my_entry: MyEntry | None
+    playlists: list[str]
+
+
+class OpenSession(Session):
+    library: SessionLibrary
+
+
+class CurrentSessions(Schema):
+    open: OpenSession | None
+    continue_watching: list[Session]
+
+
+class PostLaunch(Schema):
+    key: str
+    settle_s: float
+    attempts: int
+    retry_s: float
+
+
+class EcpAction(Schema):
+    channel_id: str
+    params: dict[str, str] | None
+    post_launch: PostLaunch | None
+    verify_delay_s: float | None
+    channel_timeout_s: float
+    channel_poll_s: float
+    player_poll_s: float
+
+
+class LaunchResult(Schema):
+    plan: Plan
+    session_id: int | None
+    action: EcpAction | None
+
+    @classmethod
+    def from_launch(cls, launch: Any) -> Self:
+        return cls(plan=Plan.model_validate(launch.plan), session_id=launch.session_id,
+                   action=None if launch.action is None else EcpAction.model_validate(launch.action))

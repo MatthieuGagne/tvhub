@@ -115,7 +115,7 @@ def test_play_cli_direct_launches_and_verifies(tmp_path: Path, monkeypatch, caps
     main(["--config", str(config), "--sandbox", "play", "tmdb:10331"])
     assert "playing ✓" in capsys.readouterr().out
     assert ("POST", "/launch/41468?contentId=675222&mediaType=movie") in fake.calls
-    assert hub.current_sessions()["open"]["launch_check"] == "ok"
+    assert hub.current_sessions().open.launch_check == "ok"
 
 
 def test_play_cli_remote_does_not_touch_the_tv_or_record_a_check(
@@ -127,4 +127,4 @@ def test_play_cli_remote_does_not_touch_the_tv_or_record_a_check(
     out = capsys.readouterr().out
     assert "remote" in out and "phone" in out
     assert fake.calls == []
-    assert hub.current_sessions()["open"]["launch_check"] == "pending"
+    assert hub.current_sessions().open.launch_check == "pending"

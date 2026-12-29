@@ -20,13 +20,16 @@ from .models import LogRequest
 from .playback import FilmTarget, Launch, TouTvTarget, YouTubeTarget
 from .roku import RokuControlDisabled, RokuError, RokuUnreachable
 from .schemas import (
+    CurrentSessions,
     DiaryDeleted,
     DiaryEntry,
     DiaryPage,
     FilmDetail,
     FilmSimilar,
+    LaunchResult,
     LogResult,
     SearchPage,
+    Session,
 )
 from .tmdb import TmdbError, TmdbNotFound, TmdbUnavailable
 from .toutv import TouTvError
@@ -39,10 +42,10 @@ def _page_limit(limit: int | None, maximum: int) -> int:
     return min(max(limit, 1), maximum)
 
 
-def _launch_response(launch: Launch, background: BackgroundTasks) -> dict:
+def _launch_response(launch: Launch, background: BackgroundTasks) -> LaunchResult:
     if launch.finish is not None:
         background.add_task(launch.finish)
-    return {"plan": launch.plan, "session_id": launch.session_id, "action": launch.action}
+    return LaunchResult.from_launch(launch)
 
 
 class PlayBody(BaseModel):
@@ -213,21 +216,21 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.search_paged(q, cursor, _page_limit(limit, 50))
 
     @app.post("/api/films/{film_id}/play")
-    def play(film_id: int, body: PlayBody, background: BackgroundTasks) -> dict:
+    def play(film_id: int, body: PlayBody, background: BackgroundTasks) -> LaunchResult:
         return _launch_response(
             hub.start(FilmTarget(film_id, body.service_id, body.kind)), background
         )
 
     @app.get("/api/sessions/current")
-    def current_sessions() -> dict:
+    def current_sessions() -> CurrentSessions:
         return hub.current_sessions()
 
     @app.get("/api/sessions/{session_id}")
-    def session(session_id: int) -> dict:
+    def session(session_id: int) -> Session:
         return hub.session(session_id)
 
     @app.post("/api/sessions/{session_id}/launch-check")
-    def launch_check(session_id: int, body: LaunchCheckBody) -> dict:
+    def launch_check(session_id: int, body: LaunchCheckBody) -> Session:
         return hub.record_launch_check(session_id, body.ok, body.position_s, body.duration_s, body.link_source)
 
     @app.post("/api/sessions/{session_id}/log")
@@ -239,15 +242,15 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.log_film(film_id, body.to_request())
 
     @app.post("/api/sessions/{session_id}/close")
-    def close(session_id: int, body: CloseBody) -> dict:
+    def close(session_id: int, body: CloseBody) -> Session:
         return hub.close(session_id, body.status)
 
     @app.post("/api/sessions/attach")
-    def attach(body: AttachBody) -> dict:
+    def attach(body: AttachBody) -> Session:
         return hub.attach(body.film_id, body.channel_id)
 
     @app.post("/api/sessions/{session_id}/progress")
-    def progress(session_id: int, body: ProgressBody) -> dict:
+    def progress(session_id: int, body: ProgressBody) -> Session:
         return hub.record_progress(session_id, body.position_s, body.duration_s)
 
     @app.get("/api/playlists")
@@ -355,7 +358,7 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     @app.post("/api/toutv/titles/{kind}/{slug}/launch")
     def toutv_launch(
         kind: Literal["film", "serie"], slug: str, background: BackgroundTasks
-    ) -> dict:
+    ) -> LaunchResult:
         return _launch_response(hub.start(TouTvTarget(kind, slug)), background)
 
     @app.get("/api/youtube/search")
@@ -363,7 +366,7 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         return hub.youtube_search(q, cursor, _page_limit(limit, 50))
 
     @app.post("/api/youtube/videos/{video_id}/launch")
-    def youtube_launch(video_id: str, background: BackgroundTasks) -> dict:
+    def youtube_launch(video_id: str, background: BackgroundTasks) -> LaunchResult:
         return _launch_response(hub.start(YouTubeTarget(video_id)), background)
 
     @app.get("/api/devices")
