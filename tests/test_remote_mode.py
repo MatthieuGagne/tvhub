@@ -28,7 +28,7 @@ AUTH = {"Authorization": "Bearer tok"}
 def film_id(hub: Hub) -> int:
     """Seeded NOTLD, looked up once so its JustWatch links (and deep links) exist."""
     seed_slug(hub)
-    return hub.film_detail("tmdb:10331")["film"]["id"]
+    return hub.film_detail("tmdb:10331").film.id
 
 
 def make_hub(tmp_path: Path, fake: FakeRoku, mode: str, services: list[str] | None = None) -> Hub:

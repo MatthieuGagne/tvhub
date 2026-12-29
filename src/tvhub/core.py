@@ -46,7 +46,21 @@ from .resolver import (
 )
 from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError
-from .schemas import DiaryEntry, DiaryPage, LogResult, MyEntry
+from .schemas import (
+    DiaryEntry,
+    DiaryPage,
+    Film,
+    FilmDetail,
+    FilmDetails,
+    FilmSimilar,
+    LogResult,
+    MyEntry,
+    Plan,
+    RentalOffer as RentalOfferSchema,
+    SearchHit as SearchHitSchema,
+    SearchPage,
+    WatchOption,
+)
 from .tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbUnavailable, TmdbMovie, poster_url
 from .toutv import TouTv, TouTvError
 from .sync import Sync
@@ -296,14 +310,14 @@ class Hub:
         hits, _, _ = self._search(query, first=10, after=None)
         return hits
 
-    def search_paged(self, query: str, cursor: str | None = None, limit: int = 30) -> dict:
+    def search_paged(self, query: str, cursor: str | None = None, limit: int = 30) -> SearchPage:
         hits, has_more, end_cursor = self._search(query, first=limit, after=cursor)
-        return {
-            "items": [asdict(h) for h in hits],
-            "has_more": has_more,
-            "next": end_cursor,
-            "total": None,
-        }
+        return SearchPage(
+            items=[SearchHitSchema.model_validate(h) for h in hits],
+            has_more=has_more,
+            next=end_cursor,
+            total=None,
+        )
 
     def _search(self, query: str, first: int, after: str | None) -> tuple[list[SearchHit], bool, str | None]:
         query = query.strip()
@@ -381,13 +395,13 @@ class Hub:
 
     def film_detail(
         self, ref: str, title: str | None = None, year: int | None = None, justwatch_id: str | None = None
-    ) -> dict:
+    ) -> FilmDetail:
         return self.film(self.resolve_ref(ref, title, year, justwatch_id))
 
-    def similar(self, film_id: int) -> dict:
-        return self.similar_service.for_film(film_id)
+    def similar(self, film_id: int) -> FilmSimilar:
+        return FilmSimilar.model_validate(self.similar_service.for_film(film_id))
 
-    def film(self, film_id: int) -> dict:
+    def film(self, film_id: int) -> FilmDetail:
         with self._db() as conn:
             row = library.get_film(conn, film_id)
             if row is None:
@@ -459,21 +473,23 @@ class Hub:
             entry = library.latest_diary_entry(conn, film_id)
         # Rent/buy only shows when none of your services plays the film, so only then spend YouTube quota.
         youtube_rental = None if plans else self._youtube_rental(film)
-        return {
-            "film": film,
-            "plans": [asdict(p) for p in plans],
-            "where_to_watch": [asdict(w) for w in where_to_watch(offers, offered, subscribed)],
-            "rentals": [asdict(r) for r in rentals],
-            "youtube_rental": youtube_rental,
-            "details": {
-                "overview": tmdb.overview if tmdb else None,
-                "cast": [name for _, name in tmdb.cast[:CAST_SHOWN]] if tmdb else [],
-                "trailer_key": tmdb.trailer_key if tmdb else None,
-                "french_title": french_title,
+        return FilmDetail(
+            film=Film.from_row(film),
+            plans=[Plan.model_validate(p) for p in plans],
+            where_to_watch=[
+                WatchOption.model_validate(w) for w in where_to_watch(offers, offered, subscribed)
+            ],
+            rentals=[RentalOfferSchema.model_validate(r) for r in rentals],
+            youtube_rental=youtube_rental,
+            details=FilmDetails(
+                overview=tmdb.overview if tmdb else None,
+                cast=[name for _, name in tmdb.cast[:CAST_SHOWN]] if tmdb else [],
+                trailer_key=tmdb.trailer_key if tmdb else None,
+                french_title=french_title,
                 **asdict(jw),
-            },
-            "my_entry": _my_entry(entry),
-        }
+            ),
+            my_entry=_my_entry(entry),
+        )
 
     # --- playback ------------------------------------------------------------
 

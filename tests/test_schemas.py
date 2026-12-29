@@ -47,3 +47,12 @@ def test_diary_route_sends_real_booleans(tmp_path):
                                  review=None, liked=True, rewatch=False, tags=()))
     item = TestClient(create_app(hub)).get("/api/diary").json()["items"][0]
     assert item["liked"] is True and item["rewatch"] is False
+
+
+from tvhub.schemas import Film
+
+
+def test_film_slug_is_nullable():
+    film = Film.from_row(_row(id=1, title="X", year=None, poster_url=None, runtime=None, director=None,
+                              tmdb_id=None, justwatch_id=None, letterboxd_slug=None))
+    assert film.letterboxd_slug is None

@@ -25,7 +25,7 @@ from tvhub.models import LogRequest, RentalOffer, SearchHit, StreamOffer, YouTub
 from tvhub.pluto import Pluto
 from tvhub.resolver import rule_for
 from tvhub.roku import Roku
-from tvhub.schemas import MyEntry
+from tvhub.schemas import MyEntry, RentalOffer as RentalOfferSchema
 from tvhub.tmdb import TmdbDetails
 from tvhub.youtube import YOUTUBE_MOVIES_CHANNEL
 
@@ -89,7 +89,7 @@ def env(tmp_path: Path):
 
 def film_id(hub: Hub) -> int:
     seed_slug(hub)
-    return hub.film_detail(TMDB_REF)["film"]["id"]
+    return hub.film_detail(TMDB_REF).film.id
 
 
 def start_session(hub: Hub, film_id: int, service_id: str = "tubi", kind: str = "open") -> int:
@@ -129,32 +129,32 @@ def test_startup_survives_tv_down_and_crave_has_no_plan(tmp_path: Path) -> None:
     )
     hub.startup()  # must not raise
     seed_slug(hub)
-    services = [p["service_id"] for p in hub.film_detail(TMDB_REF)["plans"]]
+    services = [p.service_id for p in hub.film_detail(TMDB_REF).plans]
     assert services == ["tubi"]  # Crave has no channel id yet, so no plan
 
 
 def test_film_detail_returns_tubi_plan(env) -> None:
     hub, *_ = env
     detail = hub.film_detail(TMDB_REF)
-    assert detail["film"]["title"] == "Night of the Living Dead"
-    assert [(p["service_id"], p["kind"], p["content_id"]) for p in detail["plans"]] == [
+    assert detail.film.title == "Night of the Living Dead"
+    assert [(p.service_id, p.kind, p.content_id) for p in detail.plans] == [
         ("tubi", "deep_link", "675222"), ("prime", "deep_link", PRIME_GTI)
     ]
-    assert detail["where_to_watch"] == [
+    assert [w.model_dump() for w in detail.where_to_watch] == [
         {"service_name": "Tubi", "subscribed": True, "vf": False},
         {"service_name": "Prime Video", "subscribed": True, "vf": False},
         {"service_name": "Crave", "subscribed": False, "vf": False},
         {"service_name": "Netflix", "subscribed": False, "vf": False},
     ]
-    assert (detail["film"]["tmdb_id"], detail["film"]["justwatch_id"]) == (10331, "tm1")
+    assert (detail.film.tmdb_id, detail.film.justwatch_id) == (10331, "tm1")
 
 
 def test_film_detail_drops_stored_auto_link_when_offer_disappears(env) -> None:
     hub, *_ = env
-    assert [p["service_id"] for p in hub.film_detail(TMDB_REF)["plans"]][:1] == ["tubi"]
+    assert [p.service_id for p in hub.film_detail(TMDB_REF).plans][:1] == ["tubi"]
     hub.justwatch.offer_list = [o for o in hub.justwatch.offer_list if o.service_id != "tubitv"]
     expire_film_offers(hub)
-    assert "tubi" not in [p["service_id"] for p in hub.film_detail(TMDB_REF)["plans"]]
+    assert "tubi" not in [p.service_id for p in hub.film_detail(TMDB_REF).plans]
 
 
 def test_film_detail_keeps_manual_link_without_offer(env) -> None:
@@ -168,8 +168,8 @@ def test_film_detail_keeps_manual_link_without_offer(env) -> None:
     conn.close()
     hub.justwatch.offer_list = []
     expire_film_offers(hub)
-    plans = hub.film_detail(TMDB_REF)["plans"]
-    assert [(p["service_id"], p["link_source"], p["content_id"]) for p in plans] == [("tubi", "manual", "999")]
+    plans = hub.film_detail(TMDB_REF).plans
+    assert [(p.service_id, p.link_source, p.content_id) for p in plans] == [("tubi", "manual", "999")]
 
 
 TMDB_POSTER = "https://image.tmdb.org/t/p/w342/notld.jpg"
@@ -201,7 +201,7 @@ def test_film_detail_replaces_justwatch_poster_with_tmdb(tmp_path: Path) -> None
     fid = seed_slug(hub)
     with hub.database.connect() as conn:
         library.set_film_poster(conn, fid, "https://images.justwatch.com/poster/1/s332/notld.jpg")
-    assert hub.film_detail(TMDB_REF)["film"]["poster_url"] == TMDB_POSTER
+    assert hub.film_detail(TMDB_REF).film.poster_url == TMDB_POSTER
     with hub.database.connect() as conn:
         assert library.get_film(conn, fid)["poster_url"] == TMDB_POSTER
 
@@ -231,10 +231,10 @@ def test_film_offer_cache_skips_justwatch_and_round_trips(env) -> None:
     first = hub.film_detail(TMDB_REF)
     second = hub.film_detail(TMDB_REF)
     assert hub.justwatch.title_calls == ["tm1"]
-    assert second["plans"] == first["plans"]
-    assert second["where_to_watch"] == first["where_to_watch"]
-    assert second["details"] == first["details"]
-    assert second["details"]["genres"] == ("Horror",)
+    assert second.plans == first.plans
+    assert second.where_to_watch == first.where_to_watch
+    assert second.details == first.details
+    assert second.details.genres == ["Horror"]
 
 
 def test_film_offer_cache_without_details_refetches_and_backfills(env) -> None:
@@ -244,8 +244,8 @@ def test_film_offer_cache_without_details_refetches_and_backfills(env) -> None:
         library.put_film_offer(conn, "tm1", "[]", "2026-12-16T20:00:00+00:00")
     detail = hub.film_detail(TMDB_REF)
     assert hub.justwatch.title_calls == ["tm1"]
-    assert detail["details"]["genres"] == ("Horror",)
-    assert detail["plans"][0]["service_id"] == "tubi"
+    assert detail.details.genres == ["Horror"]
+    assert detail.plans[0].service_id == "tubi"
     with hub.database.connect() as conn:
         assert library.get_film_offer_row(conn, "tm1", "2026-12-16T19:00:00+00:00")["details"] is not None
 
@@ -260,7 +260,7 @@ def test_film_offer_cache_round_trips_rentals(env) -> None:
     first = hub.film_detail(TMDB_REF)
     second = hub.film_detail(TMDB_REF)
     assert hub.justwatch.title_calls == ["tm1"]
-    assert second["rentals"] == first["rentals"] == [asdict(ITUNES_RENT)]
+    assert second.rentals == first.rentals == [RentalOfferSchema.model_validate(ITUNES_RENT)]
 
 
 def test_youtube_rental_matches_exact_title_from_youtube_movies_and_caches(env) -> None:
@@ -271,8 +271,8 @@ def test_youtube_rental_matches_exact_title_from_youtube_movies_and_caches(env) 
         YouTubeVideo("sequel", f"{SEED_TITLE} II", YOUTUBE_MOVIES_CHANNEL, ""),
         YouTubeVideo("store", SEED_TITLE.upper(), YOUTUBE_MOVIES_CHANNEL, ""),
     ])
-    assert hub.film_detail(TMDB_REF)["youtube_rental"] == "store"
-    assert hub.film_detail(TMDB_REF)["youtube_rental"] == "store"
+    assert hub.film_detail(TMDB_REF).youtube_rental == "store"
+    assert hub.film_detail(TMDB_REF).youtube_rental == "store"
     assert hub.youtube.queries == [(f"{SEED_TITLE} {SEED_YEAR}", "movie")]
 
 
@@ -280,21 +280,21 @@ def test_youtube_rental_caches_a_miss(env) -> None:
     hub, *_ = env
     hub.justwatch.offer_list = []
     hub.youtube = StubYouTube([])
-    assert hub.film_detail(TMDB_REF)["youtube_rental"] is None
-    assert hub.film_detail(TMDB_REF)["youtube_rental"] is None
+    assert hub.film_detail(TMDB_REF).youtube_rental is None
+    assert hub.film_detail(TMDB_REF).youtube_rental is None
     assert hub.youtube.calls == 1
 
 
 def test_youtube_rental_skipped_when_a_service_plays_it_and_on_error(env) -> None:
     hub, *_ = env
     hub.youtube = StubYouTube([YouTubeVideo("store", SEED_TITLE, YOUTUBE_MOVIES_CHANNEL, "")])
-    assert hub.film_detail(TMDB_REF)["plans"]  # the stub offers Tubi
-    assert hub.film_detail(TMDB_REF)["youtube_rental"] is None
+    assert hub.film_detail(TMDB_REF).plans  # the stub offers Tubi
+    assert hub.film_detail(TMDB_REF).youtube_rental is None
     assert hub.youtube.calls == 0
     hub.justwatch.offer_list = []
     expire_film_offers(hub)
     hub.youtube = StubYouTube(fail=True)
-    assert hub.film_detail(TMDB_REF)["youtube_rental"] is None
+    assert hub.film_detail(TMDB_REF).youtube_rental is None
     with hub.database.connect() as conn:  # a failed search is not cached as a miss
         assert conn.execute("SELECT youtube_checked_at FROM film").fetchone()[0] is None
 
@@ -305,7 +305,7 @@ def test_film_offer_cache_without_rentals_refetches(env) -> None:
     hub.justwatch.rentals = [ITUNES_RENT]
     with hub.database.connect() as conn:  # a row cached before rentals were stored
         library.put_film_offer(conn, "tm1", "[]", "2026-12-16T20:00:00+00:00", details="{}")
-    assert hub.film_detail(TMDB_REF)["rentals"] == [asdict(ITUNES_RENT)]
+    assert hub.film_detail(TMDB_REF).rentals == [RentalOfferSchema.model_validate(ITUNES_RENT)]
     assert hub.justwatch.title_calls == ["tm1"]
 
 
@@ -333,26 +333,26 @@ def test_film_details_are_fetched_on_every_open(tmp_path: Path) -> None:
     )
     hub.justwatch.film_details = JustWatchDetails(("Horror",), ("US",), 7.8, 140000, 7.5, 0.91)
     fid = hub.resolve_ref(TMDB_REF)
-    assert hub.film(fid)["details"] == {
+    assert hub.film(fid).details.model_dump() == {
         "overview": "The dead rise.", "cast": ["Duane Jones", "Judith O'Dea", "Karl Hardman"],
-        "trailer_key": "yt1", "french_title": None, "genres": ("Horror",), "countries": ("US",),
+        "trailer_key": "yt1", "french_title": None, "genres": ["Horror"], "countries": ["US"],
         "imdb_score": 7.8, "imdb_votes": 140000, "tmdb_score": 7.5, "jw_score": 0.91,
     }
     hub.justwatch.film_details = JustWatchDetails(genres=("Drama",))
     expire_film_offers(hub)
-    assert hub.film(fid)["details"]["genres"] == ("Drama",)
+    assert hub.film(fid).details.genres == ["Drama"]
     assert hub.tmdb.calls == ["details", "details", "french_title", "details", "french_title"]
 
 
 def test_film_without_tmdb_details_shows_empty_items(env) -> None:
     hub, *_ = env  # no TMDB key: details() fails, JustWatch has nothing
     detail = hub.film_detail(TMDB_REF)
-    assert detail["details"] == {
+    assert detail.details.model_dump() == {
         "overview": None, "cast": [], "trailer_key": None, "french_title": None,
-        "genres": (), "countries": (),
+        "genres": [], "countries": [],
         "imdb_score": None, "imdb_votes": None, "tmdb_score": None, "jw_score": None,
     }
-    assert detail["my_entry"] is None
+    assert detail.my_entry is None
 
 
 def test_film_shows_my_latest_diary_entry(env) -> None:
@@ -360,7 +360,7 @@ def test_film_shows_my_latest_diary_entry(env) -> None:
     fid = film_id(hub)
     hub.log_film(fid, LogRequest(date(2025, 1, 2), rating=3.0, review="Old take"))
     hub.log_film(fid, LogRequest(date(2026, 5, 6), rating=4.5, liked=True, review="Better now"))
-    entry = hub.film(fid)["my_entry"]
+    entry = hub.film(fid).my_entry
     assert (entry.watched_date, entry.rating, entry.liked, entry.review_text) == (
         "2026-05-06", 4.5, True, "Better now",
     )
@@ -376,8 +376,8 @@ def test_film_not_on_justwatch_has_no_plans(tmp_path: Path) -> None:
     hub.startup()
     seed_slug(hub)
     detail = hub.film_detail(TMDB_REF)
-    assert (detail["plans"], detail["where_to_watch"], detail["film"]["justwatch_id"]) == ([], [], None)
-    assert detail["film"]["poster_url"] is None
+    assert (detail.plans, detail.where_to_watch, detail.film.justwatch_id) == ([], [], None)
+    assert detail.film.poster_url is None
     assert hub.justwatch.title_calls == []
 
 
@@ -455,7 +455,7 @@ def test_play_shudder_deep_link_launches_film_directly(tmp_path: Path) -> None:
     hub.startup()
     fid = film_id(hub)
     detail = hub.film_detail(TMDB_REF)
-    assert [(p["service_id"], p["kind"], p["content_id"]) for p in detail["plans"]] == [
+    assert [(p.service_id, p.kind, p.content_id) for p in detail.plans] == [
         ("shudder", "deep_link", "826433")
     ]
     fake.calls.clear()
@@ -494,7 +494,7 @@ def test_play_pluto_deep_link_uses_looked_up_content_id(tmp_path: Path) -> None:
     hub.startup()
     fid = film_id(hub)
     detail = hub.film_detail(TMDB_REF)
-    assert [(p["service_id"], p["kind"], p["content_id"]) for p in detail["plans"]] == [
+    assert [(p.service_id, p.kind, p.content_id) for p in detail.plans] == [
         ("pluto", "deep_link", "645d0a1691275e001a8283d7")
     ]
     fake.calls.clear()
@@ -512,7 +512,7 @@ def test_pluto_lookup_failure_falls_back_to_open(tmp_path: Path) -> None:
     hub.startup()
     seed_slug(hub)
     detail = hub.film_detail(TMDB_REF)
-    assert [(p["service_id"], p["kind"]) for p in detail["plans"]] == [("pluto", "open")]
+    assert [(p.service_id, p.kind) for p in detail.plans] == [("pluto", "open")]
 
 
 def test_play_tv5_launches_without_content_id(tmp_path: Path) -> None:
@@ -1018,7 +1018,7 @@ def test_search_badge_matches_film_detail_order(tmp_path: Path) -> None:
     detail = hub.film_detail(TMDB_REF)
     [badge] = [h.available for h in hub.search("night")]
     assert badge == ("Prime Video", "Tubi", "Crave")
-    assert badge == tuple(p["service_name"] for p in detail["plans"])
+    assert badge == tuple(p.service_name for p in detail.plans)
 
 
 def test_search_lists_available_services_with_french_audio(tmp_path: Path) -> None:
@@ -1088,7 +1088,7 @@ def test_search_badge_matches_film_screen_for_unopened_pluto_film(tmp_path: Path
     assert badge == ("Pluto TV", "Tubi")
     seed_slug(hub)
     detail = hub.film_detail(TMDB_REF)
-    assert tuple(p["service_name"] for p in detail["plans"]) == badge
+    assert tuple(p.service_name for p in detail.plans) == badge
 
 
 def test_search_looks_up_each_pluto_slug_once(tmp_path: Path) -> None:

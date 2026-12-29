@@ -163,7 +163,7 @@ def test_play_returns_before_prime_post_launch_finishes(tmp_path: Path) -> None:
     )
     hub.startup()
     seed_slug(hub)
-    fid = hub.film_detail("tmdb:10331")["film"]["id"]
+    fid = hub.film_detail("tmdb:10331").film.id
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]

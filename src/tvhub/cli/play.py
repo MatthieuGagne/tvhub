@@ -32,16 +32,16 @@ def _play(config: Config, args: argparse.Namespace) -> None:
     hub = wiring.hub(config, sandbox=args.sandbox)
     hub.startup()
     detail = hub.film(resolve_cli_ref(hub, args.ref))
-    film = detail["film"]
-    print(f"{film['title']} ({film['year']})")
-    plans = [p for p in detail["plans"] if args.service in (None, p["service_id"])]
+    film = detail.film
+    print(f"{film.title} ({film.year})")
+    plans = [p for p in detail.plans if args.service in (None, p.service_id)]
     if not plans:
-        names = [w["service_name"] for w in detail["where_to_watch"]]
+        names = [w.service_name for w in detail.where_to_watch]
         print("not streaming on your services; streaming on: " + (", ".join(names) or "nothing"))
         return
     plan = plans[0]
-    kind = "open" if args.open else plan["kind"]
-    launch = hub.start(FilmTarget(film["id"], plan["service_id"], kind))
+    kind = "open" if args.open else plan.kind
+    launch = hub.start(FilmTarget(film.id, plan.service_id, kind))
     used = launch.plan
     print(
         f"session {launch.session_id}: {used.kind} on {used.service_name} "

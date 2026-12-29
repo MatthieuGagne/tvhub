@@ -19,7 +19,15 @@ from .library import PlaylistSort
 from .models import LogRequest
 from .playback import FilmTarget, Launch, TouTvTarget, YouTubeTarget
 from .roku import RokuControlDisabled, RokuError, RokuUnreachable
-from .schemas import DiaryDeleted, DiaryEntry, DiaryPage, LogResult
+from .schemas import (
+    DiaryDeleted,
+    DiaryEntry,
+    DiaryPage,
+    FilmDetail,
+    FilmSimilar,
+    LogResult,
+    SearchPage,
+)
 from .tmdb import TmdbError, TmdbNotFound, TmdbUnavailable
 from .toutv import TouTvError
 from .youtube import YouTubeError
@@ -189,19 +197,19 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     @app.get("/api/films")
     def film(
         ref: str, title: str | None = None, year: int | None = None, justwatch_id: str | None = None
-    ) -> dict:
+    ) -> FilmDetail:
         return hub.film_detail(ref, title, year, justwatch_id)
 
     @app.get("/api/films/{film_id}")
-    def film_by_id(film_id: int) -> dict:
+    def film_by_id(film_id: int) -> FilmDetail:
         return hub.film(film_id)
 
     @app.get("/api/films/{film_id}/similar")
-    def film_similar(film_id: int) -> dict:
+    def film_similar(film_id: int) -> FilmSimilar:
         return hub.similar(film_id)
 
     @app.get("/api/search")
-    def search(q: str = "", cursor: str | None = None, limit: int | None = None) -> dict:
+    def search(q: str = "", cursor: str | None = None, limit: int | None = None) -> SearchPage:
         return hub.search_paged(q, cursor, _page_limit(limit, 50))
 
     @app.post("/api/films/{film_id}/play")

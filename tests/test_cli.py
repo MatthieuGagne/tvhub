@@ -43,14 +43,14 @@ def test_resolve_cli_ref_accepts_film_id(env) -> None:
 def test_resolve_cli_ref_accepts_tmdb_ref(env) -> None:
     hub, _ = env
     film_id = resolve_cli_ref(hub, "tmdb:348")
-    assert hub.film(film_id)["film"]["title"] == "Alien"
+    assert hub.film(film_id).film.title == "Alien"
 
 
 def test_resolve_cli_ref_falls_back_to_first_search_hit(env) -> None:
     hub, jw = env
     jw.search_results = [SearchHit("Alien", 1979, None, 348, "tm-1")]
     film_id = resolve_cli_ref(hub, "alien")
-    assert hub.film(film_id)["film"]["title"] == "Alien"
+    assert hub.film(film_id).film.title == "Alien"
     assert jw.search_calls == ["alien"]
 
 
@@ -61,7 +61,7 @@ def test_resolve_cli_ref_skips_search_hits_without_tmdb_id(env) -> None:
         SearchHit("Alien", 1979, None, 348, "tm-1"),
     ]
     film_id = resolve_cli_ref(hub, "alien")
-    assert hub.film(film_id)["film"]["title"] == "Alien"
+    assert hub.film(film_id).film.title == "Alien"
 
 
 def test_resolve_cli_ref_falls_back_from_missing_film_id_to_title(env) -> None:
@@ -69,7 +69,7 @@ def test_resolve_cli_ref_falls_back_from_missing_film_id_to_title(env) -> None:
     hub.tmdb.movies[530915] = TmdbDetails(530915, "1917", 2019, 119, "Sam Mendes", None)
     jw.search_results = [SearchHit("1917", 2019, None, 530915, "tm-2")]
     film_id = resolve_cli_ref(hub, "1917")
-    assert hub.film(film_id)["film"]["title"] == "1917"
+    assert hub.film(film_id).film.title == "1917"
     assert jw.search_calls == ["1917"]
 
 

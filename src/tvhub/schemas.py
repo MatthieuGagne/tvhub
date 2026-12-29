@@ -60,3 +60,107 @@ class DiaryPage(Page[DiaryEntry]):
 
 class DiaryDeleted(Schema):
     deleted: int
+
+
+PlanKind = Literal["deep_link", "open"]
+
+
+class Film(Schema):
+    id: int
+    title: str
+    year: int | None
+    poster_url: str | None
+    runtime: int | None
+    director: str | None
+    tmdb_id: int | None
+    justwatch_id: str | None
+    letterboxd_slug: str | None
+
+
+class Plan(Schema):
+    service_id: str
+    service_name: str
+    kind: PlanKind
+    channel_id: str
+    content_id: str | None
+    media_type: str | None
+    post_launch_key: str | None
+    link_source: Literal["manual", "auto"] | None
+
+
+class WatchOption(Schema):
+    service_name: str
+    subscribed: bool
+    vf: bool
+
+
+class RentalOffer(Schema):
+    service_id: str
+    service_name: str
+    kind: Literal["rent", "buy"]
+    price: str
+    qualities: list[str]
+    vf: bool
+
+
+class FilmDetails(Schema):
+    overview: str | None
+    cast: list[str]
+    trailer_key: str | None
+    french_title: str | None
+    genres: list[str]
+    countries: list[str]
+    imdb_score: float | None
+    imdb_votes: int | None
+    tmdb_score: float | None
+    jw_score: float | None
+
+
+class FilmDetail(Schema):
+    film: Film
+    plans: list[Plan]
+    where_to_watch: list[WatchOption]
+    rentals: list[RentalOffer]
+    youtube_rental: str | None
+    details: FilmDetails
+    my_entry: MyEntry | None
+
+
+class SearchHit(Schema):
+    title: str
+    year: int | None
+    poster_url: str | None
+    tmdb_id: int | None
+    justwatch_id: str
+    available: list[str]
+    seen: bool
+    rating: float | None
+    liked: bool
+
+
+class SearchPage(Page[SearchHit]):
+    pass
+
+
+class SimilarFilm(Schema):
+    film_id: int | None
+    tmdb_id: int
+    title: str
+    year: int | None
+    poster_url: str | None
+    available: list[str] | None
+
+
+class LovedFilm(Schema):
+    film_id: int
+    tmdb_id: int
+    title: str
+    year: int | None
+    poster_url: str | None
+    rating: float
+
+
+class FilmSimilar(Schema):
+    seen: bool
+    similar: list[SimilarFilm]
+    loved: list[LovedFilm]

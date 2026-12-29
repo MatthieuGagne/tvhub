@@ -27,9 +27,9 @@ def hub(tmp_path: Path):
 
 def test_tmdb_ref_creates_film_with_details(hub) -> None:
     h, _ = hub
-    film = h.film_detail("tmdb:348")["film"]
-    assert (film["title"], film["year"], film["runtime"], film["director"], film["tmdb_id"]) == ("Alien", 1979, 117, "Ridley Scott", 348)
-    assert film["letterboxd_slug"] is None
+    film = h.film_detail("tmdb:348").film
+    assert (film.title, film.year, film.runtime, film.director, film.tmdb_id) == ("Alien", 1979, 117, "Ridley Scott", 348)
+    assert film.letterboxd_slug is None
 
 
 def test_same_tmdb_ref_reuses_film(hub) -> None:
@@ -40,14 +40,14 @@ def test_same_tmdb_ref_reuses_film(hub) -> None:
 def test_open_by_id(hub) -> None:
     h, _ = hub
     fid = h.resolve_ref("tmdb:348")
-    assert h.film(fid)["film"]["id"] == fid
+    assert h.film(fid).film.id == fid
 
 
 def test_tmdb_down_uses_hints(hub) -> None:
     h, tmdb = hub
     tmdb.fail = True
-    film = h.film_detail("tmdb:999", title="Hinted", year=2001)["film"]
-    assert (film["title"], film["year"], film["tmdb_id"]) == ("Hinted", 2001, 999)
+    film = h.film_detail("tmdb:999", title="Hinted", year=2001).film
+    assert (film.title, film.year, film.tmdb_id) == ("Hinted", 2001, 999)
 
 
 def test_letterboxd_link_is_never_a_ref(hub) -> None:
@@ -62,8 +62,8 @@ def test_stale_film_row_refreshes_from_the_details_call(hub) -> None:
     h, tmdb = hub
     with h.database.connect() as conn:
         fid = identity.find_or_create(conn, title="Old", year=1900, tmdb_id=348)
-    film = h.film(fid)["film"]
-    assert (film["title"], film["year"], film["runtime"], film["director"]) == ("Alien", 1979, 117, "Ridley Scott")
+    film = h.film(fid).film
+    assert (film.title, film.year, film.runtime, film.director) == ("Alien", 1979, 117, "Ridley Scott")
     h.film(fid)
     assert tmdb.calls == ["details", "french_title", "details", "french_title"]
 
