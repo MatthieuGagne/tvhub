@@ -12,6 +12,7 @@ Take GitHub issue #N from ticket to PR. Nothing is posted to GitHub between the 
 - Never create or comment on issues or sub-issues. The ticket is read-only input. The only GitHub side effects allowed are the PR and the Android release tag.
 - Pause after each stage and wait for an explicit yes before the next: design, Build, Simplify, Review. Do not batch the pause with the following work.
 - Work in the worktree `.worktrees/<N>-<slug>` on branch `<N>-<slug>`; run commands from its root. Never commit on local `master`.
+- Commit with `git commit` from the worktree root. The eval `commit` helper only sees the main checkout, not the worktree (#246).
 - Use the issue number from the user's request. If none was given, ask for it.
 
 ## Stages
