@@ -20,6 +20,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | **Quick UX wins** ||||
 | #202 404 errors show the raw `not_found` code in the app | One missing message plus a backend/frontend code-parity test | S | — |
 | #203 CLI prints a traceback for four expected errors | Four types missing from `EXPECTED_ERRORS` | S | — |
+| #233 `diary edit` prints `dirty` after it already synced | Stale CLI output: `edit_diary` reads the row before the inline sync; `log` already re-reads | S | — |
 | #52 Undo after adding to or removing from a playlist or the Diary | All that's left of #52: add-to-playlist on every card and New playlist already shipped | S | — |
 | #102 Seen sessions cleanups | Small, nothing blocking | S | — |
 | **Core library features** ||||
