@@ -1,0 +1,98 @@
+import re
+import sys
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tvhub import cli
+from tvhub.api import create_app
+from tvhub.deepseek import DeepSeekError, DeepSeekMissing
+from tvhub.errors import Conflict, DbUnreachable, NotFound, RemoteModeDisabled, SandboxNotSynced, SyncDisabled
+from tvhub.failures import CATALOGUE
+from tvhub.justwatch import JustWatchError
+from tvhub.letterboxd import LbdError, LbdMissing
+from tvhub.roku import RokuControlDisabled, RokuError, RokuUnreachable
+from tvhub.tmdb import TmdbError, TmdbNotFound, TmdbUnavailable
+from tvhub.toutv import TouTvError
+from tvhub.youtube import YouTubeError
+
+API_TS = Path(__file__).parents[1] / "frontend" / "src" / "lib" / "api.ts"
+
+# The wire contract the app depends on: exception → (status, code).
+HTTP = [
+    (DbUnreachable, 503, "db_unreachable"),
+    (RokuControlDisabled, 503, "tv_control_disabled"),
+    (RokuUnreachable, 503, "tv_unreachable"),
+    (RokuError, 502, "tv_unreachable"),
+    (DeepSeekMissing, 503, "deepseek_unavailable"),
+    (DeepSeekError, 502, "deepseek_error"),
+    (LbdMissing, 503, "letterboxd_unavailable"),
+    (LbdError, 502, "letterboxd_error"),
+    (JustWatchError, 502, "justwatch_error"),
+    (TmdbNotFound, 404, "not_found"),
+    (TmdbUnavailable, 503, "tmdb_unavailable"),
+    (TmdbError, 502, "tmdb_error"),
+    (TouTvError, 502, "toutv_error"),
+    (YouTubeError, 502, "youtube_error"),
+    (SyncDisabled, 409, "sync_disabled"),
+    (RemoteModeDisabled, 409, "remote_mode"),
+    (NotFound, 404, "not_found"),
+    (Conflict, 409, "conflict"),
+    (ValueError, 400, "bad_request"),
+]
+
+
+def _sample(exc_type: type[Exception]) -> Exception:
+    try:
+        return exc_type("boom")
+    except TypeError:
+        return exc_type("cmd", "boom")
+
+
+class _RaisingHub:
+    def __init__(self, exc: Exception) -> None:
+        self.exc = exc
+
+    def defer_to(self, _):
+        from contextlib import nullcontext
+
+        return nullcontext()
+
+    def tv_status(self):
+        raise self.exc
+
+
+@pytest.mark.parametrize(("exc_type", "status", "code"), HTTP, ids=lambda v: getattr(v, "__name__", str(v)))
+def test_http_maps_each_error(exc_type, status, code) -> None:
+    client = TestClient(create_app(_RaisingHub(_sample(exc_type))))  # type: ignore[arg-type]
+    r = client.get("/api/health")
+    assert r.status_code == status
+    assert r.json()["error"] == code
+    assert r.json()["detail"]
+
+
+@pytest.mark.parametrize("exc_type", list(CATALOGUE), ids=lambda t: t.__name__)
+def test_cli_reports_each_error_in_one_line(exc_type, monkeypatch, capsys) -> None:
+    exc = _sample(exc_type)
+
+    def boom(*_):
+        raise exc
+
+    monkeypatch.setattr(cli, "load_config", lambda _: None)
+    command = cli.COMMANDS[0]
+    monkeypatch.setattr(cli, "COMMANDS", [command])
+    with monkeypatch.context() as m:
+        m.setattr(command, "register", lambda sub: sub.add_parser("x").set_defaults(func=boom))
+        with pytest.raises(SystemExit) as exit_:
+            cli.main(["x"])
+    assert exit_.value.code == 1
+    assert capsys.readouterr().err == f"error: {exc}\n"
+
+
+def test_every_http_code_has_a_frontend_message() -> None:
+    body = re.search(r"export const MESSAGES[^{]*\{(.*?)\n\};", API_TS.read_text(encoding="utf-8"), re.S)
+    assert body, "MESSAGES not found in api.ts"
+    keys = set(re.findall(r"^\s*(\w+):", body.group(1), re.M))
+    codes = {spec.code for spec in CATALOGUE.values() if spec.code}
+    assert codes - keys == set()

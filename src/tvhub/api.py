@@ -10,15 +10,11 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .core import Conflict, Hub, NotFound
-from .deepseek import DeepSeekError, DeepSeekMissing
-from .errors import DbUnreachable, RemoteModeDisabled, SyncDisabled
-from .justwatch import JustWatchError
-from .letterboxd import LbdError, LbdMissing
+from .core import Hub
+from .failures import CATALOGUE
 from .library import PlaylistSort
 from .models import LogRequest
 from .playback import FilmTarget, Launch, TouTvTarget, YouTubeTarget
-from .roku import RokuControlDisabled, RokuError, RokuUnreachable
 from .schemas import (
     Added,
     AppLaunched,
@@ -57,9 +53,6 @@ from .schemas import (
     TouTvTitle,
     YouTubePage,
 )
-from .tmdb import TmdbError, TmdbNotFound, TmdbUnavailable
-from .toutv import TouTvError
-from .youtube import YouTubeError
 
 
 def _page_limit(limit: int | None, maximum: int) -> int:
@@ -170,30 +163,6 @@ class ServicesBody(BaseModel):
     services: list[ServiceItem]
 
 
-# FastAPI picks the handler of the most specific class in the exception's MRO.
-_ERRORS: list[tuple[type[Exception], int, str]] = [
-    (DbUnreachable, 503, "db_unreachable"),
-    (RokuControlDisabled, 503, "tv_control_disabled"),
-    (RokuUnreachable, 503, "tv_unreachable"),
-    (RokuError, 502, "tv_unreachable"),
-    (DeepSeekMissing, 503, "deepseek_unavailable"),
-    (DeepSeekError, 502, "deepseek_error"),
-    (LbdMissing, 503, "letterboxd_unavailable"),
-    (LbdError, 502, "letterboxd_error"),
-    (JustWatchError, 502, "justwatch_error"),
-    (TmdbNotFound, 404, "not_found"),
-    (TmdbUnavailable, 503, "tmdb_unavailable"),
-    (TmdbError, 502, "tmdb_error"),
-    (TouTvError, 502, "toutv_error"),
-    (YouTubeError, 502, "youtube_error"),
-    (SyncDisabled, 409, "sync_disabled"),
-    (RemoteModeDisabled, 409, "remote_mode"),
-    (NotFound, 404, "not_found"),
-    (Conflict, 409, "conflict"),
-    (ValueError, 400, "bad_request"),
-]
-
-
 def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None = None) -> FastAPI:
     async def request_defer(background: BackgroundTasks):
         with hub.defer_to(background.add_task):
@@ -212,9 +181,12 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
                     return JSONResponse({"error": "unauthorized", "detail": "missing or wrong token"}, status_code=401)
             return await call_next(request)
 
-    for exc_type, status, code in _ERRORS:
+    # FastAPI picks the handler of the most specific class in the exception's MRO.
+    for exc_type, spec in CATALOGUE.items():
+        if spec.status is None:
+            continue
 
-        def handler(_: Request, exc: Exception, status: int = status, code: str = code) -> JSONResponse:
+        def handler(_: Request, exc: Exception, status: int = spec.status, code: str = spec.code) -> JSONResponse:
             return JSONResponse({"error": code, "detail": str(exc)}, status_code=status)
 
         app.add_exception_handler(exc_type, handler)
