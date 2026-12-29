@@ -6,7 +6,7 @@ from tvhub.pools import build_pool, gather, gather_mood
 from tvhub.reco.mood import MoodQuery
 from tvhub.taste import Weights
 from tvhub.text import plain
-from tvhub.tmdb import TmdbDetails, TmdbMovie
+from tvhub.tmdb import TmdbDetails, TmdbError, TmdbMovie
 
 
 def seed(tmdb_id, title):
@@ -183,3 +183,64 @@ def test_gather_mood_filters_exclusions_and_returns_none_on_failure():
     tmdb.fail = True
     q = MoodQuery(genres=("horror",))
     assert gather_mood(tmdb, q, excluded_tmdb=set()) is None
+
+def test_gather_mood_merges_concurrently_with_sequential_page_semantics(caplog):
+    m1 = TmdbMovie(1, "Horror One", 1951)
+    m2 = TmdbMovie(2, "Horror Two", 1952)
+    m2_dup = TmdbMovie(2, "Horror Two duplicate", 1952)
+    m3 = TmdbMovie(3, "Excluded", 1953)
+    m4 = TmdbMovie(4, "After failure", 1954)
+    m5 = TmdbMovie(5, "Variant One", 1955)
+    m6 = TmdbMovie(6, "Variant Two", 1956)
+    m1_dup = TmdbMovie(1, "Horror One duplicate", 1951)
+
+    recs = {
+        (10, 1): [m1, m2],
+        (11, 1): TmdbError("anchor down"),
+    }
+    discover = {
+        ((), 1): [m2_dup, m3],
+        ((), 2): TmdbError("middle page down"),
+        ((), 3): [m4],
+        ((99,), 1): [m3, m5],
+        ((99,), 2): [m6, m2_dup],
+        ((99,), 3): [m1_dup],
+    }
+
+    class MoodFake:
+        def recommendations(self, tmdb_id: int, page: int = 1) -> list[TmdbMovie]:
+            response = recs[(tmdb_id, page)]
+            if isinstance(response, Exception):
+                raise response
+            return response
+
+        def discover_mood(self, **kwargs: object) -> list[TmdbMovie]:
+            response = discover[(kwargs.get("keyword_ids", ()), kwargs["page"])]
+            if isinstance(response, Exception):
+                raise response
+            return response
+
+    q = MoodQuery(
+        anchors=("One", "Two"), anchor_ids=(10, 11),
+        genres=("horror",), keywords=((99, "zombie"),), era=(1950, 1959),
+    )
+    out = gather_mood(MoodFake(), q, excluded_tmdb={3})
+    assert out is not None
+    assert list(out) == [1, 2, 5, 6]
+    assert out[1] is m1
+    assert out[2] is m2
+    assert out[5] is m5
+    assert out[6] is m6
+    assert "anchor" in caplog.text
+
+
+def test_gather_mood_fake_all_calls_failing_returns_none():
+    class FailingFake:
+        def recommendations(self, tmdb_id: int, page: int = 1) -> list[TmdbMovie]:
+            raise TmdbError("down")
+
+        def discover_mood(self, **kwargs: object) -> list[TmdbMovie]:
+            raise TmdbError("down")
+
+    q = MoodQuery(anchor_ids=(10,), genres=("horror",))
+    assert gather_mood(FailingFake(), q, excluded_tmdb=set()) is None

@@ -3,6 +3,7 @@ import pytest
 from fake_embedder import FakeEmbedder
 from stub_tmdb import StubTmdb
 from tvhub.library import FilmMeta
+from tvhub.reco import artifacts as art
 from tvhub.reco.mood import (
     MoodParseError,
     MoodQuery,
@@ -105,5 +106,51 @@ def test_blend_and_mood_fit():
     assert blend(80.0, 40.0) == 68.0
     q = MoodQuery(anchors=("Anchor",), anchor_ids=(1,), vibe="tense")
     metas = {10: meta(10, ["Horror"], 2000)}
-    scores = mood_fit_scores(metas, q, FakeEmbedder())
+    scores, new_vectors = mood_fit_scores(metas, q, FakeEmbedder(), {})
     assert 0.0 <= scores[10] <= 100.0
+    assert set(new_vectors) == {10}
+
+
+def test_mood_fit_empty_returns_zero_and_no_vectors():
+    metas = {10: meta(10, ["Horror"], 2000)}
+    scores, new_vectors = mood_fit_scores(metas, MoodQuery(), FakeEmbedder(), {})
+    assert scores == {10: 0.0}
+    assert new_vectors == {}
+    scores, new_vectors = mood_fit_scores({}, MoodQuery(anchors=("Anchor",)), FakeEmbedder(), {})
+    assert scores == {} and new_vectors == {}
+
+
+def test_mood_fit_stored_vectors_match_fresh_embedding():
+    q = MoodQuery(anchors=("zombie horror",), anchor_ids=(1,), vibe="tense gory")
+    metas = {
+        10: meta(10, ["Horror"], 2000, keywords=((99, "zombie"),)),
+        11: meta(11, ["Comedy"], 1999, keywords=((1, "zombie"),)),
+        12: meta(12, ["Drama"], 2010, keywords=((99, "zombie"),)),
+    }
+    fresh_scores, vectors = mood_fit_scores(metas, q, FakeEmbedder(), {})
+    stored = {
+        tmdb_id: art.unpack_vector(art.pack_vector(vector))
+        for tmdb_id, vector in vectors.items()
+    }
+    stored_scores, new_vectors = mood_fit_scores(metas, q, FakeEmbedder(), stored)
+    assert new_vectors == {}
+    for tmdb_id in metas:
+        assert abs(stored_scores[tmdb_id] - fresh_scores[tmdb_id]) <= 0.2
+
+
+def test_mood_fit_skips_embedding_stored_films():
+    q = MoodQuery(anchors=("Anchor",), anchor_ids=(1,), vibe="tense")
+    metas = {
+        10: meta(10, ["Horror"], 2000),
+        11: meta(11, ["Comedy"], 2001, keywords=((1, "funny"),)),
+    }
+    _, vectors = mood_fit_scores(metas, q, FakeEmbedder(), {})
+    stored = {10: vectors[10]}
+    embedder = FakeEmbedder()
+    scores, new_vectors = mood_fit_scores(metas, q, embedder, stored)
+    assert set(scores) == {10, 11}
+    assert set(new_vectors) == {11}
+    assert embedder.calls == 1
+    assert len(embedder.texts) == 3  # one missing film + anchor + vibe
+    assert not any("Horror" in text for text in embedder.texts)
+    assert any("Comedy" in text for text in embedder.texts)

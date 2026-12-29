@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 import numpy as np
 
@@ -179,17 +179,18 @@ def neighbors_many(
     conn: sqlite3.Connection, ids: Sequence[int]
 ) -> dict[int, tuple[list[tuple[int, float]], list[tuple[int, float]]]]:
     """Neighbours for many films in chunked IN queries (one round trip per chunk, not per film)."""
+    return {
+        row[0]: (unpack_neighbors(row[1]), unpack_neighbors(row[2]))
+        for row in _select_in(conn, "SELECT tmdb_id, crowd, content FROM film_neighbor WHERE tmdb_id IN ({ids})", ids)
+    }
+
+
+def _select_in(conn: sqlite3.Connection, sql: str, ids: Iterable[int]) -> Iterable[tuple]:
+    """Rows of `sql` (with an `{ids}` placeholder) for the distinct ids, one query per chunk."""
     wanted = list(dict.fromkeys(ids))
-    out: dict[int, tuple[list[tuple[int, float]], list[tuple[int, float]]]] = {}
     for start in range(0, len(wanted), _CHUNK):
         chunk = wanted[start:start + _CHUNK]
-        placeholders = ", ".join("?" * len(chunk))
-        rows = conn.execute(
-            f"SELECT tmdb_id, crowd, content FROM film_neighbor WHERE tmdb_id IN ({placeholders})", chunk
-        ).fetchall()
-        for row in rows:
-            out[row[0]] = (unpack_neighbors(row[1]), unpack_neighbors(row[2]))
-    return out
+        yield from conn.execute(sql.format(ids=", ".join("?" * len(chunk))), chunk).fetchall()
 
 
 def put_content_neighbors(conn: sqlite3.Connection, tmdb_id: int, content: bytes, vector: bytes) -> None:
@@ -210,3 +211,22 @@ def all_embeddings(conn: sqlite3.Connection) -> tuple[np.ndarray, np.ndarray]:
     ids = np.array([r[0] for r in rows], dtype=np.int64)
     matrix = np.frombuffer(b"".join(r[1] for r in rows), dtype="<f2").reshape(-1, DIMS).astype(np.float32)
     return ids, matrix
+
+
+def get_embeddings(conn: sqlite3.Connection, ids: Iterable[int]) -> dict[int, np.ndarray]:
+    """Stored film vectors for the requested ids, in chunked IN queries."""
+    return {
+        row[0]: unpack_vector(row[1])
+        for row in _select_in(conn, "SELECT tmdb_id, vector FROM film_embedding WHERE tmdb_id IN ({ids})", ids)
+    }
+
+
+def put_embeddings(conn: sqlite3.Connection, items: Mapping[int, np.ndarray]) -> None:
+    """Save film vectors (tmdb_id -> float32 array), replacing any existing rows."""
+    _insert(
+        conn,
+        "INSERT OR REPLACE INTO film_embedding (tmdb_id, vector) VALUES {rows}",
+        2,
+        ((tmdb_id, pack_vector(vector)) for tmdb_id, vector in items.items()),
+    )
+    conn.commit()

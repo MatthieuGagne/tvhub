@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass
 
+import numpy as np
+
 from ..deepseek import DeepSeekError
 from ..library import FilmMeta
 from ..tmdb import GENRES, Tmdb, TmdbError, _year
@@ -205,26 +207,35 @@ def mood_fit_scores(
     metas: dict[int, FilmMeta],
     query: MoodQuery,
     embedder,
-) -> dict[int, float]:
-    """100 * mean(cosine to best anchor, cosine to vibe), clamped to 0..100."""
+    stored: dict[int, np.ndarray],
+) -> tuple[dict[int, float], dict[int, np.ndarray]]:
+    """100 * mean(cosine to best anchor, cosine to vibe), clamped to 0..100.
+
+    Films in ``stored`` reuse their saved vector; the rest are embedded once and returned
+    in ``new_vectors`` so the caller can persist them.
+    """
     anchors = list(query.anchors)
     mood_texts = anchors + ([query.vibe] if query.vibe else [])
     if not mood_texts or not metas:
-        return {tmdb_id: 0.0 for tmdb_id in metas}
+        return {tmdb_id: 0.0 for tmdb_id in metas}, {}
     from .embed import film_text
 
-    texts = [film_text(m) for m in metas.values()]
+    missing_ids = [tmdb_id for tmdb_id in metas if tmdb_id not in stored]
+    texts = [film_text(metas[tmdb_id]) for tmdb_id in missing_ids]
     vectors = embedder.embed(texts + mood_texts)
-    film_vecs = vectors[: len(texts)]
+    new_vectors = dict(zip(missing_ids, vectors))
     mood_vecs = vectors[len(texts):]
     n_anchor = len(anchors)
     out: dict[int, float] = {}
-    for row, tmdb_id in enumerate(metas):
+    for tmdb_id in metas:
+        film_vec = stored.get(tmdb_id)
+        if film_vec is None:
+            film_vec = new_vectors[tmdb_id]
         terms: list[float] = []
         if n_anchor:
-            best = max(float(film_vecs[row] @ mood_vecs[j]) for j in range(n_anchor))
+            best = max(float(film_vec @ mood_vecs[j]) for j in range(n_anchor))
             terms.append(max(0.0, best))
         if query.vibe:
-            terms.append(max(0.0, float(film_vecs[row] @ mood_vecs[-1])))
+            terms.append(max(0.0, float(film_vec @ mood_vecs[-1])))
         out[tmdb_id] = round(100.0 * sum(terms) / len(terms), 1) if terms else 0.0
-    return out
+    return out, new_vectors

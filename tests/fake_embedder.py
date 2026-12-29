@@ -8,9 +8,11 @@ class FakeEmbedder:
 
     def __init__(self) -> None:
         self.calls = 0
+        self.texts: list[str] = []
 
     def embed(self, texts):
         self.calls += 1
+        self.texts.extend(texts)
         out = np.zeros((len(texts), 384), dtype=np.float32)
         for row, text in enumerate(texts):
             for word in text.lower().split():
