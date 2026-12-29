@@ -45,5 +45,8 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #213 One catalogue of errors for HTTP, CLI and app | Three hand-kept tables, already drifted (#202, #203) | S | — |
 | #214 Cached streaming offers own their expiry and encoding | `film_offer` leaks JSON and TTL into `core.py`; mirror `tmdb_meta` | S | — |
 | #215 TV status module exposes label, down state and wake | Down rule, labels and wake logic copied into two screens | S | — |
+| #249 Live database spells `play_session.PLAN`, `tmdb_miss.KEY` | Broke production after #244; #248 made lookups case-insensitive, so it's schema hygiene now | S | — |
+| #250 `tvhub openapi` accepts `--sandbox` and ignores it | Deferred minor from #244; harmless | S | — |
+| #251 `tvhub recommend` CLI output has no test | Deferred minor from #244; the attribute-access rewrite is unchecked | S | — |
 
 Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks, XL more.
