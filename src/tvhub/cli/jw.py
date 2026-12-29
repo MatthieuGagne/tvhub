@@ -18,12 +18,12 @@ def register(sub: argparse._SubParsersAction) -> None:
 def _offers(config: Config, args: argparse.Namespace) -> None:
     hub = wiring.hub(config, sandbox=args.sandbox)
     detail = hub.film(resolve_cli_ref(hub, args.ref))
-    film = detail["film"]
-    print(f"{film['title']} ({film['year']}) · tmdb {film['tmdb_id']} · justwatch {film['justwatch_id']}")
-    if film["justwatch_id"] is None:
+    film = detail.film
+    print(f"{film.title} ({film.year}) · tmdb {film.tmdb_id} · justwatch {film.justwatch_id}")
+    if film.justwatch_id is None:
         print("not found on JustWatch")
         return
-    title = hub.justwatch.title(film["justwatch_id"])
+    title = hub.justwatch.title(film.justwatch_id)
     if not title.offers:
         print(f"no playable offers in {config.country}")
     for offer in title.offers:

@@ -80,9 +80,9 @@ def resolve_playlist(hub: Hub, ref: str) -> int:
     """Playlist id, or a name (case-insensitive, must be unique)."""
     playlists = hub.playlists()
     cleaned = ref.strip()
-    if cleaned.isdigit() and any(p["id"] == int(cleaned) for p in playlists):
+    if cleaned.isdigit() and any(p.id == int(cleaned) for p in playlists):
         return int(cleaned)
-    matches = [p["id"] for p in playlists if p["name"].casefold() == cleaned.casefold()]
+    matches = [p.id for p in playlists if p.name.casefold() == cleaned.casefold()]
     if len(matches) == 1:
         return matches[0]
     if matches:
