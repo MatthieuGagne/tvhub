@@ -45,7 +45,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #251 CLI follow-ups from #244: `recommend` output untested, `openapi` ignores `--sandbox` | Deferred minors; harmless | S | — |
 | #118 Operational risks (Cloud Run cpu-throttling, Roku key parity) | Decisions/parity tests, not urgent code; deploy still uses `--cpu-throttling` | M | — |
 | **Later** ||||
-| #161 Discover installed Roku apps and offer them as services | `/query/apps` already lists every installed app; today tvhub ignores anything not in `RULES`. Also makes subscription per-device, replacing the one global `subscribed` set | L | — |
 | #91 Share to tvhub | Low priority; the add-to-playlist sheet it needs exists | M | — |
 | #75 TV series alongside films | A whole new content type | XL | #89 |
 | #22 Share a review to the Facebook group | Low priority; Meta removed the API, so it can only build text to paste | S/M | — |
