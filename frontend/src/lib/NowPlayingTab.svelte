@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, describe, type SearchHit, type Session } from './api';
+  import { FilmSearch, filmByTmdb } from './films.svelte';
   import { filmOpenFromSession, type FilmOpen } from './filmOrigin';
   import FilmCard from './FilmCard.svelte';
   import { metaLine } from './filmCard';
@@ -17,11 +18,12 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
   let logging = $state<Session | null>(null);
-  let searching = $state(false);
-  let query = $state('');
-  let hits = $state<SearchHit[] | null>(null);
-  let queryError = $state<string | null>(null);
-  backCloses(() => searching, () => ((searching = false), (hits = null), (queryError = null)));
+  /** The "Match a film" search is open. */
+  let matching = $state(false);
+  const search = new FilmSearch();
+  const hits = $derived(search.results.items);
+  const closeMatch = () => ((matching = false), search.restore(null));
+  backCloses(() => matching, closeMatch);
 
   const v = $derived(nowPlaying.view);
   const status = $derived(statusLabel(v, nowPlaying.tvStatus === 'standby'));
@@ -53,29 +55,11 @@
     await nowPlaying.refreshSessions();
   }
 
-  async function search(event: SubmitEvent) {
+  async function submitSearch(event: SubmitEvent) {
     event.preventDefault();
-    const q = query.trim();
-    if (!q) {
-      queryError = 'Enter a film title to search.';
-      return;
-    }
-    queryError = null;
     error = null;
-    busy = true;
-    (document.activeElement as HTMLElement | null)?.blur();
-    try {
-      hits = (await api.search(q)).items;
-    } catch (e) {
-      error = describe(e);
-    } finally {
-      busy = false;
-    }
-  }
-
-  function clearQuery() {
-    query = '';
-    queryError = null;
+    if (search.query.trim()) (document.activeElement as HTMLElement | null)?.blur();
+    await search.submit();
   }
 
   async function attach(hit: SearchHit) {
@@ -84,15 +68,9 @@
     error = null;
     busy = true;
     try {
-      const detail = await api.film(`tmdb:${hit.tmdb_id}`, {
-        title: hit.title,
-        year: hit.year,
-        justwatch_id: hit.justwatch_id,
-      });
+      const detail = await filmByTmdb(hit);
       await api.attach(detail.film.id, app.id);
-      searching = false;
-      hits = null;
-      query = '';
+      closeMatch();
       await nowPlaying.refreshSessions();
     } catch (e) {
       error = describe(e);
@@ -194,29 +172,30 @@
 
 {#if v.can_attach}
   <div class="card">
-    {#if !searching}
-      <button type="button" onclick={() => (searching = true)}>Match a film</button>
+    {#if !matching}
+      <button type="button" onclick={() => (matching = true)}>Match a film</button>
     {:else}
       <p class="muted">Match the film playing on the TV so you can log it when it ends.</p>
       {#if v.open}<p class="muted">Matching a film closes {v.open.title} as Didn't finish.</p>{/if}
-      <form class="find-form" onsubmit={search} novalidate>
+      <form class="find-form" onsubmit={submitSearch} novalidate>
         <div class="row">
-          <input class="grow" placeholder="Which film is playing?" bind:value={query} enterkeyhint="search" oninput={() => (queryError = null)} />
-          {#if query}<button type="button" class="clear" aria-label="Clear search" onclick={clearQuery}>×</button>{/if}
+          <input class="grow" placeholder="Which film is playing?" bind:value={search.query} enterkeyhint="search" oninput={() => (search.queryError = null)} />
+          {#if search.query}<button type="button" class="clear" aria-label="Clear search" onclick={() => search.clearQuery()}>×</button>{/if}
         </div>
         <div class="row">
-          <button class="primary" type="submit" disabled={busy}>Find</button>
-          <button type="button" onclick={() => ((searching = false), (hits = null), (queryError = null))}>Cancel</button>
+          <button class="primary" type="submit" disabled={busy || search.searching}>Find</button>
+          <button type="button" onclick={closeMatch}>Cancel</button>
         </div>
       </form>
-      {#if queryError}<p class="error">{queryError}</p>{/if}
+      {#if search.queryError}<p class="error">{search.queryError}</p>{/if}
+      {#if search.error}<p class="error">{search.error}</p>{/if}
       {#if hits !== null}
         {#if hits.length === 0}
           <p class="muted">No films found</p>
         {:else}
           <div class="list">
             {#each hits as hit (hit.tmdb_id)}
-              <FilmCard title={hit.title} year={hit.year} posterUrl={hit.poster_url} disabled={busy} onclick={() => attach(hit)} />
+              <FilmCard title={hit.title} year={hit.year} posterUrl={hit.poster_url} disabled={busy || search.searching} onclick={() => attach(hit)} />
             {/each}
           </div>
         {/if}

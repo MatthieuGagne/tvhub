@@ -22,12 +22,10 @@ afterEach(() => {
 
 describe('lookup state snapshots', () => {
   it('keeps the user query and origin across the film history step, never the film id', () => {
-    lookup.query = 'arrival';
-    lookup.resultsQuery = 'arrival';
-    lookup.results = [hit];
+    lookup.restore({ ...emptyLookupSnapshot(), query: 'arrival', resultsQuery: 'arrival', results: [hit] });
     lookup.openFilm(filmOpenFromFilm({ id: 4, title: 'Arrival', year: 2016 } as never), { kind: 'playlist', name: 'À voir' });
 
-    expect(lookup.query).toBe('arrival');
+    expect(lookup.search.query).toBe('arrival');
     const snapshot = lookup.snapshot();
     expect(snapshot.query).toBe('arrival');
     expect(snapshot.film?.origin).toEqual({ kind: 'playlist', name: 'À voir' });
@@ -35,33 +33,30 @@ describe('lookup state snapshots', () => {
 
     lookup.restore(emptyLookupSnapshot());
     lookup.restore(snapshot);
-    expect(lookup.query).toBe('arrival');
+    expect(lookup.search.query).toBe('arrival');
     expect(lookup.film?.preview.title).toBe('Arrival');
     expect(lookup.film?.origin).toEqual({ kind: 'playlist', name: 'À voir' });
     expect(lookup.film?.detail).toBeNull();
   });
 
   it('marks results stale when the query changes, and fresh after a matching search', () => {
-    lookup.restore(emptyLookupSnapshot());
-    lookup.results = [hit];
-    lookup.resultsQuery = 'arrival';
-    lookup.query = 'arrival';
+    lookup.restore({ ...emptyLookupSnapshot(), query: 'arrival', resultsQuery: 'arrival', results: [hit] });
     expect(lookup.stale).toBe(false);
 
-    lookup.query = 'arrival 2';
+    lookup.search.query = 'arrival 2';
     expect(lookup.stale).toBe(true);
 
-    lookup.resultsQuery = 'arrival 2';
+    lookup.search.resultsQuery = 'arrival 2';
     expect(lookup.stale).toBe(false);
   });
 
   it('marks the open film stale as soon as the query is edited', () => {
     lookup.restore(emptyLookupSnapshot());
-    lookup.query = 'arrival';
+    lookup.search.query = 'arrival';
     lookup.openFilm(filmOpenFromFilm({ id: 4, title: 'Arrival', year: 2016 } as never), { kind: 'diary' });
     expect(lookup.stale).toBe(false);
 
-    lookup.query = 'dune';
+    lookup.search.query = 'dune';
     expect(lookup.stale).toBe(true);
   });
 });
@@ -82,9 +77,7 @@ describe('film history step', () => {
       storage: null,
     });
     try {
-      lookup.query = 'arrival';
-      lookup.resultsQuery = 'arrival';
-      lookup.results = [hit];
+      lookup.restore({ ...emptyLookupSnapshot(), query: 'arrival', resultsQuery: 'arrival', results: [hit] });
       const listScreen = { view: 'playlists', playlist: 4, lookup: lookup.snapshot() };
       await nav.push(listScreen);
       nav.saveScroll();
@@ -93,7 +86,7 @@ describe('film history step', () => {
       lookup.openFilm(open, { kind: 'playlist', name: 'À voir' });
       await nav.push({ view: 'lookup', playlist: null, lookup: lookup.snapshot() });
 
-      expect(lookup.query).toBe('arrival');
+      expect(lookup.search.query).toBe('arrival');
       expect(originLabel(lookup.film?.origin)).toBe('← À voir');
 
       const popped = new Promise<void>((resolve) => window.addEventListener('popstate', () => resolve(), { once: true }));
@@ -103,7 +96,7 @@ describe('film history step', () => {
 
       expect(screen.view).toBe('playlists');
       expect(screen.playlist).toBe(4);
-      expect(lookup.query).toBe('arrival');
+      expect(lookup.search.query).toBe('arrival');
       expect(lookup.film).toBeNull();
     } finally {
       nav.dispose();

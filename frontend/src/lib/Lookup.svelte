@@ -9,6 +9,7 @@
   import type { PanelKind } from './filmCard';
   import { metaLine, rentalLine } from './filmCard';
   import { filmOpenFromHit, originLabel, type FilmOpen, type FilmOrigin } from './filmOrigin';
+  import { filmByTmdb } from './films.svelte';
   import { lookup } from './lookupState.svelte';
   import { nowPlaying } from './nowPlayingStore.svelte';
   import { tv } from './tv';
@@ -28,8 +29,7 @@
 
   const backLabel = $derived(originLabel(lookup.film?.origin));
 
-  let queryError = $state<string | null>(null);
-  let searching = $state(false);
+  const search = lookup.search;
   let detailPanel = $state<{ filmKey: string; kind: PanelKind } | null>(null);
 
   async function detailPanelDone(filmKey: string) {
@@ -39,36 +39,12 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    const q = lookup.query.trim();
-    if (!q) {
-      queryError = 'Enter a film title to search.';
-      return;
-    }
-    queryError = null;
     lookup.error = null;
-    lookup.busy = true;
-    searching = true;
-    (document.activeElement as HTMLElement | null)?.blur();
-    try {
-      const page = await api.search(q);
-      lookup.film = null;
-      lookup.hitPanel = null;
-      lookup.results = page.items;
-      lookup.resultsNext = page.next;
-      lookup.resultsHasMore = page.has_more;
-      lookup.resultsQuery = q;
-      onupdate();
-    } catch (e) {
-      lookup.error = describe(e);
-    } finally {
-      lookup.busy = false;
-      searching = false;
-    }
-  }
-
-  function clearQuery() {
-    lookup.query = '';
-    queryError = null;
+    if (search.query.trim()) (document.activeElement as HTMLElement | null)?.blur();
+    if (!(await search.submit())) return;
+    lookup.film = null;
+    lookup.hitPanel = null;
+    onupdate();
   }
 
   function openHit(hit: SearchHit) {
@@ -78,11 +54,7 @@
   async function showHitPanel(hit: SearchHit, kind: PanelKind) {
     lookup.error = null;
     try {
-      const d = await api.film(`tmdb:${hit.tmdb_id}`, {
-        title: hit.title,
-        year: hit.year,
-        justwatch_id: hit.justwatch_id,
-      });
+      const d = await filmByTmdb(hit);
       lookup.hitPanel = { tmdbId: hit.tmdb_id, filmId: d.film.id, kind };
     } catch (e) {
       lookup.error = describe(e);
@@ -127,6 +99,7 @@
 </script>
 
 {#if lookup.error}<div class="card error">{lookup.error}</div>{/if}
+{#if search.error}<div class="card error">{search.error}</div>{/if}
 
 {#if lookup.logging}
   {@const activeLog = lookup.logging}
@@ -145,16 +118,16 @@
 
 <form class="card" onsubmit={submit} novalidate>
   <div class="row">
-    <input class="grow" placeholder="Search films by title" bind:value={lookup.query} enterkeyhint="search" oninput={() => (queryError = null)} />
-    {#if lookup.query}<button type="button" class="clear" aria-label="Clear search" onclick={clearQuery}>×</button>{/if}
+    <input class="grow" placeholder="Search films by title" bind:value={search.query} enterkeyhint="search" oninput={() => (search.queryError = null)} />
+    {#if search.query}<button type="button" class="clear" aria-label="Clear search" onclick={() => search.clearQuery()}>×</button>{/if}
   </div>
   <div class="row">
-    <button class="primary" type="submit" disabled={lookup.busy}>
-      {#if searching}<span class="spinner" aria-hidden="true"></span>{/if}
-      {searching ? 'Searching…' : 'Find'}
+    <button class="primary" type="submit" disabled={lookup.busy || search.searching}>
+      {#if search.searching}<span class="spinner" aria-hidden="true"></span>{/if}
+      {search.searching ? 'Searching…' : 'Find'}
     </button>
   </div>
-  {#if queryError}<p class="error">{queryError}</p>{/if}
+  {#if search.queryError}<p class="error">{search.queryError}</p>{/if}
 </form>
 
 {#if lookup.film}
@@ -228,19 +201,19 @@
       <div class="loading"><span class="spinner" aria-hidden="true"></span> Loading details…</div>
     {/if}
   </div>
-{:else if lookup.results !== null}
-  {#if lookup.results.length === 0}
+{:else if search.results.items !== null}
+  {#if search.results.items.length === 0}
     <div class="card" class:stale={lookup.stale}><p class="muted">No films found</p></div>
   {:else}
     <div class="list" class:stale={lookup.stale}>
-      {#each lookup.results as hit (hit.tmdb_id)}
+      {#each search.results.items as hit (hit.tmdb_id)}
         <FilmCard
           title={hit.title}
           year={hit.year}
           posterUrl={hit.poster_url}
           meta={[hit.seen && '✓ Seen', hit.rating !== null && `★ ${hit.rating}`, hit.liked && '♥']}
           availability={hit.available}
-          disabled={lookup.busy}
+          disabled={lookup.busy || search.searching}
           onclick={() => openHit(hit)}
           menu={[
             { label: 'Add to playlist', action: () => showHitPanel(hit, 'playlist') },
@@ -253,13 +226,13 @@
         </FilmCard>
       {/each}
     </div>
-    {#if lookup.resultsHasMore}
-      <button class="primary" onclick={() => void lookup.loadMoreResults()} disabled={lookup.busy}>
+    {#if search.results.hasMore}
+      <button class="primary" onclick={() => void search.loadMore()} disabled={lookup.busy || search.searching || search.results.loadingMore}>
         More results
       </button>
     {/if}
   {/if}
-{:else if searching}
+{:else if search.searching}
   <div class="card loading" role="status">
     <span class="spinner" aria-hidden="true"></span>
     Searching films…
