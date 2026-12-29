@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal
 
-from . import identity, library, seen_session, watch
+from . import identity, library, play_session, seen_session, watch
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
 from .db import Database
 from .errors import Conflict, NotFound
@@ -141,8 +141,6 @@ def _toutv_match_queries(title: str) -> Iterator[str]:
 
 
 CAST_SHOWN = 3
-
-CONTINUE_WATCHING_LIMIT = 2
 
 FILM_CACHE_TTL = timedelta(days=7)
 FILM_OFFER_TTL = timedelta(days=7)
@@ -528,7 +526,7 @@ class Hub:
 
     def session(self, session_id: int) -> Session:
         with self._db() as conn:
-            row = library.get_session(conn, session_id)
+            row = play_session.get(conn, session_id)
         if row is None:
             raise NotFound(f"session {session_id}")
         return Session.from_row(row)
@@ -537,13 +535,8 @@ class Hub:
         """The open session to match or close out, and the films left unfinished to resume."""
         film = None
         with self._db() as conn:
-            open_row = library.latest_open_session(conn)
-            watching = library.unfinished_sessions(conn)
-            keep = watching[:CONTINUE_WATCHING_LIMIT]
-            if len(watching) > CONTINUE_WATCHING_LIMIT:
-                library.delete_unfinished_sessions(
-                    conn, [r["film_id"] for r in watching[CONTINUE_WATCHING_LIMIT:]]
-                )
+            open_row = play_session.current(conn)
+            keep = play_session.continue_watching(conn)
             open_session = None
             if open_row is not None:
                 open_session = OpenSession(
@@ -615,22 +608,20 @@ class Hub:
             service = next(
                 (s for s in library.list_services(conn) if s.channel_id == channel_id), None
             )
-            now = self.now()
-            library.close_open_sessions(conn, "unfinished", now)
-            session_id = library.create_session(
-                conn, film_id, service.id if service else None, "open", now, manual=True, channel_id=channel_id
+            session_id = play_session.start(
+                conn, film_id, service.id if service else None, "open", self.now(),
+                manual=True, channel_id=channel_id,
             )
-            library.set_launch_check(conn, session_id, "ok")  # nothing was launched, so nothing to verify
         return self.session(session_id)
 
     def record_progress(self, session_id: int, position_s: int | None, duration_s: int | None) -> Session:
         with self._db() as conn:
             self._open_session(conn, session_id)
-            library.update_session_progress(conn, session_id, position_s, duration_s)
+            play_session.record_progress(conn, session_id, position_s, duration_s)
         return self.session(session_id)
 
     def _open_session(self, conn: sqlite3.Connection, session_id: int) -> sqlite3.Row:
-        row = library.get_session(conn, session_id)
+        row = play_session.get(conn, session_id)
         if row is None:
             raise NotFound(f"session {session_id}")
         if row["status"] != "playing":
@@ -640,7 +631,7 @@ class Hub:
     def close(self, session_id: int, status: Literal["unfinished", "not_watched"]) -> Session:
         with self._db() as conn:
             self._open_session(conn, session_id)
-            library.close_session(conn, session_id, status, self.now())
+            play_session.close(conn, session_id, status, self.now())
         return self.session(session_id)
 
     def log(self, session_id: int, req: LogRequest) -> LogResult:
@@ -831,9 +822,8 @@ class Hub:
         with self._db() as conn:
             if not library.update_diary_entry(conn, entry_id, req):
                 raise NotFound(f"diary entry {entry_id}")
-            row = library.get_diary_entry(conn, entry_id)
         self._diary_changed()
-        return DiaryEntry.from_row(row)
+        return self.diary_entry(entry_id)  # after the sync: an inline sync's state shows (#233)
 
     def edit_diary(self, entry_id: int, **changes: object) -> DiaryEntry:
         """Change only the given LogRequest fields of an entry, in one transaction; returns the entry."""
@@ -842,9 +832,8 @@ class Hub:
             if row is None:
                 raise NotFound(f"diary entry {entry_id}")
             library.update_diary_entry(conn, entry_id, replace(library.diary_log_request(row), **changes))
-            result = library.get_diary_entry(conn, entry_id)
         self._diary_changed()
-        return DiaryEntry.from_row(result)
+        return self.diary_entry(entry_id)  # after the sync: an inline sync's state shows (#233)
 
     def delete_diary(self, entry_id: int) -> None:
         with self._db() as conn:

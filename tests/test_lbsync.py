@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub import db, identity, library, syncstate
+from tvhub import db, identity, library, play_session, syncstate
 from tvhub.lbsync import _entry_id, parse_diary_html
 from tvhub.letterboxd import LbdError, LbdMissing, LbdNotFound
 from tvhub.models import LogRequest
@@ -269,14 +269,14 @@ def test_edit_during_patch_stays_dirty(synced) -> None:
 def test_delete_purges_row_and_unlinks_sessions(synced) -> None:
     connect, lb, sync, entry = synced
     with connect() as conn:
-        session = library.create_session(conn, 1, None, "open", NOW)
-        library.close_session(conn, session, "finished", NOW, diary_entry_id=entry)
+        session = play_session.start(conn, 1, None, "open", NOW)
+        play_session.finish_for_watch(conn, 1, NOW, entry_id=entry, session_id=session)
         library.delete_diary_entry(conn, entry)
     report = sync.run()
     assert report.deleted == 1 and lb.deleted == [("abc123", "alien")]
     assert state(connect, entry) is None
     with connect() as conn:
-        assert library.get_session(conn, session)["diary_entry_id"] is None
+        assert play_session.get(conn, session)["diary_entry_id"] is None
 
 
 def test_delete_of_entry_already_gone_counts_as_done(synced) -> None:

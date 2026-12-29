@@ -15,9 +15,9 @@ from hubs import build_hub
 from stub_tmdb import StubTmdb
 from stub_toutv import StubTouTv
 from stub_youtube import StubYouTube
-from tvhub import identity, library
+from tvhub import identity, library, play_session
 from tvhub.api import create_app
-from tvhub.core import CONTINUE_WATCHING_LIMIT, Hub
+from tvhub.core import Hub
 from tvhub.deepseek import DeepSeekClient
 from tvhub.reco.neighbors import Neighbors
 
@@ -32,7 +32,6 @@ USER_STATE = (
 # GET routes that still write, each with the issue that removes the write. Fixing one fails its test
 # below until the entry is deleted here.
 KNOWN_WRITERS = {
-    "/api/sessions/current": 259,  # prunes Continue watching beyond CONTINUE_WATCHING_LIMIT films
     "/api/recommendations": 255,  # claims a batch to surface the next set
 }
 
@@ -74,12 +73,12 @@ def seeded(tmp_path: Path) -> tuple[Hub, dict[str, object]]:
     with hub.database.connect() as conn:
         film_ids = [
             identity.find_or_create(conn, title=f"Film {n}", year=1968, tmdb_id=10331 + n)
-            for n in range(CONTINUE_WATCHING_LIMIT + 1)
+            for n in range(play_session.CONTINUE_WATCHING_LIMIT + 1)
         ]
         session_ids = []
         for film_id in film_ids:
-            session_id = library.create_session(conn, film_id, "tubi", "deep_link", NOW)
-            library.close_session(conn, session_id, "unfinished", NOW)
+            session_id = play_session.start(conn, film_id, "tubi", "deep_link", NOW)
+            play_session.close(conn, session_id, "unfinished", NOW)
             session_ids.append(session_id)
         playlist_id = library.create_playlist(conn, "Horror", None)
         batch_id = library.create_recommendation_batch(conn, NOW, "deepseek-chat")

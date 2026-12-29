@@ -7,11 +7,9 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Live defects** ||||
-| #259 Play sessions own the one-open-session rule | Two films can be "playing" at once; closing one resurrects the other. #224 adds a transition here | S | — |
-| #270 `api.ts` timeout rejects but never aborts the fetch | A retried POST can duplicate a request still being processed | S | — |
+| #285 Make retried POSTs idempotent (`log`, `moveFilm`, `progress`) | #270's abort stops the client, not a POST the backend already received; a retry after a timeout can still apply it twice | M | — |
 | #271 `api.recommendationFeedback` fabricates missing response fields | Masks drift the generated types would catch | S | — |
 | **Quick UX wins** ||||
-| #233 `diary edit` prints `dirty` after it already synced | Stale CLI output: `edit_diary` reads the row before the inline sync; `log` already re-reads | S | — |
 | #102 Seen sessions cleanups | Small, nothing blocking | S | — |
 | #272 Card says "On your Want list" instead of Watchlist | One label and two test assertions; matches the glossary | S | — |
 | **Core library features** ||||
@@ -21,7 +19,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #169 Drag to reorder films in a playlist | Follow-up to #3: replace Move up/down with a touch drag UI; the position-based move endpoint already ships | S | — |
 | #64 Availability on playlist cards | The `film_offer` cache exists; left: typed fresh reads and a background refresh | M | #214 |
 | **TV control** ||||
-| #224 Close the play session as unfinished when the TV stops playing | Stopped films never reach Continue watching unless closed by hand; found testing #207 | M | #259 |
+| #224 Close the play session as unfinished when the TV stops playing | Stopped films never reach Continue watching unless closed by hand; found testing #207 | M | — |
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
 | **Music** ||||
 | #132 Open a YouTube Music playlist on the TV | Play my music without the remote; needs playlist source + playlist deep-link check | M | — |
@@ -46,7 +44,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #251 CLI follow-ups from #244: `recommend` output untested, `openapi` ignores `--sandbox` | Deferred minors; harmless | S | — |
 | #118 Operational risks (Cloud Run cpu-throttling, Roku key parity) | Decisions/parity tests, not urgent code; deploy still uses `--cpu-throttling` | M | — |
 | **Later** ||||
-| #161 Discover installed Roku apps and offer them as services | `/query/apps` already lists every installed app; today tvhub ignores anything not in `RULES`. Also makes subscription per-device, replacing the one global `subscribed` set | L | — |
 | #91 Share to tvhub | Low priority; the add-to-playlist sheet it needs exists | M | — |
 | #75 TV series alongside films | A whole new content type | XL | #89 |
 | #22 Share a review to the Facebook group | Low priority; Meta removed the API, so it can only build text to paste | S/M | — |
