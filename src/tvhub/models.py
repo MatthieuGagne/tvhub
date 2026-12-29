@@ -74,6 +74,16 @@ class RentalOffer:
     price: str  # JustWatch's formatted lowest price, e.g. "CA$ 6.99"
     qualities: tuple[str, ...]  # "SD", "HD", "4K", lowest first
     vf: bool  # any of the store's offers of this kind has French audio
+    url: str | None = None  # the store's page for the film (standardWebURL); None in rows cached before #184
+
+
+@dataclass(frozen=True)
+class RentalApp:
+    """The Roku app that rents a film on the TV."""
+
+    service_id: str  # the app's id in resolver.RENTAL_STORE_APPS, e.g. "prime"
+    service_name: str
+    content_id: str | None  # the film in that app; None opens the app's home
 
 
 @dataclass(frozen=True)

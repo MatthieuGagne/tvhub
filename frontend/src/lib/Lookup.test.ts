@@ -110,7 +110,7 @@ describe('Lookup film detail rentals', () => {
     vi.spyOn(api, 'film').mockResolvedValue({
       ...baseDetail,
       where_to_watch: [{ service_name: 'Netflix', subscribed: false, vf: true }],
-      rentals: [{ service_id: 'itunes', service_name: 'Apple TV Store', kind: 'rent', price: 'CA$ 6.99', qualities: ['HD', '4K'], vf: true }],
+      rentals: [{ service_id: 'cineplex', service_name: 'CosmoGo', kind: 'rent', price: 'CA$ 6.99', qualities: ['HD', '4K'], vf: true, tv: null }],
     });
     const hit = { tmdb_id: 329865, justwatch_id: 'tm123', title: 'Inland Empire', year: 2006, poster_url: null } as SearchHit;
     await lookup.refreshFilm(lookup.openFilm(filmOpenFromHit(hit), { kind: 'results' }));
@@ -122,12 +122,17 @@ describe('Lookup film detail rentals', () => {
     flushSync();
 
     expect(document.body.querySelector('.where')?.textContent).toContain('Netflix VF');
-    expect(document.body.querySelector('.rentals')?.textContent).toBe('Apple TV Store · Rent · CA$ 6.99 · HD/4K · VF');
+    expect(document.body.querySelector('.rentals')?.textContent).toBe('CosmoGo · Rent · CA$ 6.99 · HD/4K · VF');
   });
 
-  it('opens the YouTube store video on the TV, even with no JustWatch rentals', async () => {
+  it('opens the YouTube store video on the TV ahead of a store, which stays folded', async () => {
     vi.spyOn(api, 'playlists').mockResolvedValue([]);
-    vi.spyOn(api, 'film').mockResolvedValue({ ...baseDetail, youtube_rental: 'fVhKn6vmheQ' });
+    vi.spyOn(api, 'film').mockResolvedValue({
+      ...baseDetail,
+      youtube_rental: 'fVhKn6vmheQ',
+      rentals: [{ service_id: 'amazon', service_name: 'Amazon Video', kind: 'rent', price: 'CA$ 5.99', qualities: [], vf: false,
+        tv: { service_id: 'prime', service_name: 'Prime Video', content_id: 'amzn1.dv.gti.x' } }],
+    });
     const launch = vi.spyOn(tv, 'youtubeLaunch').mockResolvedValue(undefined);
     const hit = { tmdb_id: 329865, justwatch_id: 'tm123', title: 'Inland Empire', year: 2006, poster_url: null } as SearchHit;
     await lookup.refreshFilm(lookup.openFilm(filmOpenFromHit(hit), { kind: 'results' }));
@@ -138,9 +143,39 @@ describe('Lookup film detail rentals', () => {
     destroy = () => unmount(component);
     flushSync();
 
-    expect(document.body.querySelector('.rentals')).toBeNull();
+    expect(() => button(document.body, / on Prime Video/)).toThrow();
+    expect(document.body.querySelector('details .rentals')?.textContent).toBe('Amazon Video · Rent · CA$ 5.99');
     button(document.body, /Rent on YouTube/).click();
     expect(launch).toHaveBeenCalledWith('fVhKn6vmheQ');
+  });
+});
+
+describe('Lookup single rent/buy action', () => {
+  it('rents from the first (backend-ranked) store on the TV and folds the rest', async () => {
+    vi.spyOn(api, 'playlists').mockResolvedValue([]);
+    vi.spyOn(api, 'film').mockResolvedValue({
+      ...baseDetail,
+      rentals: [
+        { service_id: 'amazon', service_name: 'Amazon Video', kind: 'rent', price: 'CA$ 5.99', qualities: ['HD'], vf: false,
+          tv: { service_id: 'prime', service_name: 'Prime Video', content_id: 'amzn1.dv.gti.x' } },
+        { service_id: 'itunes', service_name: 'Apple TV Store', kind: 'rent', price: 'CA$ 4.99', qualities: ['HD'], vf: false,
+          tv: { service_id: 'appletv', service_name: 'Apple TV', content_id: null } },
+      ],
+    });
+    const launch = vi.spyOn(tv, 'rentalLaunch').mockResolvedValue(undefined);
+    const hit = { tmdb_id: 329865, justwatch_id: 'tm123', title: 'Inland Empire', year: 2006, poster_url: null } as SearchHit;
+    await lookup.refreshFilm(lookup.openFilm(filmOpenFromHit(hit), { kind: 'results' }));
+    const component = mount(Lookup, {
+      target: document.body,
+      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {} },
+    });
+    destroy = () => unmount(component);
+    flushSync();
+
+    expect(() => button(document.body, /Apple TV/)).toThrow();
+    button(document.body, /^Rent on Prime Video · CA\$ 5\.99$/).click();
+    expect(launch).toHaveBeenCalledWith('prime', 'amzn1.dv.gti.x');
+    expect(document.body.querySelector('details .rentals')?.textContent).toBe('Apple TV Store · Rent · CA$ 4.99 · HD');
   });
 });
 

@@ -198,9 +198,9 @@ def test_rentals_merge_qualities_per_store_and_kind_cheapest_first() -> None:
     ]
     title = make(FakeJustWatchApi([{"data": {"node": {"offers": raw}}}])).title("tm1")
     assert title.rentals == [
-        RentalOffer("itunes", "Apple TV Store", "rent", "CA$ 4.99", ("SD", "HD", "4K"), True),
-        RentalOffer("plex", "Plex", "rent", "CA$ 5.99", ("HD",), False),
-        RentalOffer("itunes", "Apple TV Store", "buy", "CA$ 9.99", ("HD",), False),
+        RentalOffer("itunes", "Apple TV Store", "rent", "CA$ 4.99", ("SD", "HD", "4K"), True, "https://example.com/itunes"),
+        RentalOffer("plex", "Plex", "rent", "CA$ 5.99", ("HD",), False, "https://example.com/plex"),
+        RentalOffer("itunes", "Apple TV Store", "buy", "CA$ 9.99", ("HD",), False, "https://example.com/itunes"),
     ]
     assert [o.service_id for o in title.offers] == ["netflix"]
 

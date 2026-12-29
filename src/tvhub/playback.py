@@ -9,7 +9,7 @@ from typing import Any
 from . import identity, library
 from .errors import Conflict, NotFound
 from .models import Plan, PlanKind, TouTvKind
-from .resolver import plan_for, rule_for
+from .resolver import plan_for, rental_plan, rule_for
 from .roku import Roku, RokuError
 
 log = logging.getLogger(__name__)
@@ -39,7 +39,13 @@ class YouTubeTarget:
     video_id: str
 
 
-LaunchTarget = FilmTarget | TouTvTarget | YouTubeTarget
+@dataclass(frozen=True)
+class RentalTarget:
+    service_id: str  # a rental app id (RentalApp.service_id)
+    content_id: str | None
+
+
+LaunchTarget = FilmTarget | TouTvTarget | YouTubeTarget | RentalTarget
 
 
 @dataclass
@@ -164,6 +170,12 @@ class Playback:
                         tmdb_id=title["tmdb_id"], poster_url=title["poster_url"],
                     )
             return plan, film_id
+
+        if isinstance(target, RentalTarget):
+            try:
+                return rental_plan(target.service_id, target.content_id), None
+            except ValueError as e:
+                raise Conflict(str(e)) from e
 
         video_id = target.video_id.strip()
         if not video_id:

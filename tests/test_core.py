@@ -251,6 +251,10 @@ def test_film_offer_cache_without_details_refetches_and_backfills(env) -> None:
 
 
 ITUNES_RENT = RentalOffer("itunes", "Apple TV Store", "rent", "CA$ 6.99", ("HD", "4K"), True)
+# No store link: the Apple TV app opens on its home.
+ITUNES_RENT_SHOWN = RentalOfferSchema.model_validate(
+    {**asdict(ITUNES_RENT), "tv": {"service_id": "appletv", "service_name": "Apple TV", "content_id": None}}
+)
 
 
 def test_film_offer_cache_round_trips_rentals(env) -> None:
@@ -260,7 +264,7 @@ def test_film_offer_cache_round_trips_rentals(env) -> None:
     first = hub.film_detail(TMDB_REF)
     second = hub.film_detail(TMDB_REF)
     assert hub.justwatch.title_calls == ["tm1"]
-    assert second.rentals == first.rentals == [RentalOfferSchema.model_validate(ITUNES_RENT)]
+    assert second.rentals == first.rentals == [ITUNES_RENT_SHOWN]
 
 
 def test_youtube_rental_matches_exact_title_from_youtube_movies_and_caches(env) -> None:
@@ -305,7 +309,7 @@ def test_film_offer_cache_without_rentals_refetches(env) -> None:
     hub.justwatch.rentals = [ITUNES_RENT]
     with hub.database.connect() as conn:  # a row cached before rentals were stored
         library.put_film_offer(conn, "tm1", "[]", "2026-12-16T20:00:00+00:00", details="{}")
-    assert hub.film_detail(TMDB_REF).rentals == [RentalOfferSchema.model_validate(ITUNES_RENT)]
+    assert hub.film_detail(TMDB_REF).rentals == [ITUNES_RENT_SHOWN]
     assert hub.justwatch.title_calls == ["tm1"]
 
 

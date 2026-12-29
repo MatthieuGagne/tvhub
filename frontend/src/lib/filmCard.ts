@@ -1,4 +1,4 @@
-import type { RecommendationItem, RecommendationSlot, RentalOffer } from './api';
+import type { RecommendationItem, RecommendationSlot, RentalApp, RentalOffer } from './api';
 
 export type MenuItem = { label: string; action: () => void };
 export type PanelKind = 'playlist' | 'log';
@@ -31,8 +31,18 @@ export function metaLine(parts: (string | number | null | undefined | false)[]):
   return parts.filter((p) => p !== null && p !== undefined && p !== false && p !== '').join(SEP);
 }
 
+const rentalKindLabel = (r: RentalOffer): string => (r.kind === 'rent' ? 'Rent' : 'Buy');
+
 export function rentalLine(r: RentalOffer): string {
-  return metaLine([r.service_name, r.kind === 'rent' ? 'Rent' : 'Buy', r.price, r.qualities.join('/'), r.vf && 'VF']);
+  return metaLine([r.service_name, rentalKindLabel(r), r.price, r.qualities.join('/'), r.vf && 'VF']);
+}
+
+/** The rent/buy button: on the film's page in the TV app, or the app's home when the store link has no id. */
+export function rentalAction(r: RentalOffer & { tv: RentalApp }): string {
+  const kind = rentalKindLabel(r);
+  return r.tv.content_id
+    ? `${kind} on ${r.tv.service_name} · ${r.price}`
+    : `Open ${r.tv.service_name} to ${kind.toLowerCase()} · ${r.price}`;
 }
 
 export function availabilityBadge(available: string[] | null): { text: string; ok: boolean } | null {

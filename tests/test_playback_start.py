@@ -15,6 +15,7 @@ from tvhub.playback import (
     POST_LAUNCH_POLL_INTERVAL_S,
     VERIFY_DELAY_S,
     FilmTarget,
+    RentalTarget,
     TouTvTarget,
     YouTubeTarget,
 )
@@ -113,6 +114,16 @@ def test_start_youtube_local_runs_post_launch_and_has_no_session(tmp_path: Path)
     assert ("POST", "/launch/837?contentId=dQw4w9WgXcQ&mediaType=movie") in fake.calls
 
 
+def test_start_rental_remote_opens_the_store_app_without_keys_or_session(tmp_path: Path) -> None:
+    hub = make_hub(tmp_path, FakeRoku(), mode="remote")
+    launch = hub.start(RentalTarget("prime", "amzn1.dv.gti.x"))
+    assert launch.session_id is None
+    assert launch.action["channel_id"] == "13"
+    assert launch.action["params"] == {"contentId": "amzn1.dv.gti.x", "mediaType": "movie"}
+    assert launch.action["post_launch"] is None
+    assert launch.action["verify_delay_s"] is None
+
+
 def test_start_rejects_unknown_targets(tmp_path: Path) -> None:
     hub = make_hub(tmp_path, FakeRoku())
     with pytest.raises(NotFound):
@@ -123,3 +134,5 @@ def test_start_rejects_unknown_targets(tmp_path: Path) -> None:
         hub.start(TouTvTarget("film", "nope"))
     with pytest.raises(ValueError):
         hub.start(YouTubeTarget("  "))
+    with pytest.raises(Conflict):
+        hub.start(RentalTarget("tubi", None))

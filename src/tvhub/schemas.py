@@ -100,6 +100,12 @@ class WatchOption(Schema):
     vf: bool
 
 
+class RentalApp(Schema):
+    service_id: str
+    service_name: str
+    content_id: str | None
+
+
 class RentalOffer(Schema):
     service_id: str
     service_name: str
@@ -107,6 +113,7 @@ class RentalOffer(Schema):
     price: str
     qualities: list[str]
     vf: bool
+    tv: RentalApp | None  # None: the store has no Roku app
 
 
 class FilmDetails(Schema):

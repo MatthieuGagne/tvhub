@@ -14,7 +14,7 @@ from .core import Hub
 from .failures import CATALOGUE
 from .library import PlaylistSort
 from .models import LogRequest
-from .playback import FilmTarget, Launch, TouTvTarget, YouTubeTarget
+from .playback import FilmTarget, Launch, RentalTarget, TouTvTarget, YouTubeTarget
 from .schemas import (
     Added,
     AppLaunched,
@@ -70,6 +70,11 @@ def _launch_response(launch: Launch, background: BackgroundTasks) -> LaunchResul
 class PlayBody(BaseModel):
     service_id: str
     kind: Literal["deep_link", "open"]
+
+
+class RentalLaunchBody(BaseModel):
+    service_id: str
+    content_id: str | None = None
 
 
 class LaunchCheckBody(BaseModel):
@@ -367,6 +372,10 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     @app.post("/api/youtube/videos/{video_id}/launch")
     def youtube_launch(video_id: str, background: BackgroundTasks) -> LaunchResult:
         return _launch_response(hub.start(YouTubeTarget(video_id)), background)
+
+    @app.post("/api/rentals/launch")
+    def rental_launch(body: RentalLaunchBody, background: BackgroundTasks) -> LaunchResult:
+        return _launch_response(hub.start(RentalTarget(body.service_id, body.content_id)), background)
 
     @app.get("/api/devices")
     def devices() -> list[DeviceRecord]:

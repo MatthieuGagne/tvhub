@@ -4,7 +4,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .models import Link, Plan, PlanKind, ServiceState, StreamOffer, WatchOption
+from .models import Link, Plan, PlanKind, RentalApp, RentalOffer, ServiceState, StreamOffer, WatchOption
 
 
 @dataclass(frozen=True)
@@ -217,6 +217,60 @@ def is_hidden_package(package_id: str) -> bool:
     return _HIDDEN_PACKAGE.search(package_id) is not None
 
 
+def _content_id(rule: ServiceRule, url: str | None) -> str | None:
+    """The Roku contentId a store or service link carries, per the rule's `url_re`."""
+    m = re.search(rule.url_re, url) if url else None
+    return rule.content_id_prefix + m.group(1) if m else None
+
+
+# Rent/buy stores whose Roku app is on the TV, best first, by JustWatch technicalName. Streaming services reuse
+# their rule; CosmoGO is a store only, kept out of RULES so it isn't listed among your services (deep link untested).
+RENTAL_STORE_APPS: dict[str, ServiceRule] = {
+    "amazon": _BY_ID["prime"],
+    "plex": _BY_ID["plex"],
+    "itunes": _BY_ID["appletv"],
+    "cineplex": ServiceRule(
+        id="cosmogo", name="CosmoGO", channel_id="47006", app_name_re=r"^CosmoGO", offer_service_re=r"(?!)",
+        url_re=r"(?!)",
+    ),
+}
+_RENTAL_APPS_BY_ID = {a.id: a for a in RENTAL_STORE_APPS.values()}
+# Every JustWatch CA rent/buy store (2026-12-28), best first: the TV's apps, then stores with a Roku app you could
+# install, then none. YouTube, found apart (`youtube_rental`), beats them all.
+RENTAL_STORE_ORDER = (
+    *RENTAL_STORE_APPS,
+    "viki", "eventive", "joltfilm", "flixfling",
+    "tenk", "bloodstream", "artify", "movieme", "pijamafilms",
+)
+_RENTAL_RANK = {store: i for i, store in enumerate(RENTAL_STORE_ORDER)}
+
+
+def rental_app(offer: RentalOffer) -> RentalApp | None:
+    """The Roku app renting `offer` on the TV, on the film's page when the store link gives its id."""
+    rule = RENTAL_STORE_APPS.get(offer.service_id)
+    return RentalApp(rule.id, rule.name, _content_id(rule, offer.url)) if rule else None
+
+
+def rental_plan(service_id: str, content_id: str | None) -> Plan:
+    """Open a store's Roku app to rent. No post-launch key: on a rent page, Select could pay."""
+    rule = _RENTAL_APPS_BY_ID.get(service_id)
+    if rule is None or rule.channel_id is None:
+        raise ValueError(f"{service_id!r} is not a rental app")
+    return Plan(
+        service_id=rule.id, service_name=rule.name, kind="deep_link" if content_id else "open",
+        channel_id=rule.channel_id, content_id=content_id, media_type=rule.media_type if content_id else None,
+        post_launch_key=None, link_source=None,
+    )
+
+
+def rank_rentals(rentals: Sequence[RentalOffer]) -> list[RentalOffer]:
+    """Best rent/buy offer first: store order (the TV's apps first), then rent before buy.
+
+    Ties keep `rentals`' order (cheapest first), so the first offer, when its store has a Roku app, is the one to act on.
+    """
+    return sorted(rentals, key=lambda r: (_RENTAL_RANK.get(r.service_id, len(RENTAL_STORE_ORDER)), r.kind != "rent"))
+
+
 def where_to_watch(offers: list[StreamOffer], offered: set[str], subscribed: Sequence[str]) -> list[WatchOption]:
     """Every service offering the film, once: yours in `subscribed` order, then the rest in offer order.
 
@@ -246,8 +300,8 @@ def links_from_offers(offers: list[StreamOffer]) -> dict[str, tuple[str, str]]:
         rule = _rule_for_offer(offer)
         if rule is None or rule.id in found:
             continue
-        if m := re.search(rule.url_re, offer.target_url):
-            found[rule.id] = (rule.content_id_prefix + m.group(1), rule.media_type)
+        if content_id := _content_id(rule, offer.target_url):
+            found[rule.id] = (content_id, rule.media_type)
     return found
 
 

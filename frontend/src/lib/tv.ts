@@ -105,6 +105,12 @@ async function nativeLaunch(res: LaunchResult, onSession?: (s: Session) => void)
   }
 }
 
+/** A launch with no session to follow: the backend launches in the browser; the phone runs its ECP action. */
+async function launchOnly(launch: Promise<LaunchResult>): Promise<void> {
+  const res = await launch;
+  if (isNative()) await nativeLaunch(res);
+}
+
 function mapBrowserStatus(state: TvState): TvStatus {
   return state === 'remote' ? 'unreachable' : state;
 }
@@ -196,21 +202,9 @@ export const tv = {
     return api.play(filmId, plan).then((res) => nativeLaunch(res, onSession));
   },
 
-  async toutvLaunch(kind: TouTvKind, slug: string): Promise<void> {
-    if (!isNative()) {
-      await api.toutvLaunch(kind, slug);
-      return;
-    }
-    await nativeLaunch(await api.toutvLaunch(kind, slug));
-  },
-
-  async youtubeLaunch(videoId: string): Promise<void> {
-    if (!isNative()) {
-      await api.youtubeLaunch(videoId);
-      return;
-    }
-    await nativeLaunch(await api.youtubeLaunch(videoId));
-  },
+  toutvLaunch: (kind: TouTvKind, slug: string) => launchOnly(api.toutvLaunch(kind, slug)),
+  rentalLaunch: (serviceId: string, contentId: string | null) => launchOnly(api.rentalLaunch(serviceId, contentId)),
+  youtubeLaunch: (videoId: string) => launchOnly(api.youtubeLaunch(videoId)),
 
   find(): Promise<FoundTv[]> {
     if (!isNative()) return Promise.resolve([]);
