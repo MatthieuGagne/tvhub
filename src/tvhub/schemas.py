@@ -9,6 +9,7 @@ from typing import Any, Literal, Self
 from pydantic import BaseModel, ConfigDict
 
 from .models import PlanKind, TouTvKind
+from .syncstate import SyncState
 
 
 class Schema(BaseModel):
@@ -40,12 +41,9 @@ class MyEntry(Schema):
     review_text: str | None
 
 
-LbSyncState = Literal["pending", "syncing", "synced", "failed", "dirty", "deleted"]
-
-
 class LogResult(Schema):
     diary_entry_id: int
-    lb_sync_state: LbSyncState
+    lb_sync_state: SyncState
 
 
 class DiaryEntry(Schema):
@@ -58,7 +56,7 @@ class DiaryEntry(Schema):
     review_text: str | None
     tags: str | None
     origin: str
-    lb_sync_state: str
+    lb_sync_state: SyncState
     lb_error: str | None
     title: str
     year: int | None
@@ -371,7 +369,7 @@ class ReasonResult(Schema):
 
 class FeedbackResult(ReasonResult):
     diary_entry_id: int | None = None
-    lb_sync_state: LbSyncState | None = None
+    lb_sync_state: SyncState | None = None
 
 
 class Health(Schema):

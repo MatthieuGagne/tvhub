@@ -151,7 +151,7 @@
 
   async function submitLog(body: LogBody): Promise<LogResult> {
     if (!logging) throw new Error('no film selected');
-    return api.recommendationSeen(logging.id, { status: 'seen', ...body });
+    return api.recommendationSeen(logging.id, body);
   }
 
   async function logged() {

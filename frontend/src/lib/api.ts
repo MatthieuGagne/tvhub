@@ -212,8 +212,8 @@ export const api = {
   clearMood: () => call<Recommendations>('DELETE', '/api/recommendations/mood'),
   recommendationFeedback: (id: number, body: RecommendationFeedbackBody) =>
     call<S['FeedbackResult']>('POST', `/api/recommendations/${id}/feedback`, body),
-  recommendationSeen: async (id: number, body: RecommendationFeedbackBody): Promise<LogResult> => {
-    const { diary_entry_id, lb_sync_state } = await api.recommendationFeedback(id, body);
+  recommendationSeen: async (id: number, body: LogBody): Promise<LogResult> => {
+    const { diary_entry_id, lb_sync_state } = await api.recommendationFeedback(id, { status: 'seen', ...body });
     if (diary_entry_id == null || lb_sync_state == null) {
       throw new Error('the seen answer logged no diary entry');
     }
