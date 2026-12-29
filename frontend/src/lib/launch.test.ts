@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FALLBACK_TIMING, pressPostLaunchKey, runAction, runLaunch, verify, waitForChannel } from './launch';
-import type { LaunchResult, Plan } from './api';
+import type { EcpAction, LaunchResult, Plan } from './api';
 import { RokuError, RokuUnreachable, type RokuClient } from './roku';
 
 function fakeRoku(script: { active: (string | null)[]; states: string[]; activeErrors?: number; mediaErrors?: number; keyError?: Error }) {
@@ -32,6 +32,14 @@ function fakeRoku(script: { active: (string | null)[]; states: string[]; activeE
   return { roku, keys, launches, activeCalls, mediaCalls };
 }
 const noSleep = async () => {};
+
+const action = (over: Partial<EcpAction> & Pick<EcpAction, 'channel_id' | 'params' | 'post_launch'>): EcpAction => ({
+  verify_delay_s: null,
+  channel_timeout_s: FALLBACK_TIMING.channel_timeout_s,
+  channel_poll_s: FALLBACK_TIMING.channel_poll_s,
+  player_poll_s: FALLBACK_TIMING.player_poll_s,
+  ...over,
+});
 
 describe('launch sequence', () => {
   it('waits until the channel is active', async () => {
@@ -104,14 +112,14 @@ describe('launch sequence', () => {
 
   it('runAction launches then runs the post-launch key', async () => {
     const { roku, keys, launches } = fakeRoku({ active: ['13'], states: ['close', 'play'] });
-    await runAction(roku, { channel_id: '13', params: null, post_launch: { key: 'Select', settle_s: 0, attempts: 3, retry_s: 0 } }, noSleep);
+    await runAction(roku, action({ channel_id: '13', params: null, post_launch: { key: 'Select', settle_s: 0, attempts: 3, retry_s: 0 } }), noSleep);
     expect([launches, keys]).toEqual([['13'], ['Select']]);
   });
 
   it('runAction waits for channel then settles before pressing', async () => {
     const sleeps: number[] = [];
     const { roku, keys, launches } = fakeRoku({ active: [null, null, '13'], states: ['close', 'play'] });
-    await runAction(roku, { channel_id: '13', params: { contentId: '1' }, post_launch: { key: 'Select', settle_s: 2, attempts: 3, retry_s: 0 } }, async (ms) => { sleeps.push(ms); });
+    await runAction(roku, action({ channel_id: '13', params: { contentId: '1' }, post_launch: { key: 'Select', settle_s: 2, attempts: 3, retry_s: 0 } }), async (ms) => { sleeps.push(ms); });
     expect(launches).toEqual(['13']);
     expect(keys).toEqual(['Select']);
     expect(sleeps).toEqual([500, 500, 2000]);
@@ -120,21 +128,21 @@ describe('launch sequence', () => {
   it('runAction skips the key when the channel never activates', async () => {
     const sleeps: number[] = [];
     const { roku, keys } = fakeRoku({ active: [null], states: ['close'] });
-    await runAction(roku, { channel_id: '13', params: null, post_launch: { key: 'Select', settle_s: 0, attempts: 3, retry_s: 0 } }, async (ms) => { sleeps.push(ms); });
+    await runAction(roku, action({ channel_id: '13', params: null, post_launch: { key: 'Select', settle_s: 0, attempts: 3, retry_s: 0 } }), async (ms) => { sleeps.push(ms); });
     expect(keys).toEqual([]);
     expect(sleeps).toHaveLength(30);
   });
 
   it('runAction skips post-launch when there is no post_launch action', async () => {
     const { roku, keys, launches } = fakeRoku({ active: ['13'], states: ['play'] });
-    await runAction(roku, { channel_id: '13', params: null, post_launch: null }, noSleep);
+    await runAction(roku, action({ channel_id: '13', params: null, post_launch: null }), noSleep);
     expect(launches).toEqual(['13']);
     expect(keys).toEqual([]);
   });
 
   it('runAction swallows RokuError from pressing the key', async () => {
     const { roku, launches } = fakeRoku({ active: ['13'], states: ['play'], keyError: new RokuError('boom') });
-    await expect(runAction(roku, { channel_id: '13', params: null, post_launch: { key: 'Select', settle_s: 0, attempts: 1, retry_s: 0 } }, noSleep)).resolves.toBeUndefined();
+    await expect(runAction(roku, action({ channel_id: '13', params: null, post_launch: { key: 'Select', settle_s: 0, attempts: 1, retry_s: 0 } }), noSleep)).resolves.toBeUndefined();
     expect(launches).toEqual(['13']);
   });
 
@@ -202,14 +210,14 @@ describe('action timings and runLaunch', () => {
     const { roku, keys } = fakeRoku({ active: [null, '13'], states: ['close', 'play'] });
     await runAction(
       roku,
-      {
+      action({
         channel_id: '13',
         params: null,
         post_launch: { key: 'Select', settle_s: 0, attempts: 1, retry_s: 0 },
         channel_timeout_s: 2,
         channel_poll_s: 0.25,
         player_poll_s: 0.1,
-      },
+      }),
       async (ms) => { sleeps.push(ms); },
     );
     expect(keys).toEqual(['Select']);
@@ -221,11 +229,11 @@ describe('action timings and runLaunch', () => {
     const res: LaunchResult = {
       plan,
       session_id: null,
-      action: {
+      action: action({
         channel_id: '13',
         params: null,
         post_launch: { key: 'Select', settle_s: 0, attempts: 1, retry_s: 0 },
-      },
+      }),
     };
     expect(await runLaunch(roku, res, noSleep)).toBeNull();
     expect([launches, keys]).toEqual([['13'], ['Select']]);
@@ -236,12 +244,12 @@ describe('action timings and runLaunch', () => {
     const res: LaunchResult = {
       plan,
       session_id: 5,
-      action: {
+      action: action({
         channel_id: '13',
         params: null,
         post_launch: null,
         verify_delay_s: 2,
-      },
+      }),
     };
     expect(await runLaunch(roku, res, noSleep)).toEqual({ ok: true, position_s: 10, duration_s: 100 });
   });

@@ -55,7 +55,7 @@ export function deriveNow(
     media: tv !== null && tv.app !== null && Object.hasOwn(STATE_LABEL, tv.state),
     remaining_s,
     ends_at: remaining_s !== null && tv?.state === 'play' && !ad ? new Date(nowMs + remaining_s * 1000) : null,
-    can_attach: (!matched || open?.manual === 1) && app !== null,
+    can_attach: (!matched || open?.manual === true) && app !== null,
   };
 }
 

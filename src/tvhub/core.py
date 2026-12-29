@@ -46,6 +46,48 @@ from .resolver import (
 )
 from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError
+from .schemas import (
+    Added,
+    CurrentSessions,
+    DeviceRecord,
+    DiaryEntry,
+    DiaryPage,
+    FeedbackResult,
+    Film,
+    FilmDetail,
+    FilmDetails,
+    FilmSimilar,
+    LetterboxdStatus,
+    LogResult,
+    MoodSet,
+    Moved,
+    MyEntry,
+    NowPlaying,
+    OpenSession,
+    Plan,
+    Playlist,
+    PlaylistDetail,
+    PlaylistEntry,
+    PlaylistSummary,
+    ReasonResult,
+    Recommendations,
+    RemoteApp,
+    RemoteContext,
+    Removed,
+    RentalOffer as RentalOfferSchema,
+    SearchHit as SearchHitSchema,
+    SearchPage,
+    ServiceInfo,
+    Session,
+    SessionLibrary,
+    SyncFailure,
+    SyncReport,
+    TouTvPage,
+    TouTvTitle as TouTvTitleSchema,
+    WatchOption,
+    YouTubePage,
+    YouTubeVideo as YouTubeVideoSchema,
+)
 from .tmdb import Tmdb, TmdbError, TmdbNotFound, TmdbUnavailable, TmdbMovie, poster_url
 from .toutv import TouTv, TouTvError
 from .sync import Sync
@@ -61,16 +103,6 @@ log = logging.getLogger(__name__)
 _request_defer: ContextVar[Callable[[Callable[[], None]], None] | None] = ContextVar(
     "tvhub_request_defer", default=None
 )
-
-
-def _paged_local(items: list[dict], offset: int, total: int) -> dict:
-    has_more = offset + len(items) < total
-    return {
-        "items": items,
-        "total": total,
-        "has_more": has_more,
-        "next": str(offset + len(items)) if has_more else None,
-    }
 
 
 def _normalize_title(text: str) -> str:
@@ -138,12 +170,9 @@ def _load_details(raw: str) -> JustWatchDetails:
     )
 
 
-def _my_entry(entry: sqlite3.Row | None) -> dict | None:
+def _my_entry(entry: sqlite3.Row | None) -> MyEntry | None:
     """The film's latest diary entry as the API shows it."""
-    if entry is None:
-        return None
-    return {"watched_date": entry["watched_date"], "rating": entry["rating"],
-            "liked": bool(entry["liked"]), "review_text": entry["review_text"]}
+    return None if entry is None else MyEntry.from_row(entry)
 
 
 def utcnow() -> str:
@@ -297,14 +326,14 @@ class Hub:
         hits, _, _ = self._search(query, first=10, after=None)
         return hits
 
-    def search_paged(self, query: str, cursor: str | None = None, limit: int = 30) -> dict:
+    def search_paged(self, query: str, cursor: str | None = None, limit: int = 30) -> SearchPage:
         hits, has_more, end_cursor = self._search(query, first=limit, after=cursor)
-        return {
-            "items": [asdict(h) for h in hits],
-            "has_more": has_more,
-            "next": end_cursor,
-            "total": None,
-        }
+        return SearchPage(
+            items=[SearchHitSchema.model_validate(h) for h in hits],
+            has_more=has_more,
+            next=end_cursor,
+            total=None,
+        )
 
     def _search(self, query: str, first: int, after: str | None) -> tuple[list[SearchHit], bool, str | None]:
         query = query.strip()
@@ -382,13 +411,13 @@ class Hub:
 
     def film_detail(
         self, ref: str, title: str | None = None, year: int | None = None, justwatch_id: str | None = None
-    ) -> dict:
+    ) -> FilmDetail:
         return self.film(self.resolve_ref(ref, title, year, justwatch_id))
 
-    def similar(self, film_id: int) -> dict:
-        return self.similar_service.for_film(film_id)
+    def similar(self, film_id: int) -> FilmSimilar:
+        return FilmSimilar.model_validate(self.similar_service.for_film(film_id))
 
-    def film(self, film_id: int) -> dict:
+    def film(self, film_id: int) -> FilmDetail:
         with self._db() as conn:
             row = library.get_film(conn, film_id)
             if row is None:
@@ -460,21 +489,23 @@ class Hub:
             entry = library.latest_diary_entry(conn, film_id)
         # Rent/buy only shows when none of your services plays the film, so only then spend YouTube quota.
         youtube_rental = None if plans else self._youtube_rental(film)
-        return {
-            "film": film,
-            "plans": [asdict(p) for p in plans],
-            "where_to_watch": [asdict(w) for w in where_to_watch(offers, offered, subscribed)],
-            "rentals": [asdict(r) for r in rentals],
-            "youtube_rental": youtube_rental,
-            "details": {
-                "overview": tmdb.overview if tmdb else None,
-                "cast": [name for _, name in tmdb.cast[:CAST_SHOWN]] if tmdb else [],
-                "trailer_key": tmdb.trailer_key if tmdb else None,
-                "french_title": french_title,
+        return FilmDetail(
+            film=Film.from_row(film),
+            plans=[Plan.model_validate(p) for p in plans],
+            where_to_watch=[
+                WatchOption.model_validate(w) for w in where_to_watch(offers, offered, subscribed)
+            ],
+            rentals=[RentalOfferSchema.model_validate(r) for r in rentals],
+            youtube_rental=youtube_rental,
+            details=FilmDetails(
+                overview=tmdb.overview if tmdb else None,
+                cast=[name for _, name in tmdb.cast[:CAST_SHOWN]] if tmdb else [],
+                trailer_key=tmdb.trailer_key if tmdb else None,
+                french_title=french_title,
                 **asdict(jw),
-            },
-            "my_entry": _my_entry(entry),
-        }
+            ),
+            my_entry=_my_entry(entry),
+        )
 
     # --- playback ------------------------------------------------------------
 
@@ -483,19 +514,21 @@ class Hub:
 
     def record_launch_check(
         self, session_id: int, ok: bool, position_s: int | None, duration_s: int | None, link_source: str | None
-    ) -> dict:
-        return self._playback.record_launch_check(session_id, ok, position_s, duration_s, link_source)
+    ) -> Session:
+        return Session.model_validate(
+            self._playback.record_launch_check(session_id, ok, position_s, duration_s, link_source)
+        )
 
     # --- sessions ------------------------------------------------------------
 
-    def session(self, session_id: int) -> dict:
+    def session(self, session_id: int) -> Session:
         with self._db() as conn:
             row = library.get_session(conn, session_id)
         if row is None:
             raise NotFound(f"session {session_id}")
-        return dict(row)
+        return Session.from_row(row)
 
-    def current_sessions(self) -> dict:
+    def current_sessions(self) -> CurrentSessions:
         """The open session to match or close out, and the films left unfinished to resume."""
         film = None
         with self._db() as conn:
@@ -508,16 +541,20 @@ class Hub:
                 )
             open_session = None
             if open_row is not None:
-                open_session = dict(open_row)
-                open_session["library"] = {
-                    "my_entry": _my_entry(library.latest_diary_entry(conn, open_row["film_id"])),
-                    "playlists": library.film_playlist_names(conn, open_row["film_id"]),
-                }
+                open_session = OpenSession(
+                    **{name: open_row[name] for name in Session.model_fields},
+                    library=SessionLibrary(
+                        my_entry=_my_entry(library.latest_diary_entry(conn, open_row["film_id"])),
+                        playlists=library.film_playlist_names(conn, open_row["film_id"]),
+                    ),
+                )
                 if open_row["backdrop_url"] is None:
                     film = library.get_film(conn, open_row["film_id"])
         if film is not None and film["backdrop_url"] is None and film["tmdb_id"] is not None:
-            open_session["backdrop_url"] = self._fetch_backdrop(film["id"], film["tmdb_id"])
-        return {"open": open_session, "continue_watching": [dict(r) for r in keep]}
+            open_session.backdrop_url = self._fetch_backdrop(film["id"], film["tmdb_id"])
+        return CurrentSessions(
+            open=open_session, continue_watching=[Session.from_row(r) for r in keep]
+        )
 
     def _fetch_backdrop(self, film_id: int, tmdb_id: int) -> str | None:
         """First time a film without a stored backdrop is the open session (#171): fetch and store its details.
@@ -561,7 +598,7 @@ class Hub:
             library.set_film_youtube_rental(conn, film["id"], video_id, self.now())
         return video_id
 
-    def attach(self, film_id: int, channel_id: str) -> dict:
+    def attach(self, film_id: int, channel_id: str) -> Session:
         """Record that `film_id` is what the TV shows on `channel_id`, which tvhub did not launch.
 
         The channel may be any Roku app: a known service (subscribed or not) links to it, an untracked
@@ -581,7 +618,7 @@ class Hub:
             library.set_launch_check(conn, session_id, "ok")  # nothing was launched, so nothing to verify
         return self.session(session_id)
 
-    def record_progress(self, session_id: int, position_s: int | None, duration_s: int | None) -> dict:
+    def record_progress(self, session_id: int, position_s: int | None, duration_s: int | None) -> Session:
         with self._db() as conn:
             self._open_session(conn, session_id)
             library.update_session_progress(conn, session_id, position_s, duration_s)
@@ -595,13 +632,13 @@ class Hub:
             raise Conflict(f"session {session_id} is already {row['status']}")
         return row
 
-    def close(self, session_id: int, status: Literal["unfinished", "not_watched"]) -> dict:
+    def close(self, session_id: int, status: Literal["unfinished", "not_watched"]) -> Session:
         with self._db() as conn:
             self._open_session(conn, session_id)
             library.close_session(conn, session_id, status, self.now())
         return self.session(session_id)
 
-    def log(self, session_id: int, req: LogRequest) -> dict:
+    def log(self, session_id: int, req: LogRequest) -> LogResult:
         with self._db() as conn:
             session = self._open_session(conn, session_id)
             entry_id = watch.record_watch(
@@ -609,16 +646,16 @@ class Hub:
             )
         self._diary_changed()
         with self._db() as conn:
-            return library.log_result(conn, entry_id)
+            return LogResult.model_validate(library.log_result(conn, entry_id))
 
-    def log_film(self, film_id: int, req: LogRequest) -> dict:
+    def log_film(self, film_id: int, req: LogRequest) -> LogResult:
         with self._db() as conn:
             if library.get_film(conn, film_id) is None:
                 raise NotFound(f"film {film_id}")
             entry_id = watch.record_watch(conn, film_id, req, watch.Manual(), self.now())
         self._diary_changed()
         with self._db() as conn:
-            return library.log_result(conn, entry_id)
+            return LogResult.model_validate(library.log_result(conn, entry_id))
 
     def answer_seen(
         self, tmdb_id: int, status: str, *, rating: float | None = None,
@@ -665,24 +702,24 @@ class Hub:
             self._diary_changed()
         return result
 
-    def sync_letterboxd(self) -> dict:
+    def sync_letterboxd(self) -> SyncReport:
         report = self.sync.run()
-        return {
-            "synced": report.synced,
-            "updated": report.updated,
-            "deleted": report.deleted,
-            "failed": [{"id": i, "error": e} for i, e in report.failed],
-            "planned": report.planned,
-        }
+        return SyncReport(
+            synced=report.synced,
+            updated=report.updated,
+            deleted=report.deleted,
+            failed=[SyncFailure(id=i, error=e) for i, e in report.failed],
+            planned=report.planned,
+        )
 
-    def letterboxd_status(self) -> dict:
-        return self.sync.status()
+    def letterboxd_status(self) -> LetterboxdStatus:
+        return LetterboxdStatus.model_validate(self.sync.status())
 
     # --- playlists, diary ----------------------------------------------------
 
-    def playlists(self) -> list[dict]:
+    def playlists(self) -> list[PlaylistSummary]:
         with self._db() as conn:
-            return [dict(r) for r in library.list_playlists(conn)]
+            return [PlaylistSummary.from_row(r) for r in library.list_playlists(conn)]
 
     def playlist(
         self,
@@ -691,7 +728,7 @@ class Hub:
         limit: int | None = None,
         query: str = "",
         sort: library.PlaylistSort = "position",
-    ) -> dict:
+    ) -> PlaylistDetail:
         """One page of a playlist's films. `query` keeps titles containing it, ignoring case and accents."""
         wanted = plain(query)
         with self._db() as conn:
@@ -708,16 +745,18 @@ class Hub:
             else:
                 entries = library.playlist_entries(conn, playlist_id, offset, limit, sort)
                 total = library.count_playlist_entries(conn, playlist_id)
-        return {"playlist": dict(row), **_paged_local([dict(e) for e in entries], offset, total)}
+        return PlaylistDetail.paged(
+            [PlaylistEntry.from_row(e) for e in entries], offset, total, playlist=Playlist.from_row(row)
+        )
 
-    def add_to_playlist(self, playlist_id: int, film_id: int, note: str | None = None) -> dict:
+    def add_to_playlist(self, playlist_id: int, film_id: int, note: str | None = None) -> Added:
         with self._db() as conn:
             if library.get_playlist(conn, playlist_id) is None:
                 raise NotFound(f"playlist {playlist_id}")
             if library.get_film(conn, film_id) is None:
                 raise NotFound(f"film {film_id}")
             added = library.add_playlist_entry(conn, playlist_id, film_id, self.now(), note)
-        return {"added": added}
+        return Added(added=added)
 
     def set_playlist_note(self, playlist_id: int, film_id: int, note: str | None) -> None:
         with self._db() as conn:
@@ -726,26 +765,26 @@ class Hub:
             if not library.set_playlist_entry_note(conn, playlist_id, film_id, note):
                 raise NotFound(f"film {film_id} in playlist {playlist_id}")
 
-    def remove_from_playlist(self, playlist_id: int, film_id: int) -> dict:
+    def remove_from_playlist(self, playlist_id: int, film_id: int) -> Removed:
         with self._db() as conn:
             if library.get_playlist(conn, playlist_id) is None:
                 raise NotFound(f"playlist {playlist_id}")
             if not library.remove_playlist_entry(conn, playlist_id, film_id):
                 raise NotFound(f"film {film_id} in playlist {playlist_id}")
-        return {"removed": True}
+        return Removed(removed=True)
 
     def create_playlist(
         self, name: str, description: str | None = None, remove_when_watched: bool = False
-    ) -> dict:
+    ) -> PlaylistSummary:
         name = name.strip()
         if not name:
             raise ValueError("playlist name cannot be empty")
         with self._db() as conn:
             playlist_id = library.create_playlist(conn, name, description, remove_when_watched)
-            row = library.get_playlist(conn, playlist_id)
-        return dict(row)
+            row = library.playlist_summary(conn, playlist_id)
+        return PlaylistSummary.from_row(row)
 
-    def update_playlist(self, playlist_id: int, name: str | None = None) -> dict:
+    def update_playlist(self, playlist_id: int, name: str | None = None) -> PlaylistSummary:
         with self._db() as conn:
             if library.get_playlist(conn, playlist_id) is None:
                 raise NotFound(f"playlist {playlist_id}")
@@ -754,53 +793,53 @@ class Hub:
                 if not name:
                     raise ValueError("playlist name cannot be empty")
                 library.rename_playlist(conn, playlist_id, name)
-            row = library.get_playlist(conn, playlist_id)
-        return dict(row)
+            row = library.playlist_summary(conn, playlist_id)
+        return PlaylistSummary.from_row(row)
 
     def delete_playlist(self, playlist_id: int) -> None:
         with self._db() as conn:
             if not library.delete_playlist(conn, playlist_id):
                 raise NotFound(f"playlist {playlist_id}")
 
-    def move_playlist_entry(self, playlist_id: int, film_id: int, position: int) -> dict:
+    def move_playlist_entry(self, playlist_id: int, film_id: int, position: int) -> Moved:
         with self._db() as conn:
             if library.get_playlist(conn, playlist_id) is None:
                 raise NotFound(f"playlist {playlist_id}")
             if not library.move_playlist_entry(conn, playlist_id, film_id, position):
                 raise NotFound(f"film {film_id} in playlist {playlist_id}")
-        return {"moved": True}
+        return Moved(moved=True)
 
-    def diary(self, offset: int = 0, limit: int | None = None) -> dict:
+    def diary(self, offset: int = 0, limit: int | None = None) -> DiaryPage:
         with self._db() as conn:
             rows = library.list_diary(conn, offset, limit)
             total = library.count_diary(conn)
-        return _paged_local([dict(r) for r in rows], offset, total)
+        return DiaryPage.paged([DiaryEntry.from_row(r) for r in rows], offset, total)
 
-    def diary_entry(self, entry_id: int) -> dict:
+    def diary_entry(self, entry_id: int) -> DiaryEntry:
         with self._db() as conn:
             row = library.get_diary_entry(conn, entry_id)
         if row is None:
             raise NotFound(f"diary entry {entry_id}")
-        return dict(row)
+        return DiaryEntry.from_row(row)
 
-    def update_diary(self, entry_id: int, req: LogRequest) -> dict:
+    def update_diary(self, entry_id: int, req: LogRequest) -> DiaryEntry:
         with self._db() as conn:
             if not library.update_diary_entry(conn, entry_id, req):
                 raise NotFound(f"diary entry {entry_id}")
-            row = conn.execute("SELECT * FROM diary_entry WHERE id = ?", (entry_id,)).fetchone()
+            row = library.get_diary_entry(conn, entry_id)
         self._diary_changed()
-        return dict(row)
+        return DiaryEntry.from_row(row)
 
-    def edit_diary(self, entry_id: int, **changes: object) -> dict:
+    def edit_diary(self, entry_id: int, **changes: object) -> DiaryEntry:
         """Change only the given LogRequest fields of an entry, in one transaction; returns the entry."""
         with self._db() as conn:
             row = library.get_diary_entry(conn, entry_id)
             if row is None:
                 raise NotFound(f"diary entry {entry_id}")
             library.update_diary_entry(conn, entry_id, replace(library.diary_log_request(row), **changes))
-            result = dict(library.get_diary_entry(conn, entry_id))
+            result = library.get_diary_entry(conn, entry_id)
         self._diary_changed()
-        return result
+        return DiaryEntry.from_row(result)
 
     def delete_diary(self, entry_id: int) -> None:
         with self._db() as conn:
@@ -821,8 +860,8 @@ class Hub:
 
     # --- recommendations ------------------------------------------------
 
-    def recommendations(self) -> dict:
-        return self.recommender.latest()
+    def recommendations(self) -> Recommendations:
+        return Recommendations.model_validate(self.recommender.latest())
 
     def start_recommendation_refresh(self) -> int:
         return self.recommender.start_refresh()
@@ -833,22 +872,22 @@ class Hub:
         except Exception:
             log.exception("recommendation refresh %s failed", batch_id)
 
-    def refresh_recommendations(self) -> dict:
-        return self.recommender.refresh()
+    def refresh_recommendations(self) -> Recommendations:
+        return Recommendations.model_validate(self.recommender.refresh())
 
     def recommendation_feedback(
         self, item_id: int, status: Literal["seen", "not_seen", "dismissed"], req: LogRequest | None = None
-    ) -> dict:
+    ) -> FeedbackResult:
         result = self.recommender.feedback(item_id, status, req)
         if result.get("diary_entry_id") is not None:
             self._diary_changed()
-        return result
+        return FeedbackResult.model_validate(result)
 
-    def recommendation_reason(self, item_id: int, reason: Literal["known", "mood", "weak"]) -> dict:
-        return self.recommender.set_reason(item_id, reason)
+    def recommendation_reason(self, item_id: int, reason: Literal["known", "mood", "weak"]) -> ReasonResult:
+        return ReasonResult.model_validate(self.recommender.set_reason(item_id, reason))
 
-    def set_recommendation_mood(self, prompt: str, once: bool) -> dict:
-        return self.recommender.set_mood(prompt, once)
+    def set_recommendation_mood(self, prompt: str, once: bool) -> MoodSet:
+        return MoodSet.model_validate(self.recommender.set_mood(prompt, once))
 
     def run_recommendation_mood(self) -> None:
         try:
@@ -856,8 +895,8 @@ class Hub:
         except Exception:
             log.exception("recommendation mood failed")
 
-    def clear_recommendation_mood(self) -> dict:
-        return self.recommender.clear_mood()
+    def clear_recommendation_mood(self) -> Recommendations:
+        return Recommendations.model_validate(self.recommender.clear_mood())
 
     # --- TOU.TV catalog ------------------------------------------------------
 
@@ -910,7 +949,7 @@ class Hub:
                 return movie
         return None
 
-    def _fetch_toutv_titles(self) -> list[dict]:
+    def _fetch_toutv_titles(self) -> list[TouTvTitle]:
         titles = self.toutv.fetch_titles()
         with self._db() as conn:
             existing = library.toutv_matches(conn)
@@ -930,9 +969,9 @@ class Hub:
             matched = list(pool.map(match_one, titles))
         with self._db() as conn:
             library.replace_toutv_titles(conn, matched, self.now())
-        return [asdict(t) for t in matched]
+        return matched
 
-    def toutv_titles(self, kind: TouTvKind = "film", offset: int = 0, limit: int | None = None) -> dict:
+    def toutv_titles(self, kind: TouTvKind = "film", offset: int = 0, limit: int | None = None) -> TouTvPage:
         with self._db() as conn:
             total = library.count_toutv_titles(conn, kind)
             rows = library.list_toutv_titles(conn, kind, offset, limit) if total else []
@@ -941,34 +980,34 @@ class Hub:
             with self._db() as conn:
                 total = library.count_toutv_titles(conn, kind)
                 rows = library.list_toutv_titles(conn, kind, offset, limit)
-        return _paged_local([dict(r) for r in rows], offset, total)
+        return TouTvPage.paged([TouTvTitleSchema.from_row(r) for r in rows], offset, total)
 
-    def refresh_toutv_titles(self) -> list[dict]:
-        return self._fetch_toutv_titles()
+    def refresh_toutv_titles(self) -> list[TouTvTitleSchema]:
+        return [TouTvTitleSchema.model_validate(t) for t in self._fetch_toutv_titles()]
 
-    def youtube_search(self, query: str, cursor: str | None = None, limit: int = 30) -> dict:
+    def youtube_search(self, query: str, cursor: str | None = None, limit: int = 30) -> YouTubePage:
         query = query.strip()
         if not query:
             raise ValueError("search query is empty")
         videos, next_token = self.youtube.search_paged(query, page_token=cursor, max_results=limit)
-        return {
-            "items": [asdict(v) for v in videos],
-            "has_more": next_token is not None,
-            "next": next_token,
-            "total": None,
-        }
+        return YouTubePage(
+            items=[YouTubeVideoSchema.model_validate(v) for v in videos],
+            has_more=next_token is not None,
+            next=next_token,
+            total=None,
+        )
 
-    def devices(self) -> list[dict]:
+    def devices(self) -> list[DeviceRecord]:
         with self._db() as conn:
-            return library.list_devices(conn)
+            return [DeviceRecord.from_row(r) for r in library.list_devices(conn)]
 
-    def upsert_device(self, mac: str, name: str | None, location: str | None, model: str | None) -> dict:
+    def upsert_device(self, mac: str, name: str | None, location: str | None, model: str | None) -> DeviceRecord:
         with self._db() as conn:
             library.upsert_device(conn, mac, name=name, location=location, model=model, now=self.now())
             row = conn.execute(
                 "SELECT mac, name, location, model, updated_at FROM device WHERE mac = ?", (mac,)
             ).fetchone()
-        return dict(row)
+        return DeviceRecord.from_row(row)
 
     def delete_device(self, mac: str) -> None:
         with self._db() as conn:
@@ -979,8 +1018,8 @@ class Hub:
     def press(self, key: str) -> None:
         self._remote.press(key)
 
-    def remote_apps(self) -> list[dict]:
-        return self._remote.remote_apps()
+    def remote_apps(self) -> list[RemoteApp]:
+        return [RemoteApp.model_validate(a) for a in self._remote.remote_apps()]
 
     def app_icon(self, app_id: str) -> tuple[bytes, str]:
         return self._remote.app_icon(app_id)
@@ -988,27 +1027,27 @@ class Hub:
     def launch_app(self, app_id: str) -> None:
         self._remote.launch_app(app_id)
 
-    def remote_context(self) -> dict:
-        return self._remote.remote_context()
+    def remote_context(self) -> RemoteContext:
+        return RemoteContext.model_validate(self._remote.remote_context())
 
-    def services(self) -> list[dict]:
+    def services(self) -> list[ServiceInfo]:
         with self._db() as conn:
             states = {s.id: s for s in library.list_services(conn)}
         out = []
         for rule in RULES:
             st = states.get(rule.id)
-            out.append({
-                "id": rule.id,
-                "name": rule.name,
-                "channel_id": st.channel_id if st else rule.channel_id,
-                "app_name_re": rule.app_name_re,
-                "deep_linkable": rule.url_re != "(?!)",
-                "subscribed": st.subscribed if st else False,
-                "priority": st.priority if st else 1000,
-            })
-        return sorted(out, key=lambda s: s["priority"])
+            out.append(ServiceInfo(
+                id=rule.id,
+                name=rule.name,
+                channel_id=st.channel_id if st else rule.channel_id,
+                app_name_re=rule.app_name_re,
+                deep_linkable=rule.url_re != "(?!)",
+                subscribed=st.subscribed if st else False,
+                priority=st.priority if st else 1000,
+            ))
+        return sorted(out, key=lambda s: s.priority)
 
-    def set_services(self, ids: Sequence[str], channels: Mapping[str, str]) -> list[dict]:
+    def set_services(self, ids: Sequence[str], channels: Mapping[str, str]) -> list[ServiceInfo]:
         known = {r.id for r in RULES}
         unknown = [s for s in ids if s not in known]
         if unknown:
@@ -1019,8 +1058,8 @@ class Hub:
                 library.set_channel_id(conn, service_id, channel_id)
         return self.services()
 
-    def now_playing(self) -> dict:
-        return self._remote.now_playing()
+    def now_playing(self) -> NowPlaying:
+        return NowPlaying.model_validate(self._remote.now_playing())
 
     # --- status --------------------------------------------------------------
 

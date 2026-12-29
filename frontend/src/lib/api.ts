@@ -2,296 +2,60 @@ import { connectivity } from './connectivity.svelte';
 import { loadSettings } from './settings';
 import { RokuControlDisabled, RokuUnreachable } from './roku';
 
-export type PlanKind = 'deep_link' | 'open';
+import type { components } from './api.gen';
 
-export type Plan = {
-  service_id: string;
-  service_name: string;
-  kind: PlanKind;
-  channel_id: string;
-  content_id: string | null;
-  media_type: string | null;
-  post_launch_key: string | null;
-  link_source: 'manual' | 'auto' | null;
-};
-
-export type Film = {
-  id: number;
-  letterboxd_slug: string;
-  title: string;
-  year: number | null;
-  poster_url: string | null;
-  runtime: number | null;
-  director: string | null;
-  tmdb_id: number | null;
-};
-export type FilmDetails = {
-  overview: string | null;
-  cast: string[];
-  trailer_key: string | null;
-  french_title: string | null;
-  genres: string[];
-  countries: string[];
-  imdb_score: number | null;
-  imdb_votes: number | null;
-  tmdb_score: number | null;
-  jw_score: number | null;
-};
-export type MyEntry = { watched_date: string; rating: number | null; liked: boolean; review_text: string | null };
-
-export type RemoteApp = { id: string; name: string; subscribed: boolean };
-export type NowPlaying = {
-  app: { id: string; name: string } | null;
-  state: string;
-  position_s: number | null;
-  duration_s: number | null;
-};
-
-export type WatchOption = { service_name: string; subscribed: boolean; vf: boolean };
-export type RentalOffer = {
-  service_id: string;
-  service_name: string;
-  kind: 'rent' | 'buy';
-  price: string;
-  qualities: string[];
-  vf: boolean;
-};
-export type FilmDetail = {
-  film: Film;
-  plans: Plan[];
-  where_to_watch: WatchOption[];
-  rentals: RentalOffer[];
-  /** Video id of the film on YouTube's store (rent/buy), which JustWatch never lists. */
-  youtube_rental: string | null;
-  details: FilmDetails;
-  my_entry: MyEntry | null;
-};
-export type SearchHit = {
-  title: string;
-  year: number | null;
-  poster_url: string | null;
-  tmdb_id: number;
-  justwatch_id: string;
-  available: string[];
-  seen: boolean;
-  rating: number | null;
-  liked: boolean;
-};
-export type Page<T> = {
-  items: T[];
-  has_more: boolean;
-  next: string | null;
-  total: number | null;
-};
-export type PlaylistEntry = Film & { position: number };
-export type SearchResult = Page<SearchHit>;
-
-export type Session = {
-  id: number;
-  film_id: number;
-  service_id: string | null;
-  plan: string;
-  status: 'playing' | 'finished' | 'unfinished' | 'not_watched';
-  started_at: string;
-  last_position_s: number | null;
-  duration_s: number | null;
-  launch_check: 'pending' | 'ok' | 'failed';
-  /** Matched by hand ("Match a film") rather than launched by tvhub. */
-  manual: 0 | 1;
-  title: string;
-  poster_url: string | null;
-  /** TMDB backdrop (w780); null when not fetched yet or TMDB has none. */
-  backdrop_url: string | null;
-  year: number | null;
-  runtime: number | null;
-  channel_id: string | null;
-};
+type S = components['schemas'];
+export type Plan = S['Plan'];
+export type PlanKind = Plan['kind'];
+export type Film = S['Film'];
+export type FilmDetails = S['FilmDetails'];
+export type MyEntry = S['MyEntry'];
+export type RemoteApp = S['RemoteApp'];
+export type NowPlaying = S['NowPlaying'];
+export type WatchOption = S['WatchOption'];
+export type RentalOffer = S['RentalOffer'];
+export type FilmDetail = S['FilmDetail'];
+export type SearchHit = S['SearchHit'];
+export type Page<T> = Omit<S['SearchPage'], 'items'> & { items: T[] };
+export type PlaylistEntry = S['PlaylistEntry'];
+export type SearchResult = S['SearchPage'];
+export type Session = S['Session'];
 /** What the library knows about the open session's film. */
-export type SessionLibrary = { my_entry: MyEntry | null; playlists: string[] };
-
-export type OpenSession = Session & { library: SessionLibrary };
-
-export type CurrentSessions = { open: OpenSession | null; continue_watching: Session[] };
-
-export type TvState = 'connected' | 'unreachable' | 'control_disabled' | 'remote';
-export type PostLaunch = { key: string; settle_s: number; attempts: number; retry_s: number };
-export type EcpAction = {
-  channel_id: string;
-  params: Record<string, string> | null;
-  post_launch: PostLaunch | null;
-  verify_delay_s?: number | null;
-  channel_timeout_s?: number;
-  channel_poll_s?: number;
-  player_poll_s?: number;
-};
-export type LaunchResult = {
-  plan: Plan;
-  session_id: number | null;
-  action: EcpAction | null;
-};
-export type RemoteContext = { subscribed_channels: string[] };
-export type LogBody = {
-  watched_date: string;
-  rating: number | null;
-  review: string | null;
-  liked: boolean;
-  rewatch: boolean;
-  tags: string[];
-};
+export type SessionLibrary = S['SessionLibrary'];
+export type OpenSession = S['OpenSession'];
+export type CurrentSessions = S['CurrentSessions'];
+export type TvState = S['Health']['tv'];
+export type PostLaunch = S['PostLaunch'];
+export type EcpAction = S['EcpAction'];
+export type LaunchResult = S['LaunchResult'];
+export type RemoteContext = S['RemoteContext'];
+export type LogBody = S['LogBody'];
 /** 'dirty': a rewatch overwrote an entry already on Letterboxd. */
-export type LogResult = { diary_entry_id: number; lb_sync_state: 'pending' | 'dirty' };
-export type LetterboxdStatus = { enabled: boolean; counts: Record<string, number> };
-export type LetterboxdSyncResult = { synced: number; failed: { id: number; error: string }[] };
-
-export type DeviceRecord = {
-  mac: string;
-  name: string | null;
-  location: string | null;
-  model: string | null;
-  updated_at: string;
-};
-export type ServiceInfo = {
-  id: string;
-  name: string;
-  channel_id: string | null;
-  app_name_re: string;
-  deep_linkable: boolean;
-  subscribed: boolean;
-  priority: number;
-};
-export type ServiceSave = { id: string; channel_id?: string };
-
-export type PlaylistSummary = {
-  id: number;
-  name: string;
-  description: string | null;
-  film_count: number;
-  poster_url: string | null;
-};
-export type PlaylistDetail = Page<PlaylistEntry> & { playlist: PlaylistSummary };
+export type LogResult = S['LogResult'];
+export type LetterboxdStatus = S['LetterboxdStatus'];
+export type LetterboxdSyncResult = S['SyncReport'];
+export type DeviceRecord = S['DeviceRecord'];
+export type ServiceInfo = S['ServiceInfo'];
+export type ServiceSave = S['ServiceItem'];
+export type PlaylistSummary = S['PlaylistSummary'];
+export type PlaylistDetail = S['PlaylistDetail'];
 export type PlaylistSort = 'position' | 'title' | 'year' | 'added';
 export type PlaylistView = { query: string; sort: PlaylistSort };
-export type TouTvKind = 'film' | 'serie';
-export type TouTvTitle = {
-  kind: TouTvKind;
-  slug: string;
-  key: string;
-  title: string;
-  info: string;
-  tier: string;
-  /** Landscape card art; "" when TOU.TV has none. */
-  image_url: string;
-  tmdb_id: number | null;
-  year: number | null;
-  poster_url: string | null;
-};
-export type YouTubeVideo = { video_id: string; title: string; channel: string; thumbnail_url: string };
-export type DiaryEntry = {
-  id: number;
-  film_id: number;
-  watched_date: string;
-  rating: number | null;
-  liked: number;
-  rewatch: number;
-  review_text: string | null;
-  tags: string | null;
-  origin: string;
-  lb_sync_state: string;
-  title: string;
-  year: number | null;
-  letterboxd_slug: string;
-  poster_url: string | null;
-};
-
-export type RecommendationSource = 'llm' | 'tmdb' | 'letterboxd' | 'both';
-export type RecommendationSlot = 'new' | 'gem' | 'classic';
-export type RecommendationItem = {
-  id: number;
-  batch_id: number;
-  position: number;
-  film_id: number;
-  title: string;
-  year: number | null;
-  poster_url: string | null;
-  available: string | null;
-  source: RecommendationSource;
-  score: number;
-  reason: string;
-  slot: RecommendationSlot | null;
-  taste_score: number | null;
-  ranker_fit: number | null;
-  vote_average: number | null;
-  vote_count: number | null;
-  feedback_reason: 'known' | 'weak' | null;
-  feedback: 'seen' | 'not_seen' | 'dismissed' | null;
-  feedback_at: string | null;
-  batch_created_at?: string;
-};
-export type RecommendationStats = {
-  drops: Record<string, number>;
-  slots: Record<RecommendationSlot, number>;
-  degraded: boolean;
-};
-export type RecommendationBatch = {
-  id: number;
-  created_at: string;
-  status: string;
-  model: string | null;
-  error: string | null;
-  note: string | null;
-  stats: RecommendationStats | null;
-};
-export type MoodState = {
-  prompt: string;
-  once: boolean;
-  parsed: {
-    anchors: string[];
-    genres: string[];
-    keywords: [number, string][];
-    era: [number | null, number | null] | null;
-    runtime_max: number | null;
-    countries: string[];
-    popularity: string | null;
-    vibe: string | null;
-  } | null;
-  loosened: string[];
-  status: 'parsing' | 'filling' | 'ok' | 'error';
-  error: string | null;
-};
-export type Recommendations = {
-  status: 'running' | 'ok' | 'failed' | null;
-  error: string | null;
-  last_error: string | null;
-  /** When the currently running batch started; null when no rebuild is running. */
-  running_since: string | null;
-  batch: RecommendationBatch | null;
-  items: RecommendationItem[];
-  maybe_later: RecommendationItem[];
-  queue_size: number;
-  mood: MoodState | null;
-};
-export type SimilarFilm = {
-  film_id: number | null;
-  tmdb_id: number;
-  title: string;
-  year: number | null;
-  poster_url: string | null;
-  available: string[] | null;
-};
-export type LovedFilm = {
-  film_id: number;
-  tmdb_id: number;
-  title: string;
-  year: number | null;
-  poster_url: string | null;
-  rating: number;
-};
-export type FilmSimilar = {
-  seen: boolean;
-  similar: SimilarFilm[];
-  loved: LovedFilm[];
-};
-export type NotInterestedReason = 'known' | 'mood' | 'weak';
+export type TouTvTitle = S['TouTvTitle'];
+export type TouTvKind = TouTvTitle['kind'];
+export type YouTubeVideo = S['YouTubeVideo'];
+export type DiaryEntry = S['DiaryEntry'];
+export type RecommendationItem = S['RecommendationItem'];
+export type RecommendationSource = RecommendationItem['source'];
+export type RecommendationSlot = NonNullable<RecommendationItem['slot']>;
+export type RecommendationStats = S['RecommendationStats'];
+export type RecommendationBatch = S['RecommendationBatch'];
+export type MoodState = S['MoodState'];
+export type Recommendations = S['Recommendations'];
+export type SimilarFilm = S['SimilarFilm'];
+export type LovedFilm = S['LovedFilm'];
+export type FilmSimilar = S['FilmSimilar'];
+export type NotInterestedReason = S['ReasonBody']['reason'];
 export type RecommendationFeedbackBody = {
   status: 'seen' | 'not_seen' | 'dismissed';
   watched_date?: string;
@@ -435,6 +199,8 @@ export const api = {
     const qs = p.toString();
     return call<Page<DiaryEntry>>('GET', `/api/diary${qs ? `?${qs}` : ''}`);
   },
+  updateDiaryEntry: (id: number, body: LogBody) => call<DiaryEntry>('PATCH', `/api/diary/${id}`, body),
+  deleteDiaryEntry: (id: number) => call<S['DiaryDeleted']>('DELETE', `/api/diary/${id}`),
   letterboxdStatus: () => call<LetterboxdStatus>('GET', '/api/letterboxd/status'),
   letterboxdSync: () => call<LetterboxdSyncResult>('POST', '/api/letterboxd/sync'),
   recommendations: () => call<Recommendations>('GET', '/api/recommendations'),

@@ -109,8 +109,8 @@ def test_film_does_not_show_a_justwatch_id_owned_by_another_film(tmp_path: Path)
     with h.database.connect() as conn:
         owner = identity.find_or_create(conn, title="Owner", year=2000, justwatch_id="tm1")
         fid = identity.find_or_create(conn, title="Alien", year=1979, tmdb_id=348)
-    film = h.film(fid)["film"]
-    assert film["justwatch_id"] is None
+    film = h.film(fid).film
+    assert film.justwatch_id is None
     with h.database.connect() as conn:
         assert library.get_film(conn, fid)["justwatch_id"] is None
         assert library.get_film(conn, owner)["justwatch_id"] == "tm1"
