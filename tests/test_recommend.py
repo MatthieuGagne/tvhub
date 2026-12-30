@@ -1392,7 +1392,7 @@ def test_want_it_film_is_a_labelled_candidate_and_taste_input(tmp_path: Path):
     )
     [item] = engine.refresh()["items"]
     assert item["title"] == wanted.title
-    assert item["reason"] == "On your Want list · fits"
+    assert item["reason"] == "On your Watchlist · fits"
 
 
 def test_want_playlist_film_is_labelled_with_its_playlist(tmp_path: Path):
@@ -1464,7 +1464,7 @@ def test_want_it_film_is_not_a_love_seed(tmp_path: Path):
     conn.close()
     [item] = engine.refresh()["items"]
     assert item["title"] == wanted.title
-    assert item["reason"] == "On your Want list · fits"
+    assert item["reason"] == "On your Watchlist · fits"
     assert "Loved Rec" not in llm.calls[1][1]
 
 

@@ -114,7 +114,7 @@ def parse_ranking(data: dict, shortlist: dict[Slot, list[int]]) -> dict[Slot, li
 
 
 def _want_label(row: sqlite3.Row) -> str:
-    return "On your Want list" if row["source"] is None else f"From {row['source']}"
+    return "On your Watchlist" if row["source"] is None else f"From {row['source']}"
 
 
 @dataclass(frozen=True)
@@ -141,7 +141,7 @@ class Candidate:
     reason: str
     # Loved film by a favourite director that led TMDB to this candidate ("Because you loved X").
     love: str | None = None
-    # Label when the film is a "Want it" answer or on a want playlist ("On your Want list", "From <playlist>").
+    # Label when the film is a "Want it" answer or on a want playlist ("On your Watchlist", "From <playlist>").
     want: str | None = None
 
     @property
