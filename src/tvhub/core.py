@@ -19,7 +19,7 @@ from . import identity, library, offers as offer_store, play_session, seen_sessi
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
 from .db import Database
 from .errors import Conflict, NotFound
-from .justwatch import JustWatch, JustWatchDetails, JustWatchError
+from .justwatch import JustWatch, JustWatchDetails, JustWatchError, JustWatchMatch
 from .letterboxd import Letterboxd
 from .models import (
     Link,
@@ -396,6 +396,27 @@ class Hub:
     def similar(self, film_id: int) -> FilmSimilar:
         return FilmSimilar.model_validate(self.similar_service.for_film(film_id))
 
+    def _attach_justwatch_id(
+        self,
+        conn: sqlite3.Connection,
+        film_id: int,
+        title: str,
+        year: int | None,
+        tmdb_id: int | None,
+        *,
+        match: JustWatchMatch | None = None,
+    ) -> str | None:
+        """Attach a JustWatch id found for the Film; return it, or None on no match or a conflict."""
+        if match is None:
+            match = self.justwatch.find_id(title, year, tmdb_id)
+        if match is None:
+            return None
+        conflicts = identity.attach(conn, film_id, justwatch_id=match.id)
+        if conflicts:
+            identity.log_conflicts(film_id, conflicts)
+            return None
+        return match.id
+
     def film(self, film_id: int) -> FilmDetail:
         with self._db() as conn:
             row = library.get_film(conn, film_id)
@@ -427,11 +448,9 @@ class Hub:
             match = self.justwatch.find_id(film["title"], film["year"], film["tmdb_id"])
             if match is not None:
                 with self._db() as conn:
-                    conflicts = identity.attach(conn, film_id, justwatch_id=match.id)
-                if conflicts:
-                    identity.log_conflicts(film_id, conflicts)
-                else:
-                    film["justwatch_id"] = match.id
+                    film["justwatch_id"] = self._attach_justwatch_id(
+                        conn, film_id, film["title"], film["year"], film["tmdb_id"], match=match
+                    )
         if film["justwatch_id"]:
             now = self.now()
             with self._db() as conn:
@@ -718,6 +737,8 @@ class Hub:
             else:
                 entries = library.playlist_entries(conn, playlist_id, offset, limit, sort)
                 total = library.count_playlist_entries(conn, playlist_id)
+            if not entries:
+                return PlaylistDetail.paged([], offset, total, playlist=Playlist.from_row(row))
             stored = offer_store.fresh_many(
                 conn, [e["justwatch_id"] for e in entries if e["justwatch_id"]], self.now()
             )
@@ -731,7 +752,7 @@ class Hub:
                 offers, subscribed, links.get(e["tmdb_id"], []),
                 "toutv" in subscribed and e["tmdb_id"] in toutv_ids,
             )
-            items.append(PlaylistEntry.from_row(e).model_copy(update={"available": available}))
+            items.append(PlaylistEntry.from_row(e, available=available))
         return PlaylistDetail.paged(items, offset, total, playlist=Playlist.from_row(row))
 
     def add_to_playlist(self, playlist_id: int, film_id: int, note: str | None = None) -> Added:
@@ -864,6 +885,7 @@ class Hub:
     def run_offer_refresh(self, run_id: int) -> None:
         """Refresh the Offers of up to OFFER_REFRESH_LIMIT due Films, saving each as it arrives (ADR 0008)."""
         refreshed = 0
+        error: str | None = None
         try:
             with self._db() as conn:
                 due = offer_store.due(conn, self.now(), offer_store.OFFER_REFRESH_LIMIT)
@@ -873,30 +895,34 @@ class Hub:
                 except JustWatchError as e:
                     log.warning("Offers for film %d skipped: %s", film.film_id, e)
         except Exception as e:
-            with self._db() as conn:
-                offer_store.finish_run(conn, run_id, self.now(), refreshed, str(e))
+            error = str(e)
             raise
-        with self._db() as conn:
-            offer_store.finish_run(conn, run_id, self.now(), refreshed, None)
+        finally:
+            with self._db() as conn:
+                offer_store.finish_run(conn, run_id, self.now(), refreshed, error)
 
     def _refresh_film_offers(self, film: offer_store.DueFilm) -> int:
         jw_id = film.justwatch_id
+        match: JustWatchMatch | None = None
         if jw_id is None:
             match = self.justwatch.find_id(film.title, film.year, film.tmdb_id)
             if match is None:
                 with self._db() as conn:
                     offer_store.store_miss(conn, film.film_id, self.now())
                 return 0
-            with self._db() as conn:
-                conflicts = identity.attach(conn, film.film_id, justwatch_id=match.id)
-            if conflicts:
-                identity.log_conflicts(film.film_id, conflicts)
-                return 0
             jw_id = match.id
         title = self.justwatch.title(jw_id)
+        now = self.now()
         with self._db() as conn:
+            if film.justwatch_id is None:
+                jw_id = self._attach_justwatch_id(
+                    conn, film.film_id, film.title, film.year, film.tmdb_id, match=match
+                )
+                if jw_id is None:
+                    offer_store.store_miss(conn, film.film_id, now)
+                    return 0
             offer_store.store(
-                conn, jw_id, title.offers, self.now(), details=title.details, rentals=title.rentals
+                conn, jw_id, title.offers, now, details=title.details, rentals=title.rentals
             )
         return 1
 

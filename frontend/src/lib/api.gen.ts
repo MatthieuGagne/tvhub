@@ -1381,7 +1381,7 @@ export interface components {
             /** Note */
             note: string | null;
             /** Available */
-            available?: string[] | null;
+            available: string[] | null;
         };
         /** PlaylistSummary */
         PlaylistSummary: {

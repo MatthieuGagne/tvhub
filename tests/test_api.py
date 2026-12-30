@@ -618,13 +618,13 @@ def test_add_film_to_playlist(setup, tmp_path: Path) -> None:
     assert [e["letterboxd_slug"] for e in client.get(f"/api/playlists/{pid}").json()["items"]] == ["heat", SLUG]
 
 
-def test_playlist_entries_carry_available_services(setup, tmp_path: Path) -> None:
+def test_playlist_json_carries_available(setup, tmp_path: Path) -> None:
     client, _ = setup
-    fid = film_id(client)
     pid = client.get("/api/playlists").json()[0]["id"]
-    assert client.post(f"/api/playlists/{pid}/films", json={"film_id": fid}).json() == {"added": True}
     conn = db.connect(tmp_path / "t.db")
     with conn:
+        fid = identity.find_or_create(conn, title="Heat", year=1995, letterboxd_slug="heat", justwatch_id="tm1")
+        library.add_playlist_entry(conn, pid, fid, datetime.now(timezone.utc).isoformat(timespec="seconds"))
         offers.store(
             conn, "tm1",
             [StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/675222")],

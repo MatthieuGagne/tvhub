@@ -4,8 +4,9 @@ import json
 import sqlite3
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 
+from . import library
 from .justwatch import JustWatchDetails
 from .models import RentalOffer, StreamOffer, dump_offers, load_offers
 
@@ -31,7 +32,7 @@ class DueFilm:
 
 
 _DUE = """
-SELECT f.id, f.title, f.year, f.tmdb_id, f.justwatch_id, o.fetched_at
+SELECT f.id, f.title, f.year, f.tmdb_id, f.justwatch_id
 FROM (
     SELECT film_id, MIN(tier) AS tier
     FROM (
@@ -73,10 +74,6 @@ def _load_details(raw: str) -> JustWatchDetails:
     )
 
 
-def _cutoff(now: str) -> str:
-    return (datetime.fromisoformat(now) - OFFER_TTL).isoformat()
-
-
 def store(
     conn: sqlite3.Connection,
     justwatch_id: str,
@@ -104,7 +101,7 @@ def store(
 def fresh(conn: sqlite3.Connection, justwatch_id: str, now: str) -> StoredOffers | None:
     row = conn.execute(
         "SELECT offers, details, rentals FROM film_offer WHERE justwatch_id = ? AND fetched_at > ?",
-        (justwatch_id, _cutoff(now)),
+        (justwatch_id, library.fresh_after(now, OFFER_TTL)),
     ).fetchone()
     if row is None:
         return None
@@ -123,14 +120,15 @@ def fresh_many(conn: sqlite3.Connection, justwatch_ids: Iterable[str], now: str)
         rows = conn.execute(
             f"SELECT justwatch_id, offers FROM film_offer "
             f"WHERE fetched_at > ? AND justwatch_id IN ({','.join('?' * len(chunk))})",
-            (_cutoff(now), *chunk),
+            (library.fresh_after(now, OFFER_TTL), *chunk),
         ).fetchall()
         out.update({r["justwatch_id"]: load_offers(r["offers"]) for r in rows})
     return out
 
 
 def due(conn: sqlite3.Connection, now: str, limit: int) -> list[DueFilm]:
-    rows = conn.execute(_DUE, (_cutoff(now), _cutoff(now), limit)).fetchall()
+    cutoff = library.fresh_after(now, OFFER_TTL)
+    rows = conn.execute(_DUE, (cutoff, cutoff, limit)).fetchall()
     return [
         DueFilm(r["id"], r["title"], r["year"], r["tmdb_id"], r["justwatch_id"])
         for r in rows
@@ -145,16 +143,12 @@ def store_miss(conn: sqlite3.Connection, film_id: int, now: str) -> None:
     )
 
 
-def _refresh_cutoff(now: str) -> str:
-    return (datetime.fromisoformat(now) - OFFER_REFRESH_TIMEOUT).isoformat()
-
-
 def start_run(conn: sqlite3.Connection, now: str) -> int | None:
     """Fail any run left running by a stopped server; start one unless a live run exists."""
     conn.execute(
         "UPDATE offer_refresh SET status = 'failed', finished_at = ?, error = ? "
         "WHERE status = 'running' AND started_at < ?",
-        (now, "refresh interrupted (server stopped)", _refresh_cutoff(now)),
+        (now, "refresh interrupted (server stopped)", library.fresh_after(now, OFFER_REFRESH_TIMEOUT)),
     )
     if conn.execute("SELECT 1 FROM offer_refresh WHERE status = 'running'").fetchone() is not None:
         return None

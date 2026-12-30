@@ -268,6 +268,23 @@ def test_offer_refresh_records_a_miss_and_skips_it_on_the_next_run(env) -> None:
     assert len(hub.justwatch.find_calls) == 1
 
 
+def test_offer_refresh_records_a_miss_when_justwatch_id_conflicts(env) -> None:
+    hub, *_ = env
+    with hub.database.connect() as conn:
+        watchlist = library.local_playlist_id(conn, library.WATCHLIST)
+        identity.find_or_create(conn, title="Owner", year=1999, justwatch_id="tm1")
+        fid = identity.find_or_create(conn, title="Contender", year=2000, letterboxd_slug="contender")
+        library.add_playlist_entry(conn, watchlist, fid, hub.now())
+    hub.run_offer_refresh(hub.start_offer_refresh())
+    with hub.database.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM film_offer").fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM offer_miss WHERE film_id = ?", (fid,)).fetchone()[0] == 1
+    find_calls = list(hub.justwatch.find_calls)
+    assert len(find_calls) == 1
+    hub.run_offer_refresh(hub.start_offer_refresh())
+    assert hub.justwatch.find_calls == find_calls
+
+
 def test_offer_refresh_continues_after_one_film_fails(env) -> None:
     class RaisesForBad(StubJustWatch):
         def title(self, jw_id: str):

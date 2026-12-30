@@ -37,10 +37,10 @@ function givenPlaylist() {
   return playlistsCache.items[0];
 }
 
-function mountPlaylist() {
+function mountPlaylist(playlist: number | null = 1) {
   const component = mount(Playlists, {
     target: document.body,
-    props: { playlist: 1, onopen: () => {}, onplaylist: () => {}, onclose: () => {}, onfind: () => {}, onrecommended: () => {} },
+    props: { playlist, onopen: () => {}, onplaylist: () => {}, onclose: () => {}, onfind: () => {}, onrecommended: () => {} },
   });
   destroy = () => unmount(component);
 }
@@ -135,11 +135,7 @@ describe('Playlists offers refresh', () => {
     playlistsCache.items = [];
     const refresh = vi.spyOn(api, 'refreshOffers').mockRejectedValue(new Error('offline'));
 
-    const component = mount(Playlists, {
-      target: document.body,
-      props: { playlist: null, onopen: () => {}, onplaylist: () => {}, onclose: () => {}, onfind: () => {}, onrecommended: () => {} },
-    });
-    destroy = () => unmount(component);
+    mountPlaylist(null);
     await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     flushSync();
     expect(document.body.querySelector('.error')).toBeNull();

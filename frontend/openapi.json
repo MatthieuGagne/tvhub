@@ -4347,7 +4347,8 @@
           "justwatch_id",
           "letterboxd_slug",
           "position",
-          "note"
+          "note",
+          "available"
         ],
         "title": "PlaylistEntry"
       },
