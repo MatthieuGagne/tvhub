@@ -114,7 +114,7 @@ def parse_ranking(data: dict, shortlist: dict[Slot, list[int]]) -> dict[Slot, li
 
 
 def _want_label(row: sqlite3.Row) -> str:
-    return "On your Watchlist" if row["source"] is None else f"From {row['source']}"
+    return f"On your {library.WATCHLIST}" if row["source"] is None else f"From {row['source']}"
 
 
 @dataclass(frozen=True)
