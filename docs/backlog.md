@@ -9,7 +9,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | **Live defects** ||||
 | #285 Make retried POSTs idempotent (`log`, `moveFilm`, `progress`) | #270's abort stops the client, not a POST the backend already received; a retry after a timeout can still apply it twice | M | — |
 | **Quick UX wins** ||||
-| #272 Card says "On your Want list" instead of Watchlist | One label and two test assertions; matches the glossary | S | — |
 | #288 `emulator.ps1` aborts when the TV is off | Blocks verifying any app build in the emulator while the TV is off | S | — |
 | **Core library features** ||||
 | #232 PC app works out of the box: token from `.env`, Roku control | The local web UI needs a manual token paste and can't reach the TV; blocks testing Letterboxd sync from the PC | M | — |
