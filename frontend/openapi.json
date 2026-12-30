@@ -2359,8 +2359,7 @@
             "title": "Origin"
           },
           "lb_sync_state": {
-            "type": "string",
-            "title": "Lb Sync State"
+            "$ref": "#/components/schemas/SyncState"
           },
           "lb_error": {
             "anyOf": [
@@ -2641,13 +2640,12 @@
           "lb_sync_state": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/SyncState"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Lb Sync State"
+            ]
           }
         },
         "type": "object",
@@ -3177,16 +3175,7 @@
             "title": "Diary Entry Id"
           },
           "lb_sync_state": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "syncing",
-              "synced",
-              "failed",
-              "dirty",
-              "deleted"
-            ],
-            "title": "Lb Sync State"
+            "$ref": "#/components/schemas/SyncState"
           }
         },
         "type": "object",
@@ -5621,6 +5610,18 @@
           "planned"
         ],
         "title": "SyncReport"
+      },
+      "SyncState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "syncing",
+          "synced",
+          "failed",
+          "dirty",
+          "deleted"
+        ],
+        "title": "SyncState"
       },
       "TouTvPage": {
         "properties": {
