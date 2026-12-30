@@ -990,7 +990,10 @@ export interface components {
              * @default []
              */
             tags: string[];
-            /** Session Id */
+            /**
+             * Session Id
+             * @description The open session this watch comes from; it finishes and links to the diary entry.
+             */
             session_id?: number | null;
         };
         /** FilmSimilar */

@@ -5,40 +5,60 @@ request runs, completed with its response, or released when the request fails so
 """
 
 import sqlite3
-from datetime import datetime, timedelta
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from datetime import timedelta
+
+from pydantic import BaseModel
 
 from .errors import Conflict
+from .library import fresh_after
 
 KEEP = timedelta(days=7)
 
 
-def claim(conn: sqlite3.Connection, key: str, route: str, now: str) -> str | None:
-    """Claim `key` for `route`; the stored response when it already completed, else None.
+def once[M: BaseModel](
+    db: Callable[[], AbstractContextManager[sqlite3.Connection]],
+    key: str,
+    scope: str,
+    now: str,
+    run: Callable[[], M],
+    model: type[M],
+) -> M:
+    """Run `run` once per `key`; a repeat key returns the first result."""
+    with db() as conn:
+        stored = claim(conn, key, scope, now)
+    if stored is not None:
+        return model.model_validate_json(stored)
+    try:
+        result = run()
+    except BaseException:
+        with db() as conn:
+            conn.execute("DELETE FROM idempotent_request WHERE key = ?", (key,))
+        raise
+    with db() as conn:
+        conn.execute(
+            "UPDATE idempotent_request SET response_json = ? WHERE key = ?", (result.model_dump_json(), key)
+        )
+    return result
 
-    Raises Conflict when the key is still running or was used for another route.
+
+def claim(conn: sqlite3.Connection, key: str, scope: str, now: str) -> str | None:
+    """Claim `key` for `scope`; the stored response when it already completed, else None.
+
+    Raises Conflict when the key is still running or was used for another scope.
     """
-    conn.execute(
-        "DELETE FROM idempotent_request WHERE created_at < ?",
-        ((datetime.fromisoformat(now) - KEEP).isoformat(),),
-    )
+    conn.execute("DELETE FROM idempotent_request WHERE created_at < ?", (fresh_after(now, KEEP),))
     row = conn.execute(
         "SELECT route, response_json FROM idempotent_request WHERE key = ?", (key,)
     ).fetchone()
     if row is None:
         conn.execute(
-            "INSERT INTO idempotent_request (key, route, created_at) VALUES (?, ?, ?)", (key, route, now)
+            "INSERT INTO idempotent_request (key, route, created_at) VALUES (?, ?, ?)", (key, scope, now)
         )
         return None
-    if row["route"] != route:
+    if row["route"] != scope:
         raise Conflict(f"idempotency key {key} was used for another request")
     if row["response_json"] is None:
         raise Conflict(f"request {key} is still in progress")
     return row["response_json"]
-
-
-def complete(conn: sqlite3.Connection, key: str, response_json: str) -> None:
-    conn.execute("UPDATE idempotent_request SET response_json = ? WHERE key = ?", (response_json, key))
-
-
-def release(conn: sqlite3.Connection, key: str) -> None:
-    conn.execute("DELETE FROM idempotent_request WHERE key = ? AND response_json IS NULL", (key,))

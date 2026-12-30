@@ -104,8 +104,9 @@ class LogBody(BaseModel):
 
 
 class FilmLogBody(LogBody):
-    session_id: int | None = None
-    """The open session this watch comes from; it finishes and links to the diary entry."""
+    session_id: int | None = Field(
+        default=None, description="The open session this watch comes from; it finishes and links to the diary entry."
+    )
 
 
 class AddFilmBody(BaseModel):

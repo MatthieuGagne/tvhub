@@ -2961,7 +2961,8 @@
                 "type": "null"
               }
             ],
-            "title": "Session Id"
+            "title": "Session Id",
+            "description": "The open session this watch comes from; it finishes and links to the diary entry."
           }
         },
         "type": "object",

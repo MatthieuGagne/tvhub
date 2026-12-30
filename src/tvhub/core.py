@@ -641,28 +641,21 @@ class Hub:
 
         A repeat `key` returns the first result instead of logging again (#285).
         """
-        if key is None:
+        def run() -> LogResult:
             return self._log_film(film_id, req, session_id)
-        with self._db() as conn:
-            stored = idempotency.claim(conn, key, f"log film {film_id}", self.now())
-        if stored is not None:
-            return LogResult.model_validate_json(stored)
-        try:
-            result = self._log_film(film_id, req, session_id)
-        except BaseException:
-            with self._db() as conn:
-                idempotency.release(conn, key)
-            raise
-        with self._db() as conn:
-            idempotency.complete(conn, key, result.model_dump_json())
-        return result
+
+        if key is None:
+            return run()
+        return idempotency.once(self._db, key, f"log film {film_id}", self.now(), run, LogResult)
 
     def _log_film(self, film_id: int, req: LogRequest, session_id: int | None) -> LogResult:
         with self._db() as conn:
-            if library.get_film(conn, film_id) is None:
-                raise NotFound(f"film {film_id}")
-            source: watch.FromSession | watch.Manual = watch.Manual()
-            if session_id is not None:
+            source: watch.FromSession | watch.Manual
+            if session_id is None:
+                if library.get_film(conn, film_id) is None:
+                    raise NotFound(f"film {film_id}")
+                source = watch.Manual()
+            else:
                 if self._open_session(conn, session_id)["film_id"] != film_id:
                     raise Conflict(f"session {session_id} is not a session of film {film_id}")
                 source = watch.FromSession(session_id)

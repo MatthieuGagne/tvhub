@@ -107,7 +107,7 @@ async function request<T>(
   path: string,
   body?: BodyInit,
   contentType?: string,
-  extraHeaders: Record<string, string> = {},
+  extraHeaders?: Record<string, string>,
 ): Promise<T> {
   const { token } = loadSettings();
   const headers: Record<string, string> = { ...extraHeaders };
