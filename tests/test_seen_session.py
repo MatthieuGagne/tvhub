@@ -169,10 +169,13 @@ def test_want_adds_to_local_playlist_and_reuses_it(tmp_path: Path) -> None:
         assert answer_row(conn, second["film_id"])["status"] == "want"
 
 
-def test_seen_answer_removes_from_watchlist(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("status", "rating"), [("seen", 4.0), ("vague", None), ("not_seen", None)])
+def test_changing_a_want_answer_takes_the_film_off_the_watchlist(
+    tmp_path: Path, status: str, rating: float | None
+) -> None:
     hub = make_hub(tmp_path)
     hub.answer_seen(101, "want")
-    hub.answer_seen(101, "seen", rating=4.0)
+    hub.answer_seen(101, status, rating=rating)
     with hub.database.connect() as conn:
         wl = library.local_playlist_id(conn, library.WATCHLIST)
         assert library.playlist_entries(conn, wl) == []
@@ -244,11 +247,12 @@ def test_candidates_excludes_known_films_and_respects_limit(tmp_path: Path) -> N
     assert [c["tmdb_id"] for c in out] == [501, 502]
 
 
-def test_candidates_discover_passes_genre_decade_and_fills_details(conn) -> None:
+@pytest.mark.parametrize("decade", [1980, 1985])
+def test_candidates_discover_passes_genre_decade_and_fills_details(conn, decade: int) -> None:
     tmdb = make_tmdb()
     movie(tmdb, 301, "The Shining", 1980, "Stanley Kubrick", ("Horror", "Thriller"))
     tmdb.discover_results = [TmdbMovie(301, "The Shining", 1980, 8.4, 20000)]
-    out = seen_session.candidates(conn, tmdb, genre="horror", decade=1980)
+    out = seen_session.candidates(conn, tmdb, genre="horror", decade=decade)
     assert out == [{
         "tmdb_id": 301, "title": "The Shining", "year": 1980,
         "director": "Stanley Kubrick", "genres": ["Horror", "Thriller"],
@@ -302,7 +306,7 @@ def test_candidates_without_theme_raises_when_tmdb_is_down(tmp_path: Path) -> No
     hub = make_hub(tmp_path, tmdb)
     hub.answer_seen(101, "seen", rating=5.0)
     tmdb.fail = True
-    with pytest.raises(TmdbError):
+    with pytest.raises(TmdbError, match="request failed"):
         with hub.database.connect() as conn:
             seen_session.candidates(conn, tmdb)
 
@@ -405,16 +409,6 @@ def test_cli_seen_candidates_tmdb_outage_prints_error_and_exit_1(tmp_path, monke
     assert err.startswith("error: ") and "stub failure" in err
 
 
-@pytest.mark.parametrize("status", ["vague", "not_seen"])
-def test_changing_a_want_answer_takes_the_film_off_the_watchlist(tmp_path: Path, status: str) -> None:
-    hub = make_hub(tmp_path)
-    hub.answer_seen(101, "want")
-    hub.answer_seen(101, status)
-    with hub.database.connect() as conn:
-        wl = library.local_playlist_id(conn, library.WATCHLIST)
-        assert library.playlist_entries(conn, wl) == []
-
-
 def test_answer_keeps_a_watchlist_entry_the_session_did_not_add(tmp_path: Path) -> None:
     hub = make_hub(tmp_path)
     hub.answer_seen(101, "not_seen")
@@ -434,18 +428,3 @@ def test_answer_rejects_a_rating_off_the_half_star_scale(tmp_path: Path, rating:
         hub.answer_seen(101, "seen", rating=rating)
     with hub.database.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM seen_session_answer").fetchone()[0] == 0
-
-
-def test_candidates_round_a_decade_down(conn) -> None:
-    tmdb = make_tmdb()
-    tmdb.discover_results = []
-    seen_session.candidates(conn, tmdb, decade=1985)
-    call = tmdb.discover_calls[-1]
-    assert (call["year_from"], call["year_to"]) == (1980, 1989)
-
-
-def test_candidates_without_theme_names_a_failed_tmdb_request(conn, monkeypatch) -> None:
-    monkeypatch.setattr(seen_session, "build_pool", lambda *a: None)
-    with pytest.raises(TmdbError, match="request failed") as e:
-        seen_session.candidates(conn, make_tmdb())
-    assert "unavailable" not in str(e.value).lower()

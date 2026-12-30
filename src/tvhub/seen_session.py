@@ -73,9 +73,7 @@ def candidates(
     if genre_key is None and decade is None and person is None:
         pool = build_pool(tmdb, library.seed_films(conn)[:SEED_LIMIT], excluded_tmdb, excluded_titles)
         if pool is None:
-            raise TmdbError(
-                "TMDB request failed while picking candidates; try again or pass --genre/--decade/--person"
-            )
+            raise TmdbError("TMDB request failed while picking candidates")
         picked = [(c.tmdb_id, c.title, c.year) for c in pool[:limit]]
     else:
         genre_id = GENRES[genre_key] if genre_key is not None else None
