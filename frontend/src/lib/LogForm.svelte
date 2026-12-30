@@ -30,6 +30,8 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
   let attempt: { body: string; key: string } | null = null;
+  // getRandomValues, not randomUUID: randomUUID needs a secure context, and the app may be served over LAN http.
+  const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
   const dirty = $derived(
     watchedDate !== defaultDate || rating !== null || review.trim() !== '' || liked || rewatch || tags.trim() !== '',
   );
@@ -48,7 +50,7 @@
         tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
       };
       const json = JSON.stringify(body);
-      if (attempt?.body !== json) attempt = { body: json, key: crypto.randomUUID() };
+      if (attempt?.body !== json) attempt = { body: json, key: newKey() };
       await submit(body, attempt.key);
       ondone();
     } catch (e) {

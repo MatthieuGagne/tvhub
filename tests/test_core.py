@@ -1,5 +1,5 @@
 from dataclasses import asdict, replace
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -829,6 +829,16 @@ def test_log_film_key_still_running_is_a_conflict(env) -> None:
     with pytest.raises(Conflict):
         hub.log_film(fid, LogRequest(date(2026, 12, 16)), key="k1")
     assert hub.diary().items == []
+
+
+def test_log_film_reclaims_a_key_left_pending_by_a_dead_request(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    long_ago = (datetime.fromisoformat(hub.now()) - idempotency.STALE - timedelta(seconds=1)).isoformat()
+    with hub.database.connect() as conn:
+        idempotency.claim(conn, "k1", f"log film {fid}", long_ago)
+    hub.log_film(fid, LogRequest(date(2026, 12, 16)), key="k1")
+    assert len(hub.diary().items) == 1
 
 
 def test_log_film_failure_frees_the_key_for_a_retry(env) -> None:

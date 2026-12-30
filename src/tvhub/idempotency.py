@@ -15,6 +15,8 @@ from .errors import Conflict
 from .library import fresh_after
 
 KEEP = timedelta(days=7)
+# A pending key older than this is from a request that died before storing its result; a retry may run.
+STALE = timedelta(minutes=10)
 
 
 def once[M: BaseModel](
@@ -48,15 +50,19 @@ def claim(conn: sqlite3.Connection, key: str, scope: str, now: str) -> str | Non
 
     Raises Conflict when the key is still running or was used for another scope.
     """
-    conn.execute("DELETE FROM idempotent_request WHERE created_at < ?", (fresh_after(now, KEEP),))
+    conn.execute(
+        "DELETE FROM idempotent_request WHERE created_at < ? OR (response_json IS NULL AND created_at < ?)",
+        (fresh_after(now, KEEP), fresh_after(now, STALE)),
+    )
+    # INSERT OR IGNORE, not SELECT then INSERT: two concurrent claims of one key must not both insert.
+    inserted = conn.execute(
+        "INSERT OR IGNORE INTO idempotent_request (key, route, created_at) VALUES (?, ?, ?)", (key, scope, now)
+    ).rowcount
+    if inserted == 1:
+        return None
     row = conn.execute(
         "SELECT route, response_json FROM idempotent_request WHERE key = ?", (key,)
     ).fetchone()
-    if row is None:
-        conn.execute(
-            "INSERT INTO idempotent_request (key, route, created_at) VALUES (?, ?, ?)", (key, scope, now)
-        )
-        return None
     if row["route"] != scope:
         raise Conflict(f"idempotency key {key} was used for another request")
     if row["response_json"] is None:
