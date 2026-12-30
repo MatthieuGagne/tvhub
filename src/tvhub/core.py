@@ -811,9 +811,8 @@ class Hub:
         with self._db() as conn:
             if not library.update_diary_entry(conn, entry_id, req):
                 raise NotFound(f"diary entry {entry_id}")
-            row = library.get_diary_entry(conn, entry_id)
         self._diary_changed()
-        return DiaryEntry.from_row(row)
+        return self.diary_entry(entry_id)  # after the sync: an inline sync's state shows (#233)
 
     def edit_diary(self, entry_id: int, **changes: object) -> DiaryEntry:
         """Change only the given LogRequest fields of an entry, in one transaction; returns the entry."""
@@ -822,9 +821,8 @@ class Hub:
             if row is None:
                 raise NotFound(f"diary entry {entry_id}")
             library.update_diary_entry(conn, entry_id, replace(library.diary_log_request(row), **changes))
-            result = library.get_diary_entry(conn, entry_id)
         self._diary_changed()
-        return DiaryEntry.from_row(result)
+        return self.diary_entry(entry_id)  # after the sync: an inline sync's state shows (#233)
 
     def delete_diary(self, entry_id: int) -> None:
         with self._db() as conn:

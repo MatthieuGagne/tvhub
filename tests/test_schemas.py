@@ -2,16 +2,17 @@ import sqlite3
 import typing
 from datetime import date
 
+import pytest
 from fastapi import Response
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from hubs import build_hub
 from tvhub import identity
 from tvhub.api import create_app
 from tvhub.models import LogRequest
-from tvhub.schemas import DiaryEntry, Film, Session
+from tvhub.schemas import DiaryEntry, FeedbackResult, Film, Session
 
 
 def _row(**values) -> sqlite3.Row:
@@ -92,3 +93,8 @@ def test_every_json_route_declares_a_response_model(tmp_path):
                if isinstance(r, APIRoute) and r.endpoint.__annotations__.get("return") is not Response
                and not _typed(r.response_model)]
     assert untyped == []
+
+
+def test_feedback_result_rejects_an_unknown_sync_state():
+    with pytest.raises(ValidationError):
+        FeedbackResult(item=None, diary_entry_id=1, lb_sync_state="bogus")

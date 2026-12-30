@@ -791,6 +791,26 @@ def test_log_film_triggers_sync_inline_by_default(env) -> None:
     assert hub.letterboxd_status().counts["synced"] == 1
 
 
+def unposted_entry(hub: Hub, runner: Runner) -> int:
+    """A diary entry whose post to Letterboxd failed, so the next sync posts it."""
+    runner.fail_log = True
+    entry_id = hub.log_film(film_id(hub), LogRequest(date(2026, 12, 18))).diary_entry_id
+    runner.fail_log = False
+    return entry_id
+
+
+def test_edit_diary_returns_state_after_inline_sync(env) -> None:
+    hub, _, runner, _ = env
+    entry_id = unposted_entry(hub, runner)
+    assert hub.edit_diary(entry_id, rating=2.5).lb_sync_state == "synced"
+
+
+def test_update_diary_returns_state_after_inline_sync(env) -> None:
+    hub, _, runner, _ = env
+    entry_id = unposted_entry(hub, runner)
+    assert hub.update_diary(entry_id, LogRequest(date(2026, 12, 18), rating=2.5)).lb_sync_state == "synced"
+
+
 def test_sync_letterboxd_reports_failures_then_posts(env) -> None:
     hub, _, runner, _ = env
     session_id = start_session(hub, film_id(hub))
