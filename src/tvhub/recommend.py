@@ -16,12 +16,12 @@ from typing import Any, Literal
 
 import lightgbm as lgb
 
-from . import db, identity, library, sets, watch
+from . import db, identity, library, offers as offer_store, sets, watch
 from .config import RecommendConfig
 from .deepseek import DeepSeekError
 from .errors import Conflict, NotFound
 from .justwatch import JustWatch
-from .models import Link, LogRequest, StreamOffer, dump_offers, load_offers
+from .models import Link, LogRequest, StreamOffer
 from .pools import DISCOVER_PAGES, SEED_LIMIT, gather, gather_mood
 from .pluto import Pluto
 from .reco import artifacts as art
@@ -114,7 +114,7 @@ def parse_ranking(data: dict, shortlist: dict[Slot, list[int]]) -> dict[Slot, li
 
 
 def _want_label(row: sqlite3.Row) -> str:
-    return "On your Want list" if row["source"] is None else f"From {row['source']}"
+    return f"On your {library.WATCHLIST}" if row["source"] is None else f"From {row['source']}"
 
 
 @dataclass(frozen=True)
@@ -141,7 +141,7 @@ class Candidate:
     reason: str
     # Loved film by a favourite director that led TMDB to this candidate ("Because you loved X").
     love: str | None = None
-    # Label when the film is a "Want it" answer or on a want playlist ("On your Want list", "From <playlist>").
+    # Label when the film is a "Want it" answer or on a want playlist ("On your Watchlist", "From <playlist>").
     want: str | None = None
 
     @property
@@ -228,7 +228,7 @@ def cache_pick_offers(
 
     The caller commits (once before any following network call, or once after a batch).
     """
-    library.put_film_offer(conn, resolved.justwatch_id, dump_offers(offers), now)
+    offer_store.store(conn, resolved.justwatch_id, offers, now)
     return link_resolved_film(conn, resolved)
 
 
@@ -1306,7 +1306,6 @@ class RecommendationEngine:
         banked: list[library.PoolRow] = []
         banked_per_slot: dict[Slot, int] = {slot: 0 for slot in SLOTS}
         used: set[int] = set()
-        fresh_after = self._future(-self.config.pool_max_age_days)
         # One connection across the availability loop (commit per created film, like pool row creation):
         # offer-cache reads/writes and film creation all happen here instead of reopening per candidate.
         with self._db() as conn:
@@ -1325,7 +1324,7 @@ class RecommendationEngine:
                         continue
                     # The budget caps JustWatch lookups and neighbour title fills: cached offers are free,
                     # so known-unavailable top scorers cannot starve the rest of the slot refill.
-                    cached = self._cached_offers(conn, c, fresh_after)
+                    cached = self._cached_offers(conn, c)
                     if cached is None:
                         if checked >= budget[slot]:
                             continue
@@ -1560,16 +1559,16 @@ class RecommendationEngine:
         return replace(candidate, title=details.title, year=candidate.year or details.year)
 
     def _cached_offers(
-        self, conn: sqlite3.Connection, candidate: Candidate, fresh_after: str
+        self, conn: sqlite3.Connection, candidate: Candidate
     ) -> tuple[ResolvedFilm, list[StreamOffer]] | None:
         """Offers from the fresh offer cache, or None when a JustWatch lookup is needed."""
         film = library.get_film_by_tmdb(conn, candidate.tmdb_id)
         if film is None or film["justwatch_id"] is None:
             return None
-        raw = library.get_film_offer(conn, film["justwatch_id"], fresh_after)
-        if raw is None:
+        stored = offer_store.fresh(conn, film["justwatch_id"], self.now())
+        if stored is None:
             return None
-        offers = load_offers(raw)
+        offers = stored.offers
         resolved = ResolvedFilm(
             tmdb_id=candidate.tmdb_id,
             title=film["title"],
@@ -1588,7 +1587,7 @@ class RecommendationEngine:
             return None
         resolved, offers = found
         # Fetch the poster here (no write lock is held: this runs before the
-        # put_film_offer write below), so newly banked films get artwork.
+        # offers.store write below), so newly banked films get artwork.
         poster = self._fetch_poster(candidate.tmdb_id)
         resolved = replace(resolved, poster_url=poster)
         # Link the film row so the next refill reads these offers from cache instead of JustWatch;

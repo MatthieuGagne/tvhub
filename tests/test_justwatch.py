@@ -118,6 +118,22 @@ def test_search_reads_inline_playable_offers() -> None:
     )]
 
 
+def test_search_sets_offer_available_to() -> None:
+    search = {"data": {"popularTitles": {"edges": [
+        {"node": {"id": "tm1", "content": {"title": "Tootsie", "originalReleaseYear": 1982,
+                                           "posterUrl": None, "externalIds": {"tmdbId": "10661"}},
+                  "offers": [
+                      {"monetizationType": "FLATRATE", "standardWebURL": "https://crave.ca/movie/1",
+                       "package": {"clearName": "Crave", "technicalName": "crave"},
+                       "availableToTime": "2027-01-31T04:59:59Z"},
+                  ]}},
+    ]}}}
+    results = make(FakeJustWatchApi([search])).search("tootsie")
+    assert results[0][1] == (
+        StreamOffer("crave", "Crave", "https://crave.ca/movie/1", available_to="2027-01-31"),
+    )
+
+
 def test_search_drops_results_without_tmdb_id() -> None:
     search = {"data": {"popularTitles": {"edges": [
         {"node": {"id": "tm0", "content": {"title": "No External", "originalReleaseYear": 2001,
@@ -183,6 +199,14 @@ def test_offer_is_french_when_any_of_its_qualities_lists_french_audio() -> None:
     ]
     offers = make(FakeJustWatchApi([{"data": {"node": {"offers": raw}}}])).title("tm1").offers
     assert [(o.service_id, o.french_audio) for o in offers] == [("netflix", True), ("crave", False)]
+
+def test_offer_records_when_it_ends() -> None:
+    raw = [
+        {**_offer("FLATRATE", "crave", "Crave"), "availableToTime": "2027-01-31T04:59:59Z"},
+        _offer("FLATRATE", "netflix", "Netflix"),
+    ]
+    offers = make(FakeJustWatchApi([{"data": {"node": {"offers": raw}}}])).title("tm1").offers
+    assert [(o.service_id, o.available_to) for o in offers] == [("crave", "2027-01-31"), ("netflix", None)]
 
 
 def test_rentals_merge_qualities_per_store_and_kind_cheapest_first() -> None:

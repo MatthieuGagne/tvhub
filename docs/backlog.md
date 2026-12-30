@@ -9,14 +9,11 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | **Live defects** ||||
 | #285 Make retried POSTs idempotent (`log`, `moveFilm`, `progress`) | #270's abort stops the client, not a POST the backend already received; a retry after a timeout can still apply it twice | M | — |
 | **Quick UX wins** ||||
-| #102 Seen sessions cleanups | Small, nothing blocking | S | — |
-| #272 Card says "On your Want list" instead of Watchlist | One label and two test assertions; matches the glossary | S | — |
 | #288 `emulator.ps1` aborts when the TV is off | Blocks verifying any app build in the emulator while the TV is off | S | — |
 | **Core library features** ||||
 | #232 PC app works out of the box: token from `.env`, Roku control | The local web UI needs a manual token paste and can't reach the TV; blocks testing Letterboxd sync from the PC | M | — |
 | #154 Open a film on the phone when no Roku is reachable | New capability: watch away from home; spike + PRD done | M | — |
 | #89 One search for TMDB and TOU.TV | TOU.TV now shares the Apps tab (with YouTube); one search form component comes first | L | #252 |
-| #64 Availability on playlist cards | The `film_offer` cache exists; left: typed fresh reads and a background refresh | M | #214 |
 | **TV control** ||||
 | #224 Close the play session as unfinished when the TV stops playing | Stopped films never reach Continue watching unless closed by hand; found testing #207 | M | — |
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
@@ -27,8 +24,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #254 One recommendation refill run for normal and mood sources | Two copies share mutable engine state; 6 recent reco fixes landed here; absorbs #267 | M | — |
 | #255 One module for the Recommended feed lifecycle | GET mutates, spawns threads and recurses; home of #240-type bugs; absorbs #268 | M | #254 |
 | #263 Recommended screen controller as a headless module | Polling survives tab change and rewrites cleared cache; no test today | S | — |
-| #214 Cached streaming offers own their expiry and encoding | `film_offer` leaks JSON and TTL into `core.py`; mirror `tmdb_meta`. Base for #256 and #64 | S | — |
-| #256 Film resolution and availability in one module | `recommend.py` is a library for `similar`/`backfill`; absorbs #227–#229 | M | #214 |
+| #256 Film resolution and availability in one module | `recommend.py` is a library for `similar`/`backfill`; absorbs #227–#229; Similar badges lack the VF/TOU.TV of `Hub._service_names` | M | — |
 | #264 One frontend playback path to the TV | Three plan-choice paths, copied close/log; client half of #207 | S | — |
 | #257 One taste history and scorer for build and serving | Build and serving disagree on Want films and scores; artifact SQL in 4 sites | M | — |
 | #258 Mood plan lives in reco/mood.py | Mood rules split across 3 modules | M | #254 |

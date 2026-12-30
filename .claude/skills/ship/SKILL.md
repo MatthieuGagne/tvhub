@@ -20,6 +20,8 @@ Take GitHub issue #N from ticket to PR. Nothing is posted to GitHub between the 
 ### 1. Ticket
 Run `gh issue view <N>` and read the body and comments. Run `git fetch origin`, then create the worktree from `origin/master` with the `using-git-worktrees` skill (branch `<N>-<slug>`).
 
+Then check each point of the ticket against the current code in the worktree: a ticket can predate refactors that moved, fixed or removed what it describes. Before designing, report which points still hold, which changed, and which are already done (#102: the API rating check it named no longer existed, and one of its Watchlist cases was already handled).
+
 ### 2. Classify and design
 Apply the `base-brainstorming` classification and announce it out loud:
 - **Architectural** — new subsystem or restructured components: run the full `base-brainstorming` flow, write the spec to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`, get the user's approval of the spec, write the plan to `docs/superpowers/plans/YYYY-MM-DD-<topic>.md` with `base-writing-plans`, get the user's approval of the plan.
@@ -63,3 +65,4 @@ Fix confirmed findings, commit, then pause and present the findings and fixes; w
 
 ### 7. Deferred Android release (only when Build deferred it)
 After the user merges the PR: find the `deploy-backend` run for the merge commit and watch it to success. Then run the release steps from Build on the merge commit (`origin/master` after `git fetch`).
+Then verify the changed screen on the release with `pwsh frontend/scripts/emulator.ps1` without `-KeepToken`: a release can't update the emulator's earlier install, and with `-KeepToken` the script stops instead of reinstalling. A failing TV check at the end doesn't block checking screens that don't need the TV.

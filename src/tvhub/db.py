@@ -198,6 +198,18 @@ CREATE TABLE IF NOT EXISTS film_offer (
     rentals         TEXT,
     fetched_at      TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS offer_miss (
+    film_id         INTEGER PRIMARY KEY REFERENCES film(id),
+    fetched_at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS offer_refresh (
+    id              INTEGER PRIMARY KEY,
+    status          TEXT NOT NULL CHECK (status IN ('running','ok','failed')),
+    started_at      TEXT NOT NULL,
+    finished_at     TEXT,
+    refreshed       INTEGER NOT NULL DEFAULT 0,
+    error           TEXT
+);
 CREATE TABLE IF NOT EXISTS tmdb_miss (
     key             TEXT PRIMARY KEY,
     fetched_at      TEXT NOT NULL
@@ -252,7 +264,7 @@ CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 24
 
 
 def _migrate(conn: Any) -> None:
@@ -262,7 +274,7 @@ def _migrate(conn: Any) -> None:
     (`pass` when SCHEMA's new CREATE TABLE IF NOT EXISTS is the whole change). It runs after SCHEMA,
     against tables still in the previous shape: SCHEMA never alters a table that already exists.
 
-    v23: idempotent_request, created by SCHEMA (#285).
+    v24: idempotent_request, created by SCHEMA (#285).
     """
 
 

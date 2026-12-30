@@ -26,12 +26,12 @@ def test_schema_init_is_idempotent(tmp_path: Path) -> None:
     assert [r[0] for r in conn.execute("SELECT name FROM playlist")] == ["Watchlist"]
 
 
-def test_v23_adds_idempotent_request(tmp_path: Path) -> None:
-    path = tmp_path / "v22.db"
+def test_v24_adds_idempotent_request(tmp_path: Path) -> None:
+    path = tmp_path / "v23.db"
     conn = db.connect(path)
     with conn:
         conn.execute("DROP TABLE idempotent_request")
-        conn.execute("UPDATE schema_version SET version = 22")
+        conn.execute("UPDATE schema_version SET version = 23")
     conn.close()
 
     conn = db.connect(path)  # migrates
@@ -44,8 +44,8 @@ def test_v23_adds_idempotent_request(tmp_path: Path) -> None:
 
 def test_database_more_than_one_version_behind_is_refused(tmp_path: Path) -> None:
     conn = db.connect(tmp_path / "old.db")
-    conn.execute("UPDATE schema_version SET version = 20")
+    conn.execute("UPDATE schema_version SET version = 21")
     conn.commit()
     conn.close()
-    with pytest.raises(db.MigrationError, match="schema version 20"):
+    with pytest.raises(db.MigrationError, match="schema version 21"):
         db.connect(tmp_path / "old.db")

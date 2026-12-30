@@ -51,6 +51,7 @@ class StreamOffer:
     service_name: str  # JustWatch package clearName
     target_url: str  # the service's own URL for the title
     french_audio: bool = False  # JustWatch lists "fr" audio; False also when JustWatch lists no languages
+    available_to: str | None = None  # ISO date (YYYY-MM-DD) the offer leaves the service, or None if open-ended
 
 
 def dump_offers(offers: Sequence[StreamOffer]) -> str:
@@ -84,6 +85,14 @@ class RentalApp:
     service_id: str  # the app's id in resolver.RENTAL_STORE_APPS, e.g. "prime"
     service_name: str
     content_id: str | None  # the film in that app; None opens the app's home
+
+
+def check_rating(rating: float | None) -> float | None:
+    if rating is None:
+        return None
+    if not 0.5 <= rating <= 5.0 or abs(rating * 2 - round(rating * 2)) > 1e-9:
+        raise ValueError(f"rating must be between 0.5 and 5.0 in steps of 0.5, got {rating}")
+    return rating
 
 
 @dataclass(frozen=True)

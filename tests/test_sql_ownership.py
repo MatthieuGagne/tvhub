@@ -6,7 +6,10 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "tvhub"
 
 # Modules allowed to run SQL: the shared layers, and concepts that own their tables.
-OWNERS = {"db.py", "library.py", "identity.py", "idempotency.py", "play_session.py", "syncstate.py", "reco/artifacts.py"}
+OWNERS = {
+    "db.py", "library.py", "identity.py", "idempotency.py", "offers.py", "play_session.py", "syncstate.py",
+    "reco/artifacts.py",
+}
 
 # Modules that still run SQL they don't own, each with what removes it. Moving the SQL out fails
 # test_known_strays_still_run_sql until the entry is deleted here.

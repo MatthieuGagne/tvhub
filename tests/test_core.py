@@ -9,7 +9,7 @@ from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_youtube import StubYouTube
 from stub_tmdb import StubTmdb
-from tvhub import db, identity, idempotency, library, play_session
+from tvhub import db, identity, idempotency, library, offers, play_session
 from tvhub.core import Conflict, Hub, NotFound
 from tvhub.playback import (
     POST_LAUNCH_CHANNEL_TIMEOUT_S,
@@ -19,7 +19,7 @@ from tvhub.playback import (
     FilmTarget,
     press_post_launch_key,
 )
-from tvhub.justwatch import JustWatchDetails
+from tvhub.justwatch import JustWatchDetails, JustWatchError
 from tvhub.letterboxd import Letterboxd, LbdError
 from tvhub.models import LogRequest, RentalOffer, SearchHit, StreamOffer, YouTubeVideo
 from tvhub.pluto import Pluto
@@ -237,17 +237,89 @@ def test_film_offer_cache_skips_justwatch_and_round_trips(env) -> None:
     assert second.details.genres == ["Horror"]
 
 
+def test_offer_refresh_stores_the_watchlist_film_and_marks_the_run_ok(env) -> None:
+    hub, *_ = env
+    fid = seed_slug(hub)
+    with hub.database.connect() as conn:
+        watchlist = library.local_playlist_id(conn, "Watchlist")
+    hub.add_to_playlist(watchlist, fid)
+    run_id = hub.start_offer_refresh()
+    assert run_id is not None
+    hub.run_offer_refresh(run_id)
+    with hub.database.connect() as conn:
+        assert offers.fresh(conn, "tm1", "2026-12-16T20:00:00+00:00") is not None
+        row = conn.execute("SELECT status, refreshed FROM offer_refresh WHERE id = ?", (run_id,)).fetchone()
+    assert row["status"] == "ok" and row["refreshed"] == 1
+    assert hub.justwatch.find_calls == [("Night of the Living Dead", 1968, 10331)]
+
+
+def test_offer_refresh_records_a_miss_and_skips_it_on_the_next_run(env) -> None:
+    hub, *_ = env
+    hub.justwatch = StubJustWatch(jw_id=None)
+    fid = seed_slug(hub)
+    with hub.database.connect() as conn:
+        watchlist = library.local_playlist_id(conn, "Watchlist")
+    hub.add_to_playlist(watchlist, fid)
+    hub.run_offer_refresh(hub.start_offer_refresh())
+    with hub.database.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM film_offer").fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM offer_miss WHERE film_id = ?", (fid,)).fetchone()[0] == 1
+    hub.run_offer_refresh(hub.start_offer_refresh())
+    assert len(hub.justwatch.find_calls) == 1
+
+
+def test_offer_refresh_records_a_miss_when_justwatch_id_conflicts(env) -> None:
+    hub, *_ = env
+    with hub.database.connect() as conn:
+        watchlist = library.local_playlist_id(conn, library.WATCHLIST)
+        identity.find_or_create(conn, title="Owner", year=1999, justwatch_id="tm1")
+        fid = identity.find_or_create(conn, title="Contender", year=2000, letterboxd_slug="contender")
+        library.add_playlist_entry(conn, watchlist, fid, hub.now())
+    hub.run_offer_refresh(hub.start_offer_refresh())
+    with hub.database.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM film_offer").fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM offer_miss WHERE film_id = ?", (fid,)).fetchone()[0] == 1
+    find_calls = list(hub.justwatch.find_calls)
+    assert len(find_calls) == 1
+    hub.run_offer_refresh(hub.start_offer_refresh())
+    assert hub.justwatch.find_calls == find_calls
+
+
+def test_offer_refresh_continues_after_one_film_fails(env) -> None:
+    class RaisesForBad(StubJustWatch):
+        def title(self, jw_id: str):
+            if jw_id == "bad":
+                raise JustWatchError("boom")
+            return super().title(jw_id)
+
+    hub, *_ = env
+    hub.justwatch = RaisesForBad()
+    with hub.database.connect() as conn:
+        watchlist = library.local_playlist_id(conn, "Watchlist")
+        bad = identity.find_or_create(conn, title="Bad", year=2000, justwatch_id="bad")
+        good = identity.find_or_create(conn, title="Good", year=2001, justwatch_id="good")
+        library.add_playlist_entry(conn, watchlist, bad, hub.now())
+        library.add_playlist_entry(conn, watchlist, good, hub.now())
+    run_id = hub.start_offer_refresh()
+    hub.run_offer_refresh(run_id)
+    with hub.database.connect() as conn:
+        assert offers.fresh(conn, "bad", "2026-12-16T20:00:00+00:00") is None
+        assert offers.fresh(conn, "good", "2026-12-16T20:00:00+00:00") is not None
+        row = conn.execute("SELECT status, refreshed FROM offer_refresh WHERE id = ?", (run_id,)).fetchone()
+    assert row["status"] == "ok" and row["refreshed"] == 1
+
+
 def test_film_offer_cache_without_details_refetches_and_backfills(env) -> None:
     hub, *_ = env
     hub.justwatch.film_details = JustWatchDetails(("Horror",), ("US",), 7.8, 140000, 7.5, 0.91)
     with hub.database.connect() as conn:
-        library.put_film_offer(conn, "tm1", "[]", "2026-12-16T20:00:00+00:00")
+        offers.store(conn, "tm1", [], "2026-12-16T20:00:00+00:00")
     detail = hub.film_detail(TMDB_REF)
     assert hub.justwatch.title_calls == ["tm1"]
     assert detail.details.genres == ["Horror"]
     assert detail.plans[0].service_id == "tubi"
     with hub.database.connect() as conn:
-        assert library.get_film_offer_row(conn, "tm1", "2026-12-16T19:00:00+00:00")["details"] is not None
+        assert offers.fresh(conn, "tm1", "2026-12-16T20:00:00+00:00").details is not None
 
 
 ITUNES_RENT = RentalOffer("itunes", "Apple TV Store", "rent", "CA$ 6.99", ("HD", "4K"), True)
@@ -308,7 +380,7 @@ def test_film_offer_cache_without_rentals_refetches(env) -> None:
     hub.justwatch.offer_list = []
     hub.justwatch.rentals = [ITUNES_RENT]
     with hub.database.connect() as conn:  # a row cached before rentals were stored
-        library.put_film_offer(conn, "tm1", "[]", "2026-12-16T20:00:00+00:00", details="{}")
+        offers.store(conn, "tm1", [], "2026-12-16T20:00:00+00:00", details=JustWatchDetails())
     assert hub.film_detail(TMDB_REF).rentals == [ITUNES_RENT_SHOWN]
     assert hub.justwatch.title_calls == ["tm1"]
 
@@ -1255,3 +1327,41 @@ def test_current_sessions_remembers_film_unknown_to_tmdb(tmp_path: Path) -> None
     assert hub.current_sessions().open.backdrop_url is None
     assert hub.current_sessions().open.backdrop_url is None
     assert hub.tmdb.calls == ["details"]
+
+def test_playlist_entries_carry_available_services(env) -> None:
+    hub, *_ = env
+    now = hub.now()
+    eight_days_before = "2026-12-08T20:00:00+00:00"
+    with hub.database.connect() as conn:
+        pid = library.local_playlist_id(conn, library.WATCHLIST)
+        for key in ("A", "B", "C", "D"):
+            fid = identity.find_or_create(
+                conn, title=f"Film {key}", year=2000, tmdb_id=ord(key), letterboxd_slug=key.lower(),
+                justwatch_id=f"jw{key}",
+            )
+            library.add_playlist_entry(conn, pid, fid, now)
+        offers.store(
+            conn, "jwA",
+            [
+                StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"),
+                StreamOffer("netflix", "Netflix", "https://www.netflix.com/title/1"),
+            ],
+            now,
+        )
+        offers.store(
+            conn, "jwB",
+            [StreamOffer("netflix", "Netflix", "https://www.netflix.com/title/2")],
+            now,
+        )
+        offers.store(
+            conn, "jwD",
+            [StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/3")],
+            eight_days_before,
+        )
+    page = hub.playlist(pid)
+    assert {e.title: e.available for e in page.items} == {
+        "Film A": [rule_for("tubi").name],
+        "Film B": [],
+        "Film C": None,
+        "Film D": None,
+    }

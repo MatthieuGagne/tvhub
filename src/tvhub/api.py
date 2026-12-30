@@ -36,6 +36,7 @@ from .schemas import (
     MoodSet,
     Moved,
     NowPlaying,
+    OfferRefresh,
     Playlist,
     PlaylistDetail,
     PlaylistSummary,
@@ -326,6 +327,15 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
         batch_id = hub.start_recommendation_refresh()
         background.add_task(hub.run_recommendation_refresh, batch_id)
         return RefreshStarted(status="running", batch_id=batch_id)
+
+
+    @app.post("/api/offers/refresh")
+    def refresh_offers(background: BackgroundTasks) -> OfferRefresh:
+        run_id = hub.start_offer_refresh()
+        if run_id is None:
+            return OfferRefresh(status="running")
+        background.add_task(hub.run_offer_refresh, run_id)
+        return OfferRefresh(status="started")
 
     @app.post("/api/recommendations/mood", status_code=202)
     def set_recommendation_mood(body: MoodBody, background: BackgroundTasks) -> MoodSet:
