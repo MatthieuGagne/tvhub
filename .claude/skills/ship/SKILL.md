@@ -20,6 +20,8 @@ Take GitHub issue #N from ticket to PR. Nothing is posted to GitHub between the 
 ### 1. Ticket
 Run `gh issue view <N>` and read the body and comments. Run `git fetch origin`, then create the worktree from `origin/master` with the `using-git-worktrees` skill (branch `<N>-<slug>`).
 
+Then check each point of the ticket against the current code in the worktree: a ticket can predate refactors that moved, fixed or removed what it describes. Before designing, report which points still hold, which changed, and which are already done (#102: the API rating check it named no longer existed, and one of its Watchlist cases was already handled).
+
 ### 2. Classify and design
 Apply the `base-brainstorming` classification and announce it out loud:
 - **Architectural** — new subsystem or restructured components: run the full `base-brainstorming` flow, write the spec to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`, get the user's approval of the spec, write the plan to `docs/superpowers/plans/YYYY-MM-DD-<topic>.md` with `base-writing-plans`, get the user's approval of the plan.

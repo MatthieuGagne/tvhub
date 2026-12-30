@@ -5,9 +5,10 @@ from datetime import date
 
 from .. import wiring
 from ..config import Config
+from ..models import check_rating
 from ..schemas import DiaryEntry
 from .common import (
-    add_film_refs, add_log_options, add_yes, check_rating, log_request, require_yes,
+    add_film_refs, add_log_options, add_yes, log_request, require_yes,
     resolve_cli_ref, split_tags, year_str,
 )
 

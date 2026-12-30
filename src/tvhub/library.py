@@ -936,6 +936,12 @@ def remove_seen_film(conn: sqlite3.Connection, film_id: int) -> bool:
 
 
 def record_session_answer(conn: sqlite3.Connection, film_id: int, status: str, now: str) -> None:
+    """Save the answer; a "want" answer puts the film on the Watchlist, and changing it takes it back off."""
+    previous = conn.execute("SELECT status FROM seen_session_answer WHERE film_id = ?", (film_id,)).fetchone()
+    if status == "want":
+        add_playlist_entry(conn, local_playlist_id(conn, WATCHLIST), film_id, now)
+    elif previous is not None and previous["status"] == "want":
+        remove_playlist_entry(conn, local_playlist_id(conn, WATCHLIST), film_id)
     conn.execute(
         """INSERT INTO seen_session_answer (film_id, status, answered_at) VALUES (?, ?, ?)
            ON CONFLICT(film_id) DO UPDATE SET status = excluded.status, answered_at = excluded.answered_at""",
