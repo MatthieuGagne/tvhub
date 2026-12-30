@@ -1,5 +1,5 @@
 from dataclasses import asdict, replace
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -9,7 +9,7 @@ from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_youtube import StubYouTube
 from stub_tmdb import StubTmdb
-from tvhub import db, identity, library, offers, play_session
+from tvhub import db, identity, idempotency, library, offers, play_session
 from tvhub.core import Conflict, Hub, NotFound
 from tvhub.playback import (
     POST_LAUNCH_CHANNEL_TIMEOUT_S,
@@ -762,7 +762,7 @@ def test_log_saves_to_diary_and_finishes_session(env) -> None:
     fid = film_id(hub)
     session_id = start_session(hub, fid)
     calls_before = len(runner.calls)
-    result = hub.log(session_id, LogRequest(date(2026, 12, 16), rating=4.0, liked=True))
+    result = hub.log_film(fid, LogRequest(date(2026, 12, 16), rating=4.0, liked=True), session_id=session_id)
     assert result.lb_sync_state == "synced"
     assert set(result.model_dump()) == {"diary_entry_id", "lb_sync_state"}
     assert [args[0] for args in runner.calls[calls_before:]] == ["log"]
@@ -773,7 +773,7 @@ def test_log_saves_to_diary_and_finishes_session(env) -> None:
         seen = conn.execute("SELECT source FROM seen_film WHERE film_id = ?", (fid,)).fetchone()
     assert seen["source"] == "diary"
     with pytest.raises(Conflict):
-        hub.log(session_id, LogRequest(date(2026, 12, 16)))
+        hub.log_film(fid, LogRequest(date(2026, 12, 16)), session_id=session_id)
 
 
 def test_log_closes_earlier_unfinished_sessions(env) -> None:
@@ -783,7 +783,7 @@ def test_log_closes_earlier_unfinished_sessions(env) -> None:
     earlier = start_session(hub, fid)
     hub.close(earlier, "unfinished")
     later = start_session(hub, fid)
-    result = hub.log(later, LogRequest(date(2026, 12, 16)))
+    result = hub.log_film(fid, LogRequest(date(2026, 12, 16)), session_id=later)
     assert hub.session(earlier).status == "finished"
     assert hub.session(earlier).diary_entry_id is None  # one entry, only on the logged session
     assert hub.session(later).diary_entry_id == result.diary_entry_id
@@ -796,9 +796,60 @@ def test_log_finishes_earlier_session_of_the_same_film(env) -> None:
     fid = film_id(hub)
     other = start_session(hub, fid)
     target = start_session(hub, fid)  # leaves `other` unfinished
-    hub.log(target, LogRequest(date(2026, 12, 16)))
+    hub.log_film(fid, LogRequest(date(2026, 12, 16)), session_id=target)
     assert hub.session(other).status == "finished"
     assert hub.session(other).diary_entry_id is None
+
+
+def test_log_film_rejects_a_session_of_another_film(env) -> None:
+    hub, *_ = env
+    session_id = start_session(hub, film_id(hub))
+    with hub.database.connect() as conn:
+        other = conn.execute("INSERT INTO film (title, fetched_at) VALUES ('Other', '2026-01-01')").lastrowid
+    with pytest.raises(Conflict):
+        hub.log_film(other, LogRequest(date(2026, 12, 16)), session_id=session_id)
+    assert hub.session(session_id).status == "playing"
+
+
+def test_log_film_repeat_key_returns_the_first_result(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    session_id = start_session(hub, fid)
+    first = hub.log_film(fid, LogRequest(date(2026, 12, 16)), session_id=session_id, key="k1")
+    again = hub.log_film(fid, LogRequest(date(2026, 12, 16)), session_id=session_id, key="k1")
+    assert again == first
+    assert len(hub.diary().items) == 1
+
+
+def test_log_film_key_still_running_is_a_conflict(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    with hub.database.connect() as conn:
+        idempotency.claim(conn, "k1", f"log film {fid}", hub.now())
+    with pytest.raises(Conflict):
+        hub.log_film(fid, LogRequest(date(2026, 12, 16)), key="k1")
+    assert hub.diary().items == []
+
+
+def test_log_film_reclaims_a_key_left_pending_by_a_dead_request(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    long_ago = (datetime.fromisoformat(hub.now()) - idempotency.STALE - timedelta(seconds=1)).isoformat()
+    with hub.database.connect() as conn:
+        idempotency.claim(conn, "k1", f"log film {fid}", long_ago)
+    hub.log_film(fid, LogRequest(date(2026, 12, 16)), key="k1")
+    assert len(hub.diary().items) == 1
+
+
+def test_log_film_failure_frees_the_key_for_a_retry(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    session_id = start_session(hub, fid)
+    hub.close(session_id, "not_watched")
+    with pytest.raises(Conflict):
+        hub.log_film(fid, LogRequest(date(2026, 12, 16)), session_id=session_id, key="k1")
+    hub.log_film(fid, LogRequest(date(2026, 12, 16)), key="k1")
+    assert len(hub.diary().items) == 1
 
 
 def test_log_film_triggers_sync_inline_by_default(env) -> None:
@@ -830,9 +881,10 @@ def test_update_diary_returns_state_after_inline_sync(env) -> None:
 
 def test_sync_letterboxd_reports_failures_then_posts(env) -> None:
     hub, _, runner, _ = env
-    session_id = start_session(hub, film_id(hub))
+    fid = film_id(hub)
+    session_id = start_session(hub, fid)
     runner.fail_log = True
-    hub.log(session_id, LogRequest(date(2026, 12, 16), rating=3.5))
+    hub.log_film(fid, LogRequest(date(2026, 12, 16), rating=3.5), session_id=session_id)
     report = hub.sync_letterboxd()
     assert report.synced == 0 and len(report.failed) == 1
     assert "session expired" in report.failed[0].error
@@ -850,9 +902,10 @@ def test_startup_does_not_raise_when_pending_post_fails(tmp_path: Path) -> None:
         roku=lambda: Roku("x", transport=fake.transport), sleep=lambda s: None, letterboxd_sync=True,
     )
     hub.startup()
-    session_id = start_session(hub, film_id(hub))
+    fid = film_id(hub)
+    session_id = start_session(hub, fid)
     runner.fail_log = True
-    hub.log(session_id, LogRequest(date(2026, 12, 16)))
+    hub.log_film(fid, LogRequest(date(2026, 12, 16)), session_id=session_id)
     hub.startup()  # must log a warning, not raise
     assert hub.letterboxd_status().counts["failed"] == 1
 

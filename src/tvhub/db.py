@@ -254,11 +254,17 @@ CREATE TABLE IF NOT EXISTS recommendation_mood (
     error        TEXT,
     created_at   TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS idempotent_request (
+    key           TEXT PRIMARY KEY,
+    route         TEXT NOT NULL,
+    response_json TEXT,
+    created_at    TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 24
 
 
 def _migrate(conn: Any) -> None:
@@ -268,9 +274,8 @@ def _migrate(conn: Any) -> None:
     (`pass` when SCHEMA's new CREATE TABLE IF NOT EXISTS is the whole change). It runs after SCHEMA,
     against tables still in the previous shape: SCHEMA never alters a table that already exists.
 
-    v23: offer_miss and offer_refresh (#64).
+    v24: idempotent_request, created by SCHEMA (#285).
     """
-    pass
 
 
 def _seed_defaults(conn: Any) -> None:

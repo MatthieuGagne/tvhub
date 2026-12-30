@@ -26,23 +26,17 @@ def test_schema_init_is_idempotent(tmp_path: Path) -> None:
     assert [r[0] for r in conn.execute("SELECT name FROM playlist")] == ["Watchlist"]
 
 
-def test_v23_adds_offer_miss_and_offer_refresh(tmp_path):
-    path = tmp_path / "v22.db"
+def test_v24_adds_idempotent_request(tmp_path: Path) -> None:
+    path = tmp_path / "v23.db"
     conn = db.connect(path)
     with conn:
-        conn.execute("DROP TABLE offer_miss")
-        conn.execute("DROP TABLE offer_refresh")
-        conn.execute(
-            "INSERT INTO film (title, year, letterboxd_slug, fetched_at) VALUES ('A', 2000, 'a', '2026-01-01')"
-        )
-        conn.execute("UPDATE schema_version SET version = 22")
+        conn.execute("DROP TABLE idempotent_request")
+        conn.execute("UPDATE schema_version SET version = 23")
     conn.close()
 
     conn = db.connect(path)  # migrates
     try:
-        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        assert {"offer_miss", "offer_refresh"} <= tables
-        assert conn.execute("SELECT title FROM film").fetchone()[0] == "A"
+        conn.execute("INSERT INTO idempotent_request (key, route, created_at) VALUES ('k', 'r', ?)", (STUB,))
         assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
     finally:
         conn.close()

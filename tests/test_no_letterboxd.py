@@ -40,7 +40,8 @@ def test_whole_app_without_letterboxd(tmp_path: Path) -> None:
         f"/api/films/{film['id']}/play", json={"service_id": plan["service_id"], "kind": plan["kind"]}
     ).json()
     logged = client.post(
-        f"/api/sessions/{session['session_id']}/log", json={"watched_date": "2026-12-21", "rating": 4}
+        f"/api/films/{film['id']}/log",
+        json={"watched_date": "2026-12-21", "rating": 4, "session_id": session["session_id"]},
     ).json()
     assert logged["lb_sync_state"] == "pending"
     assert [e["title"] for e in client.get("/api/diary").json()["items"]] == [result["title"]]

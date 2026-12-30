@@ -96,8 +96,11 @@ def test_play_runs_verification_then_log(setup) -> None:
     assert client.get(f"/api/sessions/{session_id}").json()["launch_check"] == "ok"
     assert client.get("/api/sessions/current").json()["open"]["id"] == session_id
     r = client.post(
-        f"/api/sessions/{session_id}/log",
-        json={"watched_date": "2026-12-16", "rating": 4.5, "review": "Great", "liked": True, "rewatch": False, "tags": ["horror"]},
+        f"/api/films/{fid}/log",
+        json={
+            "watched_date": "2026-12-16", "rating": 4.5, "review": "Great", "liked": True, "rewatch": False,
+            "tags": ["horror"], "session_id": session_id,
+        },
     )
     assert r.json()["lb_sync_state"] == "pending"
     assert client.get("/api/sessions/current").json()["open"] is None
@@ -216,8 +219,20 @@ def test_error_mapping(setup) -> None:
 
 def test_rating_validation(setup) -> None:
     client, _ = setup
-    r = client.post("/api/sessions/1/log", json={"watched_date": "2026-12-16", "rating": 4.3})
+    r = client.post("/api/films/1/log", json={"watched_date": "2026-12-16", "rating": 4.3})
     assert r.status_code == 422
+
+
+def test_log_repeat_idempotency_key_logs_once(setup) -> None:
+    client, _ = setup
+    fid = film_id(client)
+    body = {"watched_date": "2026-12-16", "rating": 4.0}
+    headers = {"Idempotency-Key": "a1"}
+    first = client.post(f"/api/films/{fid}/log", json=body, headers=headers)
+    again = client.post(f"/api/films/{fid}/log", json=body, headers=headers)
+    assert (first.status_code, again.status_code) == (200, 200)
+    assert again.json() == first.json()
+    assert len(client.get("/api/diary").json()["items"]) == 1
 
 
 def test_justwatch_failure_maps_to_502(tmp_path: Path) -> None:
@@ -1169,7 +1184,9 @@ def log_a_session(client: TestClient) -> dict:
     session_id = client.post(
         f"/api/films/{fid}/play", json={"service_id": "tubi", "kind": "open"}
     ).json()["session_id"]
-    r = client.post(f"/api/sessions/{session_id}/log", json={"watched_date": "2026-12-16", "rating": 4.5})
+    r = client.post(
+        f"/api/films/{fid}/log", json={"watched_date": "2026-12-16", "rating": 4.5, "session_id": session_id}
+    )
     assert r.status_code == 200
     return r.json()
 

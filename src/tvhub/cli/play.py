@@ -68,7 +68,8 @@ def _prompt(config: Config, args: argparse.Namespace) -> None:
 def _log(config: Config, args: argparse.Namespace) -> None:
     hub = wiring.hub(config, sandbox=args.sandbox)
     hub.startup()
-    result = hub.log(args.session_id, log_request(args))
+    film_id = hub.session(args.session_id).film_id
+    result = hub.log_film(film_id, log_request(args), session_id=args.session_id)
     print(f"diary entry {result.diary_entry_id}: {result.lb_sync_state}")
 
 

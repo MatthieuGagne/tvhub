@@ -31,6 +31,7 @@ export type EcpAction = S['EcpAction'];
 export type LaunchResult = S['LaunchResult'];
 export type RemoteContext = S['RemoteContext'];
 export type LogBody = S['LogBody'];
+export type FilmLogBody = S['FilmLogBody'];
 /** 'dirty': a rewatch overwrote an entry already on Letterboxd. */
 export type LogResult = S['LogResult'];
 export type LetterboxdStatus = S['LetterboxdStatus'];
@@ -102,9 +103,15 @@ export function apiUrl(path: string): string {
   return loadSettings().baseUrl + path;
 }
 
-async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: BodyInit, contentType?: string): Promise<T> {
+async function request<T>(
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  path: string,
+  body?: BodyInit,
+  contentType?: string,
+  extraHeaders?: Record<string, string>,
+): Promise<T> {
   const { token } = loadSettings();
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...extraHeaders };
   if (contentType) headers['content-type'] = contentType;
   if (token) headers['authorization'] = `Bearer ${token}`;
   // The timeout covers the whole exchange, body included, and aborts the fetch so a timed-out
@@ -135,8 +142,8 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', p
   }
 }
 
-const call = <T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) =>
-  request<T>(method, path, body === undefined ? undefined : JSON.stringify(body), body === undefined ? undefined : 'application/json');
+const call = <T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, headers?: Record<string, string>) =>
+  request<T>(method, path, body === undefined ? undefined : JSON.stringify(body), body === undefined ? undefined : 'application/json', headers);
 
 export const api = {
   health: () => call<{ tv: TvState }>('GET', '/api/health'),
@@ -167,8 +174,9 @@ export const api = {
     call<Session>('POST', '/api/sessions/attach', { film_id: filmId, channel_id: channelId }),
   progress: (id: number, body: { position_s: number | null; duration_s: number | null }) =>
     call<Session>('POST', `/api/sessions/${id}/progress`, body),
-  log: (id: number, body: LogBody) => call<LogResult>('POST', `/api/sessions/${id}/log`, body),
-  logFilm: (filmId: number, body: LogBody) => call<LogResult>('POST', `/api/films/${filmId}/log`, body),
+  /** `key` is kept across retries of one log, so the backend logs it once (#285). */
+  logFilm: (filmId: number, body: FilmLogBody, key: string) =>
+    call<LogResult>('POST', `/api/films/${filmId}/log`, body, { 'idempotency-key': key }),
   close: (id: number, status: 'unfinished' | 'not_watched') =>
     call<Session>('POST', `/api/sessions/${id}/close`, { status }),
   launchCheck: (
