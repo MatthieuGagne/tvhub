@@ -6,8 +6,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
-| **Live defects** ||||
-| #285 Make retried POSTs idempotent (`log`, `moveFilm`, `progress`) | #270's abort stops the client, not a POST the backend already received; a retry after a timeout can still apply it twice | M | — |
 | **Quick UX wins** ||||
 | #288 `emulator.ps1` aborts when the TV is off | Blocks verifying any app build in the emulator while the TV is off | S | — |
 | **Core library features** ||||
