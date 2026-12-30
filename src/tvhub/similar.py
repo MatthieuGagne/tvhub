@@ -9,11 +9,11 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
 from dataclasses import replace
 
-from . import library
+from . import library, offers as offer_store
 from .config import RecommendConfig
 from .errors import NotFound
 from .justwatch import JustWatch, JustWatchError
-from .models import Link, StreamOffer, load_offers
+from .models import Link, StreamOffer
 from .recommend import ResolvedFilm, cache_pick_offers, resolve_pick_offers
 from .reco.evaluate import diary_films, v2_scorer
 from .reco.neighbors import Neighbors
@@ -109,9 +109,7 @@ class Similar:
                 ids = [*selected, *(row["tmdb_id"] for row, _ in loved_targets)]
                 rows = library.films_by_tmdb(conn, ids)
             jw_ids = [row["justwatch_id"] for row in rows.values() if row["justwatch_id"]]
-            offers_by_jw = library.get_film_offers(
-                conn, jw_ids, library.fresh_after(self._now(), self._config.pool_max_age_days)
-            )
+            offers_by_jw = offer_store.fresh_many(conn, jw_ids, self._now())
             subscribed = library.subscribed_ids(conn)
             links_by_tmdb = library.links_by_tmdb(conn, list(rows))
         similar, loved = self._display(
@@ -124,7 +122,7 @@ class Similar:
         selected: list[int],
         loved_targets: list[tuple[sqlite3.Row, float]],
         rows: dict[int, sqlite3.Row],
-        offers_by_jw: dict[str, str],
+        offers_by_jw: dict[str, list[StreamOffer]],
         subscribed: list[str],
         links_by_tmdb: dict[int, list[Link]],
     ) -> tuple[list[dict], list[dict]]:
@@ -146,8 +144,7 @@ class Similar:
                 jw_id = None
             else:
                 continue
-            raw = offers_by_jw.get(jw_id) if jw_id else None
-            offers = load_offers(raw) if raw is not None else None
+            offers = offers_by_jw.get(jw_id) if jw_id else None
             record = {
                 "film_id": film_id,
                 "tmdb_id": tmdb_id,

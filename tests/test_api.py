@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -9,7 +9,7 @@ from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from stub_toutv import FILMS as TOUTV_FILMS, SERIES as TOUTV_SERIES, StubTouTv
-from tvhub import db, identity, library, play_session
+from tvhub import db, identity, library, offers, play_session
 from tvhub.api import create_app
 from tvhub.core import Hub
 from tvhub.justwatch import JustWatchError, JustWatchMatch
@@ -137,6 +137,15 @@ def test_attach_and_progress_endpoints(setup) -> None:
     assert (r.status_code, r.json()["service_id"], r.json()["channel_id"]) == (200, None, "999999")
     r = client.post("/api/sessions/attach", json={"film_id": 999, "channel_id": "41468"})
     assert (r.status_code, r.json()["error"]) == (404, "not_found")
+
+
+def test_offers_refresh_starts_and_reports_running(tmp_path: Path) -> None:
+    hub = build_hub(tmp_path / "t.db", justwatch=StubJustWatch())
+    hub.startup()
+    client = TestClient(create_app(hub))
+    assert client.post("/api/offers/refresh").json() == {"status": "started"}
+    hub.start_offer_refresh()
+    assert client.post("/api/offers/refresh").json() == {"status": "running"}
 
 
 def test_play_returns_before_prime_post_launch_finishes(tmp_path: Path) -> None:
@@ -607,6 +616,23 @@ def test_add_film_to_playlist(setup, tmp_path: Path) -> None:
         r = client.post(path, json=body)
         assert (r.status_code, r.json()["error"]) == (404, "not_found")
     assert [e["letterboxd_slug"] for e in client.get(f"/api/playlists/{pid}").json()["items"]] == ["heat", SLUG]
+
+
+def test_playlist_json_carries_available(setup, tmp_path: Path) -> None:
+    client, _ = setup
+    pid = client.get("/api/playlists").json()[0]["id"]
+    conn = db.connect(tmp_path / "t.db")
+    with conn:
+        fid = identity.find_or_create(conn, title="Heat", year=1995, letterboxd_slug="heat", justwatch_id="tm1")
+        library.add_playlist_entry(conn, pid, fid, datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        offers.store(
+            conn, "tm1",
+            [StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/675222")],
+            datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        )
+    conn.close()
+    [entry] = client.get(f"/api/playlists/{pid}").json()["items"]
+    assert entry["available"] == [rule_for("tubi").name]
 
 
 def test_remove_film_from_playlist_renumbers_positions(setup, tmp_path: Path) -> None:

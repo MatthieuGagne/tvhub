@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import sqlite3
@@ -16,22 +15,20 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal
 
-from . import identity, library, play_session, seen_session, watch
+from . import identity, library, offers as offer_store, play_session, seen_session, watch
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
 from .db import Database
 from .errors import Conflict, NotFound
-from .justwatch import JustWatch, JustWatchDetails
+from .justwatch import JustWatch, JustWatchDetails, JustWatchError, JustWatchMatch
 from .letterboxd import Letterboxd
 from .models import (
     Link,
     LogRequest,
-    RentalOffer,
     SearchHit,
+    StreamOffer,
     TouTvKind,
     TouTvTitle,
     check_rating,
-    dump_offers,
-    load_offers,
 )
 from .playback import Launch, LaunchTarget, Playback
 from .recommend import RecommendationEngine
@@ -144,31 +141,6 @@ def _toutv_match_queries(title: str) -> Iterator[str]:
 CAST_SHOWN = 3
 
 FILM_CACHE_TTL = timedelta(days=7)
-FILM_OFFER_TTL = timedelta(days=7)
-
-
-def _dump_rentals(rows: Sequence[RentalOffer]) -> str:
-    return json.dumps([asdict(row) for row in rows])
-
-
-def _load_rentals(raw: str) -> list[RentalOffer]:
-    return [RentalOffer(**{**item, "qualities": tuple(item["qualities"])}) for item in json.loads(raw)]
-
-
-def _dump_details(details: JustWatchDetails) -> str:
-    return json.dumps(asdict(details))
-
-
-def _load_details(raw: str) -> JustWatchDetails:
-    data = json.loads(raw)
-    return JustWatchDetails(
-        genres=tuple(data.get("genres", ())),
-        countries=tuple(data.get("countries", ())),
-        imdb_score=data.get("imdb_score"),
-        imdb_votes=data.get("imdb_votes"),
-        tmdb_score=data.get("tmdb_score"),
-        jw_score=data.get("jw_score"),
-    )
 
 
 def _my_entry(entry: sqlite3.Row | None) -> MyEntry | None:
@@ -369,17 +341,24 @@ class Hub:
             # Films in the library show their TMDB poster; JustWatch's only stands in for titles not added yet.
             if hit.tmdb_id in posters:
                 hit = replace(hit, poster_url=posters[hit.tmdb_id])
-            offered = offered_services(offers)
-            if "toutv" in subscribed and hit.tmdb_id in toutv_film_ids:
-                offered.add("toutv")
             current = [
                 Link(s, cid, mt, "auto") for s, (cid, mt) in self.pluto.offer_links(offers, subscribed).items()
             ]
             links = current + stored.get(hit.tmdb_id, [])
-            french = offered_services([o for o in offers if o.french_audio])
-            names = tuple(ranked_service_names(subscribed, links, offered, french=french))
+            toutv = "toutv" in subscribed and hit.tmdb_id in toutv_film_ids
+            names = tuple(self._service_names(offers, subscribed, links, toutv))
             hits.append(replace(hit, available=names))
         return hits, has_more, end_cursor
+
+    def _service_names(
+        self, offers: Sequence[StreamOffer], subscribed: list[str], links: list[Link], toutv: bool
+    ) -> list[str]:
+        """Subscribed services that offer the film, ranked, " VF" when French (the Lookup badge rule)."""
+        offered = offered_services(offers)
+        if toutv:
+            offered.add("toutv")
+        french = offered_services([o for o in offers if o.french_audio])
+        return ranked_service_names(subscribed, links, offered, french=french)
 
     def _toutv_film_tmdb_ids(self, *, fetch_if_empty: bool = False) -> set[int]:
         with self._db() as conn:
@@ -418,6 +397,27 @@ class Hub:
     def similar(self, film_id: int) -> FilmSimilar:
         return FilmSimilar.model_validate(self.similar_service.for_film(film_id))
 
+    def _attach_justwatch_id(
+        self,
+        conn: sqlite3.Connection,
+        film_id: int,
+        title: str,
+        year: int | None,
+        tmdb_id: int | None,
+        *,
+        match: JustWatchMatch | None = None,
+    ) -> str | None:
+        """Attach a JustWatch id found for the Film; return it, or None on no match or a conflict."""
+        if match is None:
+            match = self.justwatch.find_id(title, year, tmdb_id)
+        if match is None:
+            return None
+        conflicts = identity.attach(conn, film_id, justwatch_id=match.id)
+        if conflicts:
+            identity.log_conflicts(film_id, conflicts)
+            return None
+        return match.id
+
     def film(self, film_id: int) -> FilmDetail:
         with self._db() as conn:
             row = library.get_film(conn, film_id)
@@ -449,26 +449,22 @@ class Hub:
             match = self.justwatch.find_id(film["title"], film["year"], film["tmdb_id"])
             if match is not None:
                 with self._db() as conn:
-                    conflicts = identity.attach(conn, film_id, justwatch_id=match.id)
-                if conflicts:
-                    identity.log_conflicts(film_id, conflicts)
-                else:
-                    film["justwatch_id"] = match.id
+                    film["justwatch_id"] = self._attach_justwatch_id(
+                        conn, film_id, film["title"], film["year"], film["tmdb_id"], match=match
+                    )
         if film["justwatch_id"]:
             now = self.now()
-            cutoff = library.fresh_after(now, FILM_OFFER_TTL)
             with self._db() as conn:
-                cached = library.get_film_offer_row(conn, film["justwatch_id"], cutoff)
-            if cached is not None and cached["details"] is not None and cached["rentals"] is not None:
-                offers = load_offers(cached["offers"])
-                jw, rentals = _load_details(cached["details"]), _load_rentals(cached["rentals"])
+                cached = offer_store.fresh(conn, film["justwatch_id"], now)
+            if cached is not None and cached.details is not None and cached.rentals is not None:
+                offers, jw, rentals = cached.offers, cached.details, cached.rentals
             else:
                 title = self.justwatch.title(film["justwatch_id"])
                 offers, jw, rentals = title.offers, title.details, title.rentals
                 with self._db() as conn:
-                    library.put_film_offer(
-                        conn, film["justwatch_id"], dump_offers(offers), now,
-                        details=_dump_details(jw), rentals=_dump_rentals(rentals),
+                    offer_store.store(
+                        conn, film["justwatch_id"], offers, now,
+                        details=jw, rentals=rentals,
                     )
         else:
             offers, jw, rentals = [], JustWatchDetails(), []
@@ -740,9 +736,23 @@ class Hub:
             else:
                 entries = library.playlist_entries(conn, playlist_id, offset, limit, sort)
                 total = library.count_playlist_entries(conn, playlist_id)
-        return PlaylistDetail.paged(
-            [PlaylistEntry.from_row(e) for e in entries], offset, total, playlist=Playlist.from_row(row)
-        )
+            if not entries:
+                return PlaylistDetail.paged([], offset, total, playlist=Playlist.from_row(row))
+            stored = offer_store.fresh_many(
+                conn, [e["justwatch_id"] for e in entries if e["justwatch_id"]], self.now()
+            )
+            links = library.links_by_tmdb(conn, {e["tmdb_id"] for e in entries if e["tmdb_id"]})
+            subscribed = library.subscribed_ids(conn)
+        toutv_ids = self._toutv_film_tmdb_ids() if "toutv" in subscribed else set()
+        items = []
+        for e in entries:
+            offers = stored.get(e["justwatch_id"]) if e["justwatch_id"] else None
+            available = None if offers is None else self._service_names(
+                offers, subscribed, links.get(e["tmdb_id"], []),
+                "toutv" in subscribed and e["tmdb_id"] in toutv_ids,
+            )
+            items.append(PlaylistEntry.from_row(e, available=available))
+        return PlaylistDetail.paged(items, offset, total, playlist=Playlist.from_row(row))
 
     def add_to_playlist(self, playlist_id: int, film_id: int, note: str | None = None) -> Added:
         with self._db() as conn:
@@ -864,6 +874,56 @@ class Hub:
             self.recommender.run_refresh(batch_id)
         except Exception:
             log.exception("recommendation refresh %s failed", batch_id)
+
+    # --- Offers refresh ------------------------------------------------------
+
+    def start_offer_refresh(self) -> int | None:
+        with self._db() as conn:
+            return offer_store.start_run(conn, self.now())
+
+    def run_offer_refresh(self, run_id: int) -> None:
+        """Refresh the Offers of up to OFFER_REFRESH_LIMIT due Films, saving each as it arrives (ADR 0008)."""
+        refreshed = 0
+        error: str | None = None
+        try:
+            with self._db() as conn:
+                due = offer_store.due(conn, self.now(), offer_store.OFFER_REFRESH_LIMIT)
+            for film in due:
+                try:
+                    refreshed += self._refresh_film_offers(film)
+                except JustWatchError as e:
+                    log.warning("Offers for film %d skipped: %s", film.film_id, e)
+        except Exception as e:
+            error = str(e)
+            raise
+        finally:
+            with self._db() as conn:
+                offer_store.finish_run(conn, run_id, self.now(), refreshed, error)
+
+    def _refresh_film_offers(self, film: offer_store.DueFilm) -> int:
+        jw_id = film.justwatch_id
+        match: JustWatchMatch | None = None
+        if jw_id is None:
+            match = self.justwatch.find_id(film.title, film.year, film.tmdb_id)
+            if match is None:
+                with self._db() as conn:
+                    offer_store.store_miss(conn, film.film_id, self.now())
+                return 0
+            jw_id = match.id
+        title = self.justwatch.title(jw_id)
+        now = self.now()
+        with self._db() as conn:
+            if film.justwatch_id is None:
+                jw_id = self._attach_justwatch_id(
+                    conn, film.film_id, film.title, film.year, film.tmdb_id, match=match
+                )
+                if jw_id is None:
+                    offer_store.store_miss(conn, film.film_id, now)
+                    return 0
+            offer_store.store(
+                conn, jw_id, title.offers, now, details=title.details, rentals=title.rentals
+            )
+        return 1
 
     def refresh_recommendations(self) -> Recommendations:
         return Recommendations.model_validate(self.recommender.refresh())
