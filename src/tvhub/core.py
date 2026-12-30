@@ -29,6 +29,7 @@ from .models import (
     SearchHit,
     TouTvKind,
     TouTvTitle,
+    check_rating,
     dump_offers,
     load_offers,
 )
@@ -661,6 +662,7 @@ class Hub:
             raise ValueError(f"unknown answer: {status!r}")
         if status == "seen" and rating is None:
             raise ValueError("a seen answer requires a rating")
+        rating = check_rating(rating)
         now = self.now()
         with self._db() as conn:
             row = library.get_film_by_tmdb(conn, tmdb_id)
@@ -684,9 +686,6 @@ class Hub:
                 diary_entry_id = watch.record_watch(conn, film_id, req, watch.SeenAnswer(), now)
             elif status == "vague":
                 library.add_seen_film(conn, film_id, "session", now)
-            elif status == "want":
-                playlist_id = library.local_playlist_id(conn, library.WATCHLIST)
-                library.add_playlist_entry(conn, playlist_id, film_id, now)
             library.record_session_answer(conn, film_id, status, now)
             result = {
                 "film_id": film_id,

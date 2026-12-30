@@ -86,6 +86,14 @@ class RentalApp:
     content_id: str | None  # the film in that app; None opens the app's home
 
 
+def check_rating(rating: float | None) -> float | None:
+    if rating is None:
+        return None
+    if not 0.5 <= rating <= 5.0 or abs(rating * 2 - round(rating * 2)) > 1e-9:
+        raise ValueError(f"rating must be between 0.5 and 5.0 in steps of 0.5, got {rating}")
+    return rating
+
+
 @dataclass(frozen=True)
 class LogRequest:
     watched_date: date
