@@ -89,7 +89,7 @@ def _french(offer: dict[str, Any]) -> bool:
 def _ends(offers: list[dict[str, Any]]) -> str | None:
     """The latest end date among a package's grouped offers, or None when any has none (open-ended)."""
     ends = [o.get("availableToTime") for o in offers]
-    if not ends or any(e is None for e in ends):
+    if not ends or any(not e for e in ends):
         return None
     return max(ends)[:10]
 

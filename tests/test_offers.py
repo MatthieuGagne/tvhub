@@ -23,9 +23,10 @@ def conn(tmp_path: Path):
 
 def test_round_trip_keeps_offers_details_and_rentals(conn) -> None:
     details = JustWatchDetails(("Horror",), ("US",), 7.8, 1000, 7.5, 0.9)
-    offers.store(conn, "jw1", [TUBI], NOW, details=details, rentals=[RENTAL])
+    ending = StreamOffer("crave", "Crave", "https://crave.ca/movie/1", available_to="2027-01-31")
+    offers.store(conn, "jw1", [TUBI, ending], NOW, details=details, rentals=[RENTAL])
     got = offers.fresh(conn, "jw1", NOW)
-    assert got == offers.StoredOffers([TUBI], details, [RENTAL])
+    assert got == offers.StoredOffers([TUBI, ending], details, [RENTAL])
 
 
 def test_offers_only_write_keeps_details_and_rentals(conn) -> None:

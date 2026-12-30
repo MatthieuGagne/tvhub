@@ -118,6 +118,22 @@ def test_search_reads_inline_playable_offers() -> None:
     )]
 
 
+def test_search_sets_offer_available_to() -> None:
+    search = {"data": {"popularTitles": {"edges": [
+        {"node": {"id": "tm1", "content": {"title": "Tootsie", "originalReleaseYear": 1982,
+                                           "posterUrl": None, "externalIds": {"tmdbId": "10661"}},
+                  "offers": [
+                      {"monetizationType": "FLATRATE", "standardWebURL": "https://crave.ca/movie/1",
+                       "package": {"clearName": "Crave", "technicalName": "crave"},
+                       "availableToTime": "2027-01-31T04:59:59Z"},
+                  ]}},
+    ]}}}
+    results = make(FakeJustWatchApi([search])).search("tootsie")
+    assert results[0][1] == (
+        StreamOffer("crave", "Crave", "https://crave.ca/movie/1", available_to="2027-01-31"),
+    )
+
+
 def test_search_drops_results_without_tmdb_id() -> None:
     search = {"data": {"popularTitles": {"edges": [
         {"node": {"id": "tm0", "content": {"title": "No External", "originalReleaseYear": 2001,
