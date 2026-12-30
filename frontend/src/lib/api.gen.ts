@@ -846,8 +846,7 @@ export interface components {
             tags: string | null;
             /** Origin */
             origin: string;
-            /** Lb Sync State */
-            lb_sync_state: string;
+            lb_sync_state: components["schemas"]["SyncState"];
             /** Lb Error */
             lb_error: string | null;
             /** Title */
@@ -922,8 +921,7 @@ export interface components {
             item: components["schemas"]["RecommendationItem"] | null;
             /** Diary Entry Id */
             diary_entry_id?: number | null;
-            /** Lb Sync State */
-            lb_sync_state?: string | null;
+            lb_sync_state?: components["schemas"]["SyncState"] | null;
         };
         /** Film */
         Film: {
@@ -1068,11 +1066,7 @@ export interface components {
         LogResult: {
             /** Diary Entry Id */
             diary_entry_id: number;
-            /**
-             * Lb Sync State
-             * @enum {string}
-             */
-            lb_sync_state: "pending" | "syncing" | "synced" | "failed" | "dirty" | "deleted";
+            lb_sync_state: components["schemas"]["SyncState"];
         };
         /** LovedFilm */
         LovedFilm: {
@@ -1717,6 +1711,11 @@ export interface components {
             /** Planned */
             planned: number[];
         };
+        /**
+         * SyncState
+         * @enum {string}
+         */
+        SyncState: "pending" | "syncing" | "synced" | "failed" | "dirty" | "deleted";
         /** TouTvPage */
         TouTvPage: {
             /** Items */
