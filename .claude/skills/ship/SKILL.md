@@ -65,3 +65,4 @@ Fix confirmed findings, commit, then pause and present the findings and fixes; w
 
 ### 7. Deferred Android release (only when Build deferred it)
 After the user merges the PR: find the `deploy-backend` run for the merge commit and watch it to success. Then run the release steps from Build on the merge commit (`origin/master` after `git fetch`).
+Then verify the changed screen on the release with `pwsh frontend/scripts/emulator.ps1` without `-KeepToken`: a release can't update the emulator's earlier install, and with `-KeepToken` the script stops instead of reinstalling. A failing TV check at the end doesn't block checking screens that don't need the TV.

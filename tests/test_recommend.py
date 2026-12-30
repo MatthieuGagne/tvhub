@@ -12,7 +12,7 @@ import pytest
 from fake_embedder import FakeEmbedder
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
-from tvhub import db, identity, library
+from tvhub import db, identity, library, offers
 from tvhub.config import RecommendConfig
 from tvhub.deepseek import DeepSeekError
 from tvhub.models import LogRequest, SearchHit, StreamOffer
@@ -1580,9 +1580,9 @@ def test_refill_reuses_cached_justwatch_offers(tmp_path: Path):
         film_id = identity.find_or_create(
             conn, title="Cached Film", year=1999, tmdb_id=301, justwatch_id="jw-cached"
         )
-        library.put_film_offer(conn, "jw-cached", json.dumps([
-            {"service_id": "tubitv", "service_name": "Tubi TV", "target_url": "https://tubitv.com/movies/1"}
-        ]), "2026-12-20T12:00:00+00:00")
+        offers.store(conn, "jw-cached", [
+            StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1")
+        ], "2026-12-20T12:00:00+00:00")
     conn.close()
     engine._refill()
     assert "Cached Film" not in jw.search_calls

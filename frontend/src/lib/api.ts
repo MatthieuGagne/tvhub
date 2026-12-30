@@ -40,6 +40,7 @@ export type ServiceInfo = S['ServiceInfo'];
 export type ServiceSave = S['ServiceItem'];
 export type PlaylistSummary = S['PlaylistSummary'];
 export type PlaylistDetail = S['PlaylistDetail'];
+export type OfferRefresh = S['OfferRefresh'];
 export type PlaylistSort = 'position' | 'title' | 'year' | 'added';
 export type PlaylistView = { query: string; sort: PlaylistSort };
 export type TouTvTitle = S['TouTvTitle'];
@@ -174,6 +175,7 @@ export const api = {
     id: number,
     body: { ok: boolean; position_s: number | null; duration_s: number | null; link_source: string | null },
   ) => call<Session>('POST', `/api/sessions/${id}/launch-check`, body),
+  refreshOffers: () => call<OfferRefresh>('POST', '/api/offers/refresh'),
   playlists: () => call<PlaylistSummary[]>('GET', '/api/playlists'),
   playlist: (id: number, cursor?: string | null, view?: PlaylistView) => {
     const p = new URLSearchParams();

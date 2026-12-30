@@ -1,5 +1,3 @@
-import json
-from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 
@@ -13,7 +11,7 @@ from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from test_recommend import make_details
-from tvhub import db, identity, library
+from tvhub import db, identity, library, offers
 from tvhub.api import create_app
 from tvhub.justwatch import JustWatchError
 from tvhub.letterboxd import Letterboxd
@@ -83,8 +81,7 @@ def add_film(conn, tmdb_id: int, *, rating: float | None = None, justwatch_id: s
             conn, film_id, LogRequest(watched_date=date(2026, 12, 1), rating=rating), origin="app"
         )
     if justwatch_id is not None:
-        offers = [asdict(StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/1"))]
-        library.put_film_offer(conn, justwatch_id, json.dumps(offers), NOW)
+        offers.store(conn, justwatch_id, [TUBI], NOW)
     return film_id
 
 

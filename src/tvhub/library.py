@@ -1095,53 +1095,6 @@ def pool_film_ids(conn: sqlite3.Connection) -> set[int]:
     return {r["film_id"] for r in conn.execute("SELECT film_id FROM recommendation_pool")}
 
 
-def put_film_offer(
-    conn: sqlite3.Connection,
-    justwatch_id: str,
-    offers: str,
-    now: str,
-    details: str | None = None,
-    rentals: str | None = None,
-) -> None:
-    conn.execute(
-        "INSERT INTO film_offer (justwatch_id, offers, details, rentals, fetched_at) VALUES (?, ?, ?, ?, ?) "
-        "ON CONFLICT(justwatch_id) DO UPDATE SET "
-        "offers=excluded.offers, details=COALESCE(excluded.details, film_offer.details), "
-        "rentals=COALESCE(excluded.rentals, film_offer.rentals), fetched_at=excluded.fetched_at",
-        (justwatch_id, offers, details, rentals, now),
-    )
-
-
-def get_film_offer(conn: sqlite3.Connection, justwatch_id: str, fresh_after: str) -> str | None:
-    row = conn.execute(
-        "SELECT offers FROM film_offer WHERE justwatch_id = ? AND fetched_at > ?",
-        (justwatch_id, fresh_after),
-    ).fetchone()
-    return row["offers"] if row else None
-
-
-def get_film_offers(
-    conn: sqlite3.Connection, justwatch_ids: Iterable[str], fresh_after: str
-) -> dict[str, str]:
-    ids = list(dict.fromkeys(justwatch_ids))
-    if not ids:
-        return {}
-    rows = conn.execute(
-        f"SELECT justwatch_id, offers FROM film_offer "
-        f"WHERE fetched_at > ? AND justwatch_id IN ({','.join('?' * len(ids))})",
-        (fresh_after, *ids),
-    ).fetchall()
-    return {r["justwatch_id"]: r["offers"] for r in rows}
-
-
-def get_film_offer_row(conn: sqlite3.Connection, justwatch_id: str, fresh_after: str) -> sqlite3.Row | None:
-    """The fresh cached row: `offers`, `details` and `rentals` (the last two NULL until written)."""
-    return conn.execute(
-        "SELECT offers, details, rentals FROM film_offer WHERE justwatch_id = ? AND fetched_at > ?",
-        (justwatch_id, fresh_after),
-    ).fetchone()
-
-
 def put_tmdb_miss(conn: sqlite3.Connection, key: str, now: str) -> None:
     conn.execute(
         "INSERT INTO tmdb_miss (key, fetched_at) VALUES (?, ?) "

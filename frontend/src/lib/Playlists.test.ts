@@ -32,19 +32,20 @@ afterEach(() => {
 
 function givenPlaylist() {
   vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+  vi.spyOn(api, 'refreshOffers').mockResolvedValue({ status: 'started' });
   playlistsCache.items = [{ id: 1, name: 'À voir', description: null, source: 'local', remove_when_watched: false, film_count: 3, poster_url: null }];
   return playlistsCache.items[0];
 }
 
-function mountPlaylist() {
+function mountPlaylist(playlist: number | null = 1) {
   const component = mount(Playlists, {
     target: document.body,
-    props: { playlist: 1, onopen: () => {}, onplaylist: () => {}, onclose: () => {}, onfind: () => {}, onrecommended: () => {} },
+    props: { playlist, onopen: () => {}, onplaylist: () => {}, onclose: () => {}, onfind: () => {}, onrecommended: () => {} },
   });
   destroy = () => unmount(component);
 }
 
-const ENTRY = (id: number): PlaylistEntry => ({
+const ENTRY = (id: number, available: string[] | null = null): PlaylistEntry => ({
   id,
   letterboxd_slug: null,
   title: `Film ${id}`,
@@ -56,6 +57,7 @@ const ENTRY = (id: number): PlaylistEntry => ({
   justwatch_id: null,
   position: id,
   note: null,
+  available,
 });
 
 describe('Playlists detail paging', () => {
@@ -99,6 +101,44 @@ describe('Playlists detail search and sort', () => {
     flushSync();
     await vi.waitFor(() => expect(playlist).toHaveBeenLastCalledWith(1, null, { query: 'fil', sort: 'title' }));
     vi.useRealTimers();
+  });
+});
+
+describe('Playlists availability badges', () => {
+  it('shows each entry’s available services, or not on your services, and nothing when unknown', async () => {
+    const summary = givenPlaylist();
+    vi.spyOn(api, 'playlist').mockResolvedValue({
+      playlist: summary,
+      items: [ENTRY(1, ['Tubi']), ENTRY(2, []), ENTRY(3, null)],
+      has_more: false,
+      next: null,
+      total: 3,
+    });
+
+    mountPlaylist();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Film 3'));
+
+    const cards = [...document.body.querySelectorAll('.film-card')].map((card) => ({
+      title: card.querySelector('.film-card-text strong')?.textContent ?? null,
+      badge: card.querySelector('.film-card-badge')?.textContent ?? null,
+    }));
+    expect(cards).toEqual([
+      { title: 'Film 1', badge: 'Tubi' },
+      { title: 'Film 2', badge: 'Not on your services' },
+      { title: 'Film 3', badge: null },
+    ]);
+  });
+});
+
+describe('Playlists offers refresh', () => {
+  it('starts an offers refresh on mount and shows no error when it fails', async () => {
+    playlistsCache.items = [];
+    const refresh = vi.spyOn(api, 'refreshOffers').mockRejectedValue(new Error('offline'));
+
+    mountPlaylist(null);
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    flushSync();
+    expect(document.body.querySelector('.error')).toBeNull();
   });
 });
 

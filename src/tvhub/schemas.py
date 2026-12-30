@@ -16,8 +16,11 @@ class Schema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     @classmethod
-    def from_row(cls, row: Any) -> Self:
-        return cls.model_validate({name: row[name] for name in cls.model_fields})
+    def from_row(cls, row: Any, **extra: Any) -> Self:
+        return cls.model_validate({
+            **{name: row[name] for name in cls.model_fields if name not in extra},
+            **extra,
+        })
 
 
 class Page[T](Schema):
@@ -253,6 +256,7 @@ class PlaylistSummary(Playlist):
 class PlaylistEntry(Film):
     position: int
     note: str | None
+    available: list[str] | None
 
 
 class PlaylistDetail(Page[PlaylistEntry]):
@@ -357,6 +361,10 @@ class Recommendations(Schema):
 class RefreshStarted(Schema):
     status: Literal["running"]
     batch_id: int
+
+
+class OfferRefresh(Schema):
+    status: Literal["started", "running"]
 
 
 class MoodSet(Schema):
