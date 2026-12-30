@@ -107,7 +107,7 @@
   <LogForm
     title={activeLog.title}
     defaultDate={new Date(activeLog.started_at).toLocaleDateString('en-CA')}
-    submit={(body) => api.log(activeLog.id, body)}
+    submit={(body, key) => api.logFilm(activeLog.film_id, { ...body, session_id: activeLog.id }, key)}
     ondone={logged}
     onclose={() => (lookup.logging = null)}
   />

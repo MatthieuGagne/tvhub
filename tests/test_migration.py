@@ -26,29 +26,17 @@ def test_schema_init_is_idempotent(tmp_path: Path) -> None:
     assert [r[0] for r in conn.execute("SELECT name FROM playlist")] == ["Watchlist"]
 
 
-def test_v22_drops_director_boost_and_llm_rank_score(tmp_path):
-    path = tmp_path / "v21.db"
+def test_v23_adds_idempotent_request(tmp_path: Path) -> None:
+    path = tmp_path / "v22.db"
     conn = db.connect(path)
     with conn:
-        for table in ("recommendation_item", "recommendation_pool"):
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN director_boost REAL")
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN llm_rank_score REAL")
-        conn.execute(
-            "INSERT INTO film (title, year, letterboxd_slug, fetched_at) VALUES ('A', 2000, 'a', '2026-01-01')"
-        )
-        conn.execute(
-            "INSERT INTO recommendation_pool (film_id, tmdb_id, title, year, slot, source, director_boost, "
-            "code_score, llm_rank_score, gathered_at) VALUES (1, 10, 'A', 2000, 'gem', 'tmdb', 1, 50, 70, '2026-01-01')"
-        )
-        conn.execute("UPDATE schema_version SET version = 21")
+        conn.execute("DROP TABLE idempotent_request")
+        conn.execute("UPDATE schema_version SET version = 22")
     conn.close()
 
     conn = db.connect(path)  # migrates
     try:
-        for table in ("recommendation_item", "recommendation_pool"):
-            cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
-            assert not {"director_boost", "llm_rank_score"} & cols
-        assert conn.execute("SELECT code_score FROM recommendation_pool").fetchone()[0] == 50
+        conn.execute("INSERT INTO idempotent_request (key, route, created_at) VALUES ('k', 'r', ?)", (STUB,))
         assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == db.SCHEMA_VERSION
     finally:
         conn.close()

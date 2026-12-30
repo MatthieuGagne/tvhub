@@ -99,7 +99,7 @@
   <LogForm
     title={target.title}
     defaultDate={new Date(target.started_at).toLocaleDateString('en-CA')}
-    submit={(body) => api.log(target.id, body)}
+    submit={(body, key) => api.logFilm(target.film_id, { ...body, session_id: target.id }, key)}
     ondone={logged}
     onclose={() => (logging = null)}
   />

@@ -97,7 +97,7 @@ describe('Lookup film detail rating', () => {
     const save = button(form!, /save to diary/i);
     save.click();
 
-    await vi.waitFor(() => expect(logFilm).toHaveBeenCalledWith(7, expect.objectContaining({ rating: 4.5 })));
+    await vi.waitFor(() => expect(logFilm).toHaveBeenCalledWith(7, expect.objectContaining({ rating: 4.5 }), expect.any(String)));
     await vi.waitFor(() => expect(film).toHaveBeenCalledTimes(2));
     await vi.waitFor(() => expect(document.body.textContent).toContain('My diary'));
     expect(document.body.textContent).toContain('★ 4.5');

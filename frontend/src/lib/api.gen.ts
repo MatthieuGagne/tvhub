@@ -157,23 +157,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/sessions/{session_id}/log": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Log Session */
-        post: operations["log_session_api_sessions__session_id__log_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/films/{film_id}/log": {
         parameters: {
             query?: never;
@@ -980,6 +963,35 @@ export interface components {
             tmdb_score: number | null;
             /** Jw Score */
             jw_score: number | null;
+        };
+        /** FilmLogBody */
+        FilmLogBody: {
+            /**
+             * Watched Date
+             * Format: date
+             */
+            watched_date: string;
+            /** Rating */
+            rating?: number | null;
+            /** Review */
+            review?: string | null;
+            /**
+             * Liked
+             * @default false
+             */
+            liked: boolean;
+            /**
+             * Rewatch
+             * @default false
+             */
+            rewatch: boolean;
+            /**
+             * Tags
+             * @default []
+             */
+            tags: string[];
+            /** Session Id */
+            session_id?: number | null;
         };
         /** FilmSimilar */
         FilmSimilar: {
@@ -2081,45 +2093,12 @@ export interface operations {
             };
         };
     };
-    log_session_api_sessions__session_id__log_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LogBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LogResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     log_film_api_films__film_id__log_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
             path: {
                 film_id: number;
             };
@@ -2127,7 +2106,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LogBody"];
+                "application/json": components["schemas"]["FilmLogBody"];
             };
         };
         responses: {

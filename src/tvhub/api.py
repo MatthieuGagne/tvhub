@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -101,6 +101,11 @@ class LogBody(BaseModel):
             rewatch=self.rewatch,
             tags=tuple(t.strip() for t in self.tags if t.strip()),
         )
+
+
+class FilmLogBody(LogBody):
+    session_id: int | None = None
+    """The open session this watch comes from; it finishes and links to the diary entry."""
 
 
 class AddFilmBody(BaseModel):
@@ -237,13 +242,11 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     def launch_check(session_id: int, body: LaunchCheckBody) -> Session:
         return hub.record_launch_check(session_id, body.ok, body.position_s, body.duration_s, body.link_source)
 
-    @app.post("/api/sessions/{session_id}/log")
-    def log_session(session_id: int, body: LogBody) -> LogResult:
-        return hub.log(session_id, body.to_request())
-
     @app.post("/api/films/{film_id}/log")
-    def log_film(film_id: int, body: LogBody) -> LogResult:
-        return hub.log_film(film_id, body.to_request())
+    def log_film(
+        film_id: int, body: FilmLogBody, idempotency_key: str | None = Header(default=None)
+    ) -> LogResult:
+        return hub.log_film(film_id, body.to_request(), session_id=body.session_id, key=idempotency_key)
 
     @app.post("/api/sessions/{session_id}/close")
     def close(session_id: int, body: CloseBody) -> Session:

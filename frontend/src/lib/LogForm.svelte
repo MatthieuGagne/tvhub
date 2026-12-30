@@ -12,7 +12,8 @@
   }: {
     title: string;
     defaultDate: string;
-    submit: (body: LogBody) => Promise<LogResult>;
+    /** `key` stays the same while a failed body is resubmitted unchanged (#285). */
+    submit: (body: LogBody, key: string) => Promise<LogResult>;
     /** Saved. */
     ondone: () => void;
     /** Closed without saving. */
@@ -28,6 +29,7 @@
   let tags = $state('');
   let error = $state<string | null>(null);
   let busy = $state(false);
+  let attempt: { body: string; key: string } | null = null;
   const dirty = $derived(
     watchedDate !== defaultDate || rating !== null || review.trim() !== '' || liked || rewatch || tags.trim() !== '',
   );
@@ -37,14 +39,17 @@
     busy = true;
     error = null;
     try {
-      await submit({
+      const body: LogBody = {
         watched_date: watchedDate,
         rating,
         review: review.trim() || null,
         liked,
         rewatch,
         tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
-      });
+      };
+      const json = JSON.stringify(body);
+      if (attempt?.body !== json) attempt = { body: json, key: crypto.randomUUID() };
+      await submit(body, attempt.key);
       ondone();
     } catch (e) {
       error = describe(e);

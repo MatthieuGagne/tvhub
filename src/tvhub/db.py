@@ -242,11 +242,17 @@ CREATE TABLE IF NOT EXISTS recommendation_mood (
     error        TEXT,
     created_at   TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS idempotent_request (
+    key           TEXT PRIMARY KEY,
+    route         TEXT NOT NULL,
+    response_json TEXT,
+    created_at    TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 """
 
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 
 
 def _migrate(conn: Any) -> None:
@@ -256,11 +262,8 @@ def _migrate(conn: Any) -> None:
     (`pass` when SCHEMA's new CREATE TABLE IF NOT EXISTS is the whole change). It runs after SCHEMA,
     against tables still in the previous shape: SCHEMA never alters a table that already exists.
 
-    v22: drop director_boost and llm_rank_score, unused since the learned ranker.
+    v23: idempotent_request, created by SCHEMA (#285).
     """
-    for table in ("recommendation_item", "recommendation_pool"):
-        for column in ("director_boost", "llm_rank_score"):
-            conn.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
 
 
 def _seed_defaults(conn: Any) -> None:

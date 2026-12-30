@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal
 
-from . import identity, library, play_session, seen_session, watch
+from . import identity, idempotency, library, play_session, seen_session, watch
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
 from .db import Database
 from .errors import Conflict, NotFound
@@ -634,21 +634,39 @@ class Hub:
             play_session.close(conn, session_id, status, self.now())
         return self.session(session_id)
 
-    def log(self, session_id: int, req: LogRequest) -> LogResult:
-        with self._db() as conn:
-            session = self._open_session(conn, session_id)
-            entry_id = watch.record_watch(
-                conn, session["film_id"], req, watch.FromSession(session_id), self.now()
-            )
-        self._diary_changed()
-        with self._db() as conn:
-            return LogResult.model_validate(library.log_result(conn, entry_id))
+    def log_film(
+        self, film_id: int, req: LogRequest, *, session_id: int | None = None, key: str | None = None
+    ) -> LogResult:
+        """Log a watch of `film_id`, from its open session `session_id` when given.
 
-    def log_film(self, film_id: int, req: LogRequest) -> LogResult:
+        A repeat `key` returns the first result instead of logging again (#285).
+        """
+        if key is None:
+            return self._log_film(film_id, req, session_id)
+        with self._db() as conn:
+            stored = idempotency.claim(conn, key, f"log film {film_id}", self.now())
+        if stored is not None:
+            return LogResult.model_validate_json(stored)
+        try:
+            result = self._log_film(film_id, req, session_id)
+        except BaseException:
+            with self._db() as conn:
+                idempotency.release(conn, key)
+            raise
+        with self._db() as conn:
+            idempotency.complete(conn, key, result.model_dump_json())
+        return result
+
+    def _log_film(self, film_id: int, req: LogRequest, session_id: int | None) -> LogResult:
         with self._db() as conn:
             if library.get_film(conn, film_id) is None:
                 raise NotFound(f"film {film_id}")
-            entry_id = watch.record_watch(conn, film_id, req, watch.Manual(), self.now())
+            source: watch.FromSession | watch.Manual = watch.Manual()
+            if session_id is not None:
+                if self._open_session(conn, session_id)["film_id"] != film_id:
+                    raise Conflict(f"session {session_id} is not a session of film {film_id}")
+                source = watch.FromSession(session_id)
+            entry_id = watch.record_watch(conn, film_id, req, source, self.now())
         self._diary_changed()
         with self._db() as conn:
             return LogResult.model_validate(library.log_result(conn, entry_id))
