@@ -125,12 +125,18 @@ if (-not $TvIp) {
   if ((Test-Path $config) -and ((Get-Content $config -Raw) -match '(?m)^\s*tv_ip\s*=\s*"([^"]+)"')) { $TvIp = $Matches[1] }
   else { throw 'No TV IP: pass -TvIp or set tv_ip in config.toml.' }
 }
+. (Join-Path $PSScriptRoot 'emulator-tv.ps1')
 Step "Checking the TV at $TvIp"
-try { $info = [xml](Invoke-WebRequest "http://${TvIp}:8060/query/device-info" -TimeoutSec 3).Content }
-catch { throw "No TV answered at ${TvIp}:8060. Is it on and on this PC's network?" }
-$d = $info.'device-info'
-$tvName = @($d.'user-device-name', $d.'friendly-device-name', $d.'model-name', $TvIp) | Where-Object { $_ } | Select-Object -First 1
-Write-Host "    $tvName"
+$tvUnreachable = $false
+$info = Test-TvConnection $TvIp
+if ($info) {
+  $tvName = Get-TvName $info $TvIp
+  Write-Host "    $tvName"
+} else {
+  $tvUnreachable = $true
+  $tvName = $TvIp
+  Write-Host "    tv unreachable at $TvIp" -ForegroundColor Yellow
+}
 
 $patch = [ordered]@{ baseUrl = $ServerUrl.TrimEnd('/'); tvIp = $TvIp; tvName = $tvName }
 if (-not $KeepToken) {
@@ -197,13 +203,18 @@ try {
 "@
   if ($status -ne 200) { throw "Backend check failed: $status" }
   Write-Host "    backend: $ServerUrl answers with the saved token"
-  $tv = Wait-Until {
-    $t = Invoke-Js $cdp "(document.body.innerText.match(/TV connected|TV unreachable|TV control disabled|No TV selected/) || [''])[0]"
-    if ($t -and $t -ne 'TV unreachable') { $t }
-  } 20 'the app to report the TV connected'
-  if ($tv -ne 'TV connected') { throw "TV status in the app: $tv" }
-  Write-Host "    tv: $tvName ($TvIp) connected"
+  if ($tvUnreachable) {
+    Write-Host "    tv: unreachable ($TvIp)" -ForegroundColor Yellow
+  } else {
+    $tv = Wait-Until {
+      $t = Invoke-Js $cdp "(document.body.innerText.match(/TV connected|TV unreachable|TV control disabled|No TV selected/) || [''])[0]"
+      if ($t -and $t -ne 'TV unreachable') { $t }
+    } 20 'the app to report the TV connected'
+    if ($tv -ne 'TV connected') { throw "TV status in the app: $tv" }
+    Write-Host "    tv: $tvName ($TvIp) connected"
+  }
 } finally {
   Disconnect-WebView $cdp
 }
-Step "Ready: $tag on $script:Serial"
+if ($tvUnreachable) { Step "Ready: $tag on $script:Serial (TV unreachable at $TvIp)" }
+else { Step "Ready: $tag on $script:Serial" }

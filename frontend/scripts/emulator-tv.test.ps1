@@ -1,0 +1,31 @@
+# Tests for emulator-tv.ps1. Run: pwsh -File frontend/scripts/emulator-tv.test.ps1
+# Touches no token, gcloud, adb, emulator or real TV: Invoke-WebRequest is mocked.
+
+$ErrorActionPreference = 'Stop'
+$script:Failures = @()
+
+function Assert-True([bool]$Cond, [string]$What) {
+  if ($Cond) { Write-Host "  ok   $What" }
+  else { $script:Failures += $What; Write-Host "  FAIL $What" -ForegroundColor Red }
+}
+
+. (Join-Path $PSScriptRoot 'emulator-tv.ps1')
+
+# TV on: device-info answers and the name is resolved.
+function Invoke-WebRequest { param($Uri, $TimeoutSec) [pscustomobject]@{ Content = '<device-info><user-device-name>Living Room</user-device-name></device-info>' } }
+$info = Test-TvConnection '10.0.0.9'
+Assert-True ($null -ne $info) 'TV on: probe returns device-info'
+Assert-True ((Get-TvName $info '10.0.0.9') -eq 'Living Room') 'TV on: name resolved from device-info'
+
+# TV off: nothing answers; probe returns null instead of throwing.
+function Invoke-WebRequest { param($Uri, $TimeoutSec) throw 'no answer' }
+$info = Test-TvConnection '10.0.0.9'
+Assert-True ($null -eq $info) 'TV off: probe returns null instead of throwing'
+Assert-True ((Get-TvName $info '10.0.0.9') -eq '10.0.0.9') 'TV off: name falls back to the IP'
+
+if ($script:Failures.Count -gt 0) {
+  Write-Host "FAILED: $($script:Failures.Count) assertion(s)." -ForegroundColor Red
+  exit 1
+}
+Write-Host 'All assertions passed.' -ForegroundColor Green
+exit 0
