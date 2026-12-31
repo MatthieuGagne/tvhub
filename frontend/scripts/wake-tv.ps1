@@ -42,15 +42,17 @@ function Read-TvState {
 }
 
 # Saves the TV's ip and, when known, its mac. A probe that reports no MAC keeps
-# the last one on record rather than wiping it.
+# the one already on record, but only while the IP is unchanged: a MAC belongs
+# to the IP it was saved with.
 function Save-TvState {
   param([string]$Ip, [string]$Mac, [string]$Path = (Get-TvStatePath))
   $existing = Read-TvState -Path $Path
-  $mac = if ($Mac) { $Mac } elseif ($existing.mac) { $existing.mac } else { $null }
+  $savedMac = $Mac
+  if (-not $savedMac -and $existing -and $existing.ip -eq $Ip) { $savedMac = $existing.mac }
   $dir = Split-Path $Path -Parent
   if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
   $state = [ordered]@{ ip = $Ip }
-  if ($mac) { $state.mac = $mac }
+  if ($savedMac) { $state.mac = $savedMac }
   $state | ConvertTo-Json | Set-Content -Path $Path
 }
 
@@ -91,21 +93,41 @@ function Get-MagicPacket {
   return $packet
 }
 
-# Sends the magic packet to the subnet broadcast, 255.255.255.255 and the TV
-# itself (wol.ts `wakeTargets`), three rounds apart as UDP is lossy (wol.ts `sendWake`).
+# The WoL rule, owned by the app (frontend/src/lib/wol.ts): UDP port 9, three
+# rounds 300 ms apart. The test asserts these agree with wol.ts (ADR 0007).
+$WolPort = 9
+$WolRounds = 3
+$WolRoundGapMs = 300
+
+# The targets wol.ts `wakeTargets` uses: the /24 subnet broadcast, the global
+# broadcast, and a unicast to the TV itself.
+function Get-WolTargets {
+  param([string]$Ip)
+  $prefix = (($Ip -split '\.')[0..2] -join '.')
+  return @("$prefix.255", '255.255.255.255', $Ip)
+}
+
+# One UDP send of the magic packet, broadcast enabled. Split out so Send-Wol's
+# send loop can be tested without touching the network.
+function Send-WolDatagram {
+  param([byte[]]$Packet, [string]$Target, [int]$Port, [switch]$Broadcast)
+  $udp = [Net.Sockets.UdpClient]::new()
+  try {
+    $udp.EnableBroadcast = $Broadcast.IsPresent
+    [void]$udp.Send($Packet, $Packet.Length, $Target, $Port)
+  } finally { $udp.Dispose() }
+}
+
+# Sends the magic packet (wol.ts `magicPacket`) to each target, for each round.
 function Send-Wol {
   param([string]$Mac, [string]$Ip)
   $packet = Get-MagicPacket $Mac
-  $prefix = (($Ip -split '\.')[0..2] -join '.')
-  $targets = @("$prefix.255", '255.255.255.255', $Ip)
-  $udp = [Net.Sockets.UdpClient]::new()
-  try {
-    $udp.EnableBroadcast = $true
-    for ($round = 0; $round -lt 3; $round++) {
-      if ($round -gt 0) { Start-Sleep -Milliseconds 300 }
-      foreach ($target in $targets) { [void]$udp.Send($packet, 102, $target, 9) }
+  foreach ($round in 0..($WolRounds - 1)) {
+    if ($round -gt 0) { Start-Sleep -Milliseconds $WolRoundGapMs }
+    foreach ($target in (Get-WolTargets $Ip)) {
+      Send-WolDatagram -Packet $packet -Target $target -Port $WolPort -Broadcast
     }
-  } finally { $udp.Dispose() }
+  }
 }
 
 # TV address order: the -TvIp/-TvMac options, then config.toml, then the saved
@@ -124,7 +146,8 @@ function Resolve-TvConfig {
   }
   if (-not $ip) { $ip = $state.ip }
   $mac = $TvMac
-  if (-not $mac) { $mac = $state.mac }
+  if (-not $mac -and $state -and $state.ip -eq $ip) { $mac = $state.mac }
+  if (-not $mac) { $mac = $null }
   [pscustomobject]@{ Ip = $ip; Mac = $mac }
 }
 
@@ -157,7 +180,7 @@ function Wake-Tv {
     $info = Test-TvConnection $cfg.Ip
     if (-not $info) {
       if (-not $cfg.Mac) {
-        Write-Host 'No MAC address for the TV: run the script once while the TV is on so its address can be saved, then retry.' -ForegroundColor Red
+        Write-Host "No MAC address is saved for the TV at $($cfg.Ip): run the script once while it is on so its address can be saved, or pass -TvMac." -ForegroundColor Red
         return $false
       }
       Write-Host "    TV unreachable at $($cfg.Ip): sending Wake-on-LAN" -ForegroundColor Yellow

@@ -30,6 +30,10 @@ $ConfigPath = Join-Path $tmp 'config.toml'
 
 . (Join-Path $PSScriptRoot 'wake-tv.ps1')
 
+# The real Send-Wol, captured before the fake below shadows it, so its send
+# loop can be exercised with a faked Send-WolDatagram.
+$realSendWol = ${function:Send-Wol}
+
 # --- fakes ----------------------------------------------------------------
 
 # The TV's behaviour. $script:Answer is a scriptblock called with the 1-based
@@ -39,6 +43,7 @@ $script:OnXml = '<power-mode>PowerOn</power-mode><network-type>wifi</network-typ
 $script:StandbyXml = '<power-mode>DisplayOff</power-mode><network-type>wifi</network-type><wifi-mac>D8:31:34:AA:BB:CC</wifi-mac>'
 $script:PowerOnIps = @()
 $script:WolArgs = @()
+$script:Datagrams = @()
 $script:ProbeCount = 0
 $script:Answer = $null
 $script:Now = [datetime]'2026-01-01T00:00:00'
@@ -46,6 +51,7 @@ $script:Now = [datetime]'2026-01-01T00:00:00'
 function Reset-Fakes {
   $script:PowerOnIps = @()
   $script:WolArgs = @()
+  $script:Datagrams = @()
   $script:ProbeCount = 0
   $script:Answer = $null
   $script:Now = [datetime]'2026-01-01T00:00:00'
@@ -68,6 +74,11 @@ function Invoke-WebRequest {
 function Send-Wol {
   param([string]$Mac, [string]$Ip)
   $script:WolArgs += [pscustomobject]@{ Mac = $Mac; Ip = $Ip }
+}
+
+function Send-WolDatagram {
+  param([byte[]]$Packet, [string]$Target, [int]$Port, [switch]$Broadcast)
+  $script:Datagrams += [pscustomobject]@{ Len = $Packet.Length; Target = $Target; Port = $Port; Broadcast = $Broadcast.IsPresent }
 }
 
 function Get-Date { return $script:Now }
@@ -197,12 +208,37 @@ Assert-Equal $r.Mac 'ff:ee:dd:cc:bb:aa' 'lookup: -TvMac wins'
 $r = Resolve-TvConfig -StatePath $StatePath -ConfigPath (Join-Path $tmp 'missing.toml')
 Assert-Equal $r.Mac 'd8:31:34:aa:bb:cc' 'lookup: mac from state file'
 
+$r = Resolve-TvConfig -TvIp '10.0.0.9' -StatePath $StatePath -ConfigPath (Join-Path $tmp 'missing.toml')
+Assert-True ($null -eq $r.Mac) 'lookup: saved MAC not reused when the resolved IP differs'
+
+# --- a saved MAC belongs to the IP it was saved with -----------------------
+
+Reset-Fakes
+Save-TvState -Ip '10.0.0.2' -Mac 'd8:31:34:aa:bb:cc' -Path $StatePath
+Save-TvState -Ip '10.0.0.2' -Path $StatePath   # no new MAC reported
+$s = Get-Content $StatePath -Raw | ConvertFrom-Json
+Assert-Equal $s.mac 'd8:31:34:aa:bb:cc' 'save: old MAC kept when the IP is unchanged'
+
+Reset-Fakes
+Save-TvState -Ip '10.0.0.2' -Mac 'd8:31:34:aa:bb:cc' -Path $StatePath
+Save-TvState -Ip '10.0.0.9' -Path $StatePath   # IP changed, no new MAC
+$s = Get-Content $StatePath -Raw | ConvertFrom-Json
+Assert-True ($null -eq $s.mac) 'save: old MAC dropped when the IP changes'
+Assert-Equal $s.ip '10.0.0.9' 'save: new IP saved'
+
+Reset-Fakes
+Save-TvState -Ip '10.0.0.2' -Mac 'd8:31:34:aa:bb:cc' -Path $StatePath
+$script:Answer = { param($n) $null }
+$ok = Wake-Tv -TvIp '10.0.0.9' -StatePath $StatePath -ConfigPath $ConfigPath
+Assert-True (-not $ok) 'IP changed: Wake-Tv fails when the TV is off and no MAC is saved for this IP'
+Assert-Equal $script:WolArgs.Count 0 'IP changed: no Wake-on-LAN (the saved MAC is for another IP)'
+
 # --- MAC field (devices.ts macFrom) ----------------------------------------
 
 Assert-Equal (Get-TvMac ([xml]'<device-info><network-type>wifi</network-type><wifi-mac>D8:31:34:AA:BB:CC</wifi-mac></device-info>')) 'd8:31:34:aa:bb:cc' 'mac: wifi-mac when network-type is wifi'
 Assert-Equal (Get-TvMac ([xml]'<device-info><network-type>ethernet</network-type><ethernet-mac>00-11-22-33-44-55</ethernet-mac><wifi-mac>D8:31:34:AA:BB:CC</wifi-mac></device-info>')) '00:11:22:33:44:55' 'mac: ethernet-mac when network-type is ethernet'
 Assert-Equal (Get-TvMac ([xml]'<device-info><wifi-mac>D8:31:34:AA:BB:CC</wifi-mac></device-info>')) 'd8:31:34:aa:bb:cc' 'mac: falls back to wifi-mac'
-Assert-Equal (Get-TvMac ([xml]'<device-info><wifi-mac>garbage</wifi-mac></device-info>')) '' 'mac: invalid MAC rejected'
+Assert-True ($null -eq (Get-TvMac ([xml]'<device-info><wifi-mac>garbage</wifi-mac></device-info>'))) 'mac: invalid MAC rejected'
 
 # --- magic packet (wol.ts magicPacket) -------------------------------------
 
@@ -217,6 +253,45 @@ for ($i = 0; $i -lt 16; $i++) {
   for ($j = 0; $j -lt 6; $j++) { if ($pkt[6 + ($i * 6) + $j] -ne $macBytes[$j]) { $bodyOk = $false } }
 }
 Assert-True $bodyOk 'packet: MAC repeated 16 times'
+
+# --- ADR 0007: the app owns the WoL rule; this script's copy must agree -----
+
+$wolTs = Get-Content (Join-Path $PSScriptRoot '../src/lib/wol.ts') -Raw
+Assert-Equal ([regex]::Match($wolTs, 'WOL_PORT\s*=\s*(\d+)').Groups[1].Value) "$WolPort" 'wol.ts agrees: UDP port'
+Assert-Equal ([regex]::Match($wolTs, 'REPEATS\s*=\s*(\d+)').Groups[1].Value) "$WolRounds" 'wol.ts agrees: round count'
+Assert-Equal ([regex]::Match($wolTs, 'REPEAT_GAP_MS\s*=\s*(\d+)').Groups[1].Value) "$WolRoundGapMs" 'wol.ts agrees: gap in ms'
+Assert-Equal ((Get-WolTargets '10.0.0.9') -join '|') '10.0.0.255|255.255.255.255|10.0.0.9' 'wol.ts agrees: subnet broadcast, global broadcast, unicast'
+$wakeTargets = [regex]::Match($wolTs, 'export function wakeTargets[\s\S]*?\n\}').Value
+Assert-True ($wakeTargets.Contains('255.255.255.255')) 'wol.ts wakeTargets still sends the global broadcast'
+Assert-True ($wakeTargets.Contains('.255')) 'wol.ts wakeTargets still sends the subnet broadcast'
+
+# The app owns MAC selection too (devices.ts macFrom); Get-TvMac copies it.
+$devicesTs = Get-Content (Join-Path $PSScriptRoot '../src/lib/devices.ts') -Raw
+$macFrom = [regex]::Match($devicesTs, 'export function macFrom[\s\S]*?\n\}').Value
+Assert-True ($macFrom.Contains("'network-type'") -and $macFrom.Contains("'ethernet'") -and $macFrom.Contains("'ethernet-mac'") -and $macFrom.Contains("'wifi-mac'")) 'devices.ts macFrom still picks ethernet-mac vs wifi-mac by network-type'
+
+# --- Send-Wol sends the packet to each target, each round (wol.ts sendWake) --
+
+Reset-Fakes
+& $realSendWol -Mac 'd8:31:34:aa:bb:cc' -Ip '10.0.0.9'
+Assert-Equal $script:Datagrams.Count 9 'send: three rounds x three targets = nine datagrams'
+$portsOk = $true; $broadcastOk = $true; $lenOk = $true
+foreach ($d in $script:Datagrams) {
+  if ($d.Port -ne 9) { $portsOk = $false }
+  if (-not $d.Broadcast) { $broadcastOk = $false }
+  if ($d.Len -ne 102) { $lenOk = $false }
+}
+Assert-True $portsOk 'send: every datagram is on port 9'
+Assert-True $broadcastOk 'send: broadcast enabled on every datagram'
+Assert-True $lenOk 'send: every datagram is the 102-byte packet'
+$expectedTargets = @('10.0.0.255', '255.255.255.255', '10.0.0.9')
+$targetsOk = $true
+for ($round = 0; $round -lt 3; $round++) {
+  for ($i = 0; $i -lt 3; $i++) {
+    if ($script:Datagrams[$round * 3 + $i].Target -ne $expectedTargets[$i]) { $targetsOk = $false }
+  }
+}
+Assert-True $targetsOk 'send: each round targets subnet broadcast, global broadcast, then the TV'
 
 if ($script:Failures.Count -gt 0) {
   Write-Host "FAILED: $($script:Failures.Count) assertion(s)." -ForegroundColor Red

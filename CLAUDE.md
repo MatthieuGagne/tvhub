@@ -4,7 +4,7 @@
 - Ticket work goes through the `ship` skill (`/ship <issue-number>`): design/spec → plan → build → simplify → review → PR, pausing for approval after design, build, simplify and review. Nothing is posted to GitHub between the ticket and the PR: no issues, comments or sub-issues. This holds when a session starts as a brainstorm: switch to `ship` (and its worktree) before the first edit (#184).
 - CLI commands call `wiring` directly (`wiring.database(config, sandbox=args.sandbox)`, `wiring.hub(...)`, `wiring.tmdb(config)`). Never wrap those calls in a per-command helper (`_connect`, `_target(config, args)`); simplify reviews keep suggesting it, skip that finding (ADR 0002).
 - Run the app in the Android emulator with `pwsh frontend/scripts/emulator.ps1`: it installs the latest `android-v*` release APK, starts the `tvhub_test` AVD if needed, and injects the backend URL, app token (from gcloud `app-token`) and TV IP (`tv_ip` in `config.toml`) into the app over WebView DevTools, then checks both connections. Use it instead of setting up the app by hand. `-KeepToken` leaves the saved token untouched; `-Apk <path>` installs a local build (e.g. `frontend/android/app/build/outputs/apk/debug/app-debug.apk`) instead of the release.
-- `pwsh frontend/scripts/wake-tv.ps1` wakes the owner's Roku TV from this PC and is called by `emulator.ps1` when the TV is off or in standby. Workers may run it only when a check needs the TV, and must say so in their report.
+- `pwsh frontend/scripts/wake-tv.ps1` wakes the owner's Roku TV from this PC; `emulator.ps1` always calls it, and it leaves a TV that is already on alone. Workers may run it only when a check needs the TV, and must say so in their report.
 
 ## Design rules
 
