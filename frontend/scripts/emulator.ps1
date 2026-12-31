@@ -129,13 +129,22 @@ if (-not $TvIp) {
 Step "Checking the TV at $TvIp"
 $tvUnreachable = $false
 $info = Test-TvConnection $TvIp
-if ($info) {
+if ($info -and (Test-TvOn $info)) {
   $tvName = Get-TvName $info $TvIp
   Write-Host "    $tvName"
 } else {
-  $tvUnreachable = $true
-  $tvName = $TvIp
-  Write-Host "    tv unreachable at $TvIp" -ForegroundColor Yellow
+  if ($info) { Write-Host "    tv in standby at $TvIp, trying to wake it" -ForegroundColor Yellow }
+  else { Write-Host "    tv unreachable at $TvIp, trying to wake it" -ForegroundColor Yellow }
+  & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'wake-tv.ps1') -TvIp $TvIp
+  if ($LASTEXITCODE -eq 0) {
+    $info = Test-TvConnection $TvIp
+    $tvName = if ($info) { Get-TvName $info $TvIp } else { $TvIp }
+    Write-Host "    $tvName (woke)"
+  } else {
+    $tvUnreachable = $true
+    $tvName = $TvIp
+    Write-Host "    tv unreachable at $TvIp" -ForegroundColor Yellow
+  }
 }
 
 $patch = [ordered]@{ baseUrl = $ServerUrl.TrimEnd('/'); tvIp = $TvIp; tvName = $tvName }
