@@ -8,7 +8,7 @@ from fake_roku import FakeRoku
 from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
-from tvhub import db, identity, library
+from tvhub import db, diary_entry, identity
 from tvhub.api import create_app
 from tvhub.config import RecommendConfig
 from tvhub.deepseek import DeepSeekClient
@@ -114,7 +114,7 @@ def seed_loved_film(db_path: Path) -> None:
     try:
         with conn:
             film_id = identity.find_or_create(conn, title="Loved", year=1990, tmdb_id=LOVED_TMDB_ID)
-            library.insert_diary_entry(
+            diary_entry.insert(
                 conn, film_id, LogRequest(watched_date=date(2026, 12, 1), rating=5.0), origin="app"
             )
     finally:

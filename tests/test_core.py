@@ -9,7 +9,7 @@ from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_youtube import StubYouTube
 from stub_tmdb import StubTmdb
-from tvhub import db, identity, idempotency, library, offers, play_session
+from tvhub import db, diary_entry, identity, idempotency, library, offers, play_session
 from tvhub.core import Conflict, Hub, NotFound
 from tvhub.playback import (
     POST_LAUNCH_CHANNEL_TIMEOUT_S,
@@ -672,7 +672,7 @@ def test_current_sessions_open_carries_library_state(env) -> None:
     hub.start(FilmTarget(fid, "tubi", "open"))
     assert hub.current_sessions().open.library == SessionLibrary(my_entry=None, playlists=[])
     with hub.database.connect() as conn:
-        library.insert_diary_entry(
+        diary_entry.insert(
             conn, fid, LogRequest(date(2026, 12, 1), rating=4.5, liked=True, review="Great"), "app"
         )
         library.add_playlist_entry(conn, library.local_playlist_id(conn, "Watchlist"), fid, hub.now())
@@ -871,6 +871,14 @@ def test_edit_diary_returns_state_after_inline_sync(env) -> None:
     hub, _, runner, _ = env
     entry_id = unposted_entry(hub, runner)
     assert hub.edit_diary(entry_id, rating=2.5).lb_sync_state == "synced"
+
+
+def test_edit_diary_drops_empty_stored_tags(env) -> None:
+    hub, _, runner, _ = env
+    entry_id = unposted_entry(hub, runner)
+    with hub._db() as conn:
+        conn.execute("UPDATE diary_entry SET tags = 'a,,b' WHERE id = ?", (entry_id,))
+    assert hub.edit_diary(entry_id, rating=2.5).tags == "a,b"
 
 
 def test_update_diary_returns_state_after_inline_sync(env) -> None:

@@ -3,7 +3,7 @@ from datetime import date
 import numpy as np
 import pytest
 
-from tvhub import db, identity, library
+from tvhub import db, diary_entry, identity, library
 from tvhub.cli import main
 from tvhub.library import FilmMeta
 from tvhub.models import LogRequest
@@ -17,7 +17,7 @@ def _setup(tmp_path, refills, *, build=True):
         with conn:
             for i, rating in enumerate([4.0, 4.0, 2.0]):
                 fid = identity.find_or_create(conn, title=f"F{i}", year=1990, tmdb_id=i + 1)
-                library.insert_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 12, 20), rating=rating), origin="app")
+                diary_entry.insert(conn, fid, LogRequest(watched_date=date(2026, 12, 20), rating=rating), origin="app")
             metas = [FilmMeta(t, (), (), ((t % 3, "k"),), (), "1990-01-01", 7.0, 900) for t in range(1, 40)]
             library.put_tmdb_meta(conn, metas, "2026-12-27T00:00:00+00:00")
             if build:

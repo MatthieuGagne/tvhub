@@ -12,7 +12,7 @@ import pytest
 from fake_embedder import FakeEmbedder
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
-from tvhub import db, identity, library, offers
+from tvhub import db, diary_entry, identity, library, offers
 from tvhub.config import RecommendConfig
 from tvhub.deepseek import DeepSeekError
 from tvhub.models import LogRequest, SearchHit, StreamOffer
@@ -265,7 +265,7 @@ def seed_film(
             if seen:
                 library.add_seen_film(conn, film_id, "test", "2026-12-01T00:00:00")
             else:
-                library.insert_diary_entry(
+                diary_entry.insert(
                     conn,
                     film_id,
                     LogRequest(watched_date=date(2026, 12, 1), rating=rating, liked=liked),
@@ -1361,7 +1361,7 @@ def test_abandoned_film_counts_against_its_features(tmp_path: Path):
     conn = db.connect(tmp_path / "r.db")
     with conn:
         film = identity.find_or_create(conn, title="Seed", year=1990, tmdb_id=1)
-        library.insert_diary_entry(
+        diary_entry.insert(
             conn, film, LogRequest(watched_date=date(2026, 12, 2), rating=5.0, tags=("abandoned",)), origin="app"
         )
     conn.close()

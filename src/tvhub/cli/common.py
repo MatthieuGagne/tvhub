@@ -3,7 +3,7 @@
 import argparse
 from datetime import date
 
-from .. import library
+from .. import diary_entry, library
 from ..core import Hub
 from ..errors import NotFound
 from ..failures import CATALOGUE
@@ -43,7 +43,7 @@ def log_request(args: argparse.Namespace) -> LogRequest:
 
 
 def split_tags(value: str) -> tuple[str, ...]:
-    return tuple(t.strip() for t in value.split(",") if t.strip())
+    return diary_entry.clean_tags(value.split(","))
 
 
 def year_str(year: int | None) -> str:

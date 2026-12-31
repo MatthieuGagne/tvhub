@@ -4,26 +4,13 @@ import html
 import json
 import re
 from dataclasses import dataclass
-from datetime import date
 
-from . import identity
+from . import diary_entry, identity
 from .letterboxd import LbdNotFound
-from .models import LogRequest
 
 
 class NotOnLetterboxd(Exception):
     pass
-
-
-def request_from_row(row) -> LogRequest:
-    return LogRequest(
-        watched_date=date.fromisoformat(row["watched_date"]),
-        rating=row["rating"],
-        review=row["review_text"],
-        liked=bool(row["liked"]),
-        rewatch=bool(row["rewatch"]),
-        tags=tuple(t for t in (row["tags"] or "").split(",") if t),
-    )
 
 
 _SHORT_LINK_PREFIX = "https://boxd.it/"
@@ -140,11 +127,11 @@ class LetterboxdWriter:
         self.letterboxd = letterboxd
 
     def post(self, row) -> str | None:
-        output = self.letterboxd.log(self._slug(row), request_from_row(row))
+        output = self.letterboxd.log(self._slug(row), diary_entry.from_row(row))
         return _entry_id(output)
 
     def edit(self, row, lid: str) -> bool:
-        return self.letterboxd.edit_entry(lid, self._slug(row), request_from_row(row))
+        return self.letterboxd.edit_entry(lid, self._slug(row), diary_entry.from_row(row))
 
     def delete(self, row, lid: str) -> None:
         self.letterboxd.delete_entry(lid, self._slug(row))

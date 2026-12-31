@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub import db, identity, library, play_session, syncstate
+from tvhub import db, diary_entry, identity, library, play_session, syncstate
 from tvhub.lbsync import _entry_id, parse_diary_html
 from tvhub.letterboxd import LbdError, LbdMissing, LbdNotFound
 from tvhub.models import LogRequest
@@ -84,8 +84,8 @@ def setup(tmp_path: Path):
     with connect() as conn:
         alien = identity.find_or_create(conn, title="Alien", year=1979, tmdb_id=348)
         orphan = identity.find_or_create(conn, title="Orphan", year=None)
-        e1 = library.insert_diary_entry(conn, alien, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
-        e2 = library.insert_diary_entry(conn, orphan, LogRequest(date(2026, 12, 2)), origin="app")
+        e1 = diary_entry.insert(conn, alien, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
+        e2 = diary_entry.insert(conn, orphan, LogRequest(date(2026, 12, 2)), origin="app")
     lb = FakeLetterboxd()
     return connect, lb, Sync(connect, lb, lambda: NOW, enabled=True, sandbox=False), (e1, e2)
 
@@ -165,8 +165,8 @@ def test_edit_and_delete_states(setup) -> None:
     connect, lb, sync, (e1, e2) = setup
     sync.run()
     with connect() as conn:
-        assert library.update_diary_entry(conn, e1, LogRequest(date(2026, 12, 1), rating=4.0))
-        assert library.update_diary_entry(conn, e2, LogRequest(date(2026, 12, 3)))
+        assert diary_entry.update(conn, e1, LogRequest(date(2026, 12, 1), rating=4.0))
+        assert diary_entry.update(conn, e2, LogRequest(date(2026, 12, 3)))
         assert library.delete_diary_entry(conn, e2)
     assert state(connect, e1)["lb_sync_state"] == "dirty"
     assert state(connect, e2)["lb_sync_state"] == "deleted"
@@ -182,7 +182,7 @@ def test_edit_between_queue_and_claim_posts_edited_row(setup, monkeypatch) -> No
     with connect() as conn:
         stale = syncstate.pending(conn)
     with connect() as conn:
-        library.update_diary_entry(conn, e1, LogRequest(date(2026, 12, 1), rating=4.0))
+        diary_entry.update(conn, e1, LogRequest(date(2026, 12, 1), rating=4.0))
     monkeypatch.setattr(syncstate, "pending", lambda conn: stale)
     sync.run()
     first = [req for req in lb.logged if req.watched_date == date(2026, 12, 1)]
@@ -215,7 +215,7 @@ def test_edit_during_post_stays_dirty(setup) -> None:
     connect, lb, sync, (e1, _) = setup
     with connect() as conn:
         syncstate.claim_post(conn, e1, NOW)
-        library.update_diary_entry(conn, e1, LogRequest(date(2026, 12, 1), rating=3.0))
+        diary_entry.update(conn, e1, LogRequest(date(2026, 12, 1), rating=3.0))
         syncstate.posted(conn, e1, NOW, "lb-9")
     row = state(connect, e1)
     assert (row["lb_sync_state"], row["lb_entry_id"]) == ("dirty", "lb-9")
@@ -224,7 +224,7 @@ def test_edit_during_post_stays_dirty(setup) -> None:
 def synced_alien(connect, lb_id="https://boxd.it/abc123"):
     with connect() as conn:
         film = identity.find_or_create(conn, title="Alien", year=1979, tmdb_id=348, letterboxd_slug="alien")
-        entry = library.insert_diary_entry(conn, film, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
+        entry = diary_entry.insert(conn, film, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
         syncstate.posted(conn, entry, NOW, lb_id)
     return entry
 
@@ -240,7 +240,7 @@ def synced(tmp_path: Path):
 def test_edit_patches_existing_entry(synced) -> None:
     connect, lb, sync, entry = synced
     with connect() as conn:
-        library.update_diary_entry(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5, review="Better."))
+        diary_entry.update(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5, review="Better."))
     report = sync.run()
     assert report.updated == 1 and report.synced == 0 and lb.posted == []
     assert [(lid, slug, req.rating, req.review) for lid, slug, req in lb.edited] == [("abc123", "alien", 3.5, "Better.")]
@@ -251,11 +251,11 @@ def test_edit_patches_existing_entry(synced) -> None:
 def test_edit_during_patch_stays_dirty(synced) -> None:
     connect, lb, sync, entry = synced
     with connect() as conn:
-        library.update_diary_entry(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
+        diary_entry.update(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
 
     def edit_again() -> None:
         with connect() as conn:
-            library.update_diary_entry(conn, entry, LogRequest(date(2026, 12, 1), rating=2.0))
+            diary_entry.update(conn, entry, LogRequest(date(2026, 12, 1), rating=2.0))
 
     lb.on_edit = edit_again
     sync.run()
@@ -292,7 +292,7 @@ def test_edit_of_entry_gone_from_letterboxd_stays_dirty(synced) -> None:
     connect, lb, sync, entry = synced
     lb.gone.add("abc123")
     with connect() as conn:
-        library.update_diary_entry(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
+        diary_entry.update(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
     report = sync.run()
     assert report.failed == [(entry, "entry no longer on Letterboxd")]
     row = state(connect, entry)
@@ -305,7 +305,7 @@ def test_failed_edit_and_delete_keep_their_state_and_never_post(synced) -> None:
     other = synced_alien(connect, "https://boxd.it/zzz999")
     lb.fail_entries |= {"abc123", "zzz999"}
     with connect() as conn:
-        library.update_diary_entry(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
+        diary_entry.update(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
         library.delete_diary_entry(conn, other)
     report = sync.run()
     assert {e for e, _ in report.failed} == {entry, other}
@@ -355,7 +355,7 @@ def test_change_without_findable_entry_id_errors_and_never_posts(tmp_path: Path)
     lb.pages = {"/tester/films/diary/": "<html></html>"}
     sync = Sync(connect, lb, lambda: NOW, enabled=True, sandbox=False)
     with connect() as conn:
-        library.update_diary_entry(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
+        diary_entry.update(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
     report = sync.run()
     assert report.failed == [(entry, "no Letterboxd entry id")]
     row = state(connect, entry)
@@ -366,7 +366,7 @@ def test_change_without_findable_entry_id_errors_and_never_posts(tmp_path: Path)
 def test_dry_run_plans_changes_without_calling(synced) -> None:
     connect, lb, sync, entry = synced
     with connect() as conn:
-        library.update_diary_entry(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
+        diary_entry.update(conn, entry, LogRequest(date(2026, 12, 1), rating=3.5))
     report = sync.run(dry_run=True)
     assert report.planned == [entry] and lb.edited == []
     assert state(connect, entry)["lb_sync_state"] == "dirty"
@@ -416,7 +416,7 @@ def test_backfill_entry_ids_matches_by_film_date_and_paginates(tmp_path: Path) -
             ("keep", "Keep", "keep", date(2026, 12, 7), 4.0, "synced", "keep-me"),
         ]:
             film = identity.find_or_create(conn, title=title, year=None, letterboxd_slug=slug)
-            entry_id = library.insert_diary_entry(conn, film, LogRequest(watched, rating=rating), origin="app")
+            entry_id = diary_entry.insert(conn, film, LogRequest(watched, rating=rating), origin="app")
             if sync_state != "pending":
                 syncstate.posted(conn, entry_id, NOW, lb_id)
             entries[key] = entry_id
@@ -451,7 +451,7 @@ def test_backfill_entry_ids_stops_when_all_matched_and_dry_run(tmp_path: Path) -
     connect = connect_factory(tmp_path / "t.db")
     with connect() as conn:
         film = identity.find_or_create(conn, title="Alien", year=1979, letterboxd_slug="alien")
-        entry_id = library.insert_diary_entry(conn, film, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
+        entry_id = diary_entry.insert(conn, film, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
         syncstate.posted(conn, entry_id, NOW, None)
     lb = FakeLetterboxd()
     lb.pages = {"/tester/films/diary/": (FIXTURES / "lb_diary_page_1.html").read_text(encoding="utf-8")}

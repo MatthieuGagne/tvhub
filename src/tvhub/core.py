@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal
 
-from . import identity, idempotency, library, offers as offer_store, play_session, seen_session, watch
+from . import diary_entry, identity, idempotency, library, offers as offer_store, play_session, seen_session, watch
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
 from .db import Database
 from .errors import Conflict, NotFound
@@ -840,7 +840,7 @@ class Hub:
 
     def update_diary(self, entry_id: int, req: LogRequest) -> DiaryEntry:
         with self._db() as conn:
-            if not library.update_diary_entry(conn, entry_id, req):
+            if not diary_entry.update(conn, entry_id, req):
                 raise NotFound(f"diary entry {entry_id}")
         self._diary_changed()
         return self.diary_entry(entry_id)  # after the sync: an inline sync's state shows (#233)
@@ -851,7 +851,7 @@ class Hub:
             row = library.get_diary_entry(conn, entry_id)
             if row is None:
                 raise NotFound(f"diary entry {entry_id}")
-            library.update_diary_entry(conn, entry_id, replace(library.diary_log_request(row), **changes))
+            diary_entry.update(conn, entry_id, replace(diary_entry.from_row(row), **changes))
         self._diary_changed()
         return self.diary_entry(entry_id)  # after the sync: an inline sync's state shows (#233)
 
