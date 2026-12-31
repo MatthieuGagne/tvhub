@@ -19,7 +19,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | **Architecture: deepen shallow modules** (reviews 2026-12-28, passes 1 and 2) ||||
 | #254 One recommendation refill run for normal and mood sources | Two copies share mutable engine state; 6 recent reco fixes landed here; absorbs #267 | M | — |
 | #255 One module for the Recommended feed lifecycle | GET mutates, spawns threads and recurses; home of #240-type bugs; absorbs #268 | M | #254 |
-| #263 Recommended screen controller as a headless module | Polling survives tab change and rewrites cleared cache; no test today | S | — |
 | #256 Film resolution and availability in one module | `recommend.py` is a library for `similar`/`backfill`; absorbs #227–#229; Similar badges lack the VF/TOU.TV of `Hub._service_names` | M | — |
 | #264 One frontend playback path to the TV | Three plan-choice paths, copied close/log; client half of #207 | S | — |
 | #257 One taste history and scorer for build and serving | Build and serving disagree on Want films and scores; artifact SQL in 4 sites | M | — |

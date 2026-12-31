@@ -43,4 +43,17 @@ describe('waitUntilDone', () => {
     expect(c.now()).toBeGreaterThanOrEqual(POLL_LIMIT_MS);
     expect(POLL_LIMIT_MS).toBeGreaterThan(4 * 60_000);
   });
+
+  it('stops with cancelled when the screen goes away mid-poll', async () => {
+    const c = clock();
+    let cancelled = false;
+    let calls = 0;
+    const load = async () => {
+      calls++;
+      if (calls >= 2) cancelled = true; // the screen leaves after the first poll
+      return { status: 'running' };
+    };
+    expect(await waitUntilDone(load, c, () => cancelled)).toBe('cancelled');
+    expect(calls).toBe(2);
+  });
 });

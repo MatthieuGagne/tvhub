@@ -4,7 +4,7 @@ import { ApiError } from './api';
 export const POLL_LIMIT_MS = 15 * 60_000;
 const POLL_EVERY_MS = 1500;
 
-type WaitOutcome = 'done' | 'gave_up';
+type WaitOutcome = 'done' | 'gave_up' | 'cancelled';
 
 const wall = { now: () => Date.now(), sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
 
@@ -16,9 +16,11 @@ const wall = { now: () => Date.now(), sleep: (ms: number) => new Promise<void>((
 export async function waitUntilDone(
   load: () => Promise<{ status: string | null } | null | undefined>,
   clock = wall,
+  isCancelled?: () => boolean,
 ): Promise<WaitOutcome> {
   const start = clock.now();
   while (clock.now() - start < POLL_LIMIT_MS) {
+    if (isCancelled?.()) return 'cancelled';
     try {
       if ((await load())?.status !== 'running') return 'done';
     } catch (e) {
@@ -26,5 +28,5 @@ export async function waitUntilDone(
     }
     await clock.sleep(POLL_EVERY_MS);
   }
-  return 'gave_up';
+  return isCancelled?.() ? 'cancelled' : 'gave_up';
 }
