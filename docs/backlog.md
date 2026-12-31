@@ -6,8 +6,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
-| **Quick UX wins** ||||
-| #288 `emulator.ps1` aborts when the TV is off | Blocks verifying any app build in the emulator while the TV is off | S | — |
 | **Core library features** ||||
 | #232 PC app works out of the box: token from `.env`, Roku control | The local web UI needs a manual token paste and can't reach the TV; blocks testing Letterboxd sync from the PC | M | — |
 | #154 Open a film on the phone when no Roku is reachable | New capability: watch away from home; spike + PRD done | M | — |
