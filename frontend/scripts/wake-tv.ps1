@@ -155,13 +155,7 @@ function Wake-Tv {
 
   try {
     $info = Test-TvConnection $cfg.Ip
-    if ($info) {
-      Save-TvState -Ip $cfg.Ip -Mac (Get-TvMac $info) -Path $StatePath
-      if (-not (Test-TvOn $info)) {
-        Write-Host "    TV in standby ($(Get-TvPowerMode $info)): turning it on" -ForegroundColor Yellow
-        Send-PowerOn $cfg.Ip
-      }
-    } else {
+    if (-not $info) {
       if (-not $cfg.Mac) {
         Write-Host 'No MAC address for the TV: run the script once while the TV is on so its address can be saved, then retry.' -ForegroundColor Red
         return $false
@@ -169,7 +163,6 @@ function Wake-Tv {
       Write-Host "    TV unreachable at $($cfg.Ip): sending Wake-on-LAN" -ForegroundColor Yellow
       Send-Wol -Mac $cfg.Mac -Ip $cfg.Ip
       $deadline = (Get-Date).AddSeconds(15)
-      $info = $null
       while ((Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 1000
         $info = Test-TvConnection $cfg.Ip
@@ -179,9 +172,12 @@ function Wake-Tv {
         Write-Host "The TV did not wake up at $($cfg.Ip)." -ForegroundColor Red
         return $false
       }
-      Save-TvState -Ip $cfg.Ip -Mac (Get-TvMac $info) -Path $StatePath
+      Send-PowerOn $cfg.Ip
+    } elseif (-not (Test-TvOn $info)) {
+      Write-Host "    TV in standby ($(Get-TvPowerMode $info)): turning it on" -ForegroundColor Yellow
       Send-PowerOn $cfg.Ip
     }
+    Save-TvState -Ip $cfg.Ip -Mac (Get-TvMac $info) -Path $StatePath
 
     # Check the TV reports it is on. Poll up to 10 s for an answer that says
     # PowerOn: a real TV can take a few seconds to change power-mode, or briefly
@@ -190,10 +186,7 @@ function Wake-Tv {
     $on = $false
     while ((Get-Date) -lt $deadline) {
       $info = Test-TvConnection $cfg.Ip
-      if ($info) {
-        Save-TvState -Ip $cfg.Ip -Mac (Get-TvMac $info) -Path $StatePath
-        if (Test-TvOn $info) { $on = $true; break }
-      }
+      if ($info -and (Test-TvOn $info)) { $on = $true; break }
       Start-Sleep -Milliseconds 1000
     }
     if (-not $on) {
