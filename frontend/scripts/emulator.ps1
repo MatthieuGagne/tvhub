@@ -10,6 +10,11 @@
      localStorage over the WebView DevTools protocol, then checks the backend
      answers with that token and the app reports the TV connected.
 
+  If the TV does not answer, the script warns and skips only that TV check: it
+  still installs the APK, injects the settings and checks the backend, which
+  still fails the run when it does not answer. The app still gets the TV IP so
+  it connects once the TV is on.
+
   Step 4 needs a userdebug system image (Google APIs, not Google Play): those
   expose DevTools for every WebView, release builds included.
 
@@ -135,7 +140,7 @@ if ($info) {
 } else {
   $tvUnreachable = $true
   $tvName = $TvIp
-  Write-Host "    tv unreachable at $TvIp" -ForegroundColor Yellow
+  Write-Host "    tv unreachable at $TvIp (off, or wrong address: check tv_ip in config.toml or -TvIp if the TV is on)" -ForegroundColor Yellow
 }
 
 $patch = [ordered]@{ baseUrl = $ServerUrl.TrimEnd('/'); tvIp = $TvIp; tvName = $tvName }
