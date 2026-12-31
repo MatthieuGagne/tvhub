@@ -54,6 +54,8 @@ class RecommendedStore {
   #users = 0;
   /** Bumped on dispose so in-flight work knows the screen went away. */
   #gen = 0;
+  /** True while a server-mutating action is in flight and the cache may not yet reflect it. */
+  #dirty = false;
   #nowTimer: ReturnType<typeof setInterval> | undefined;
   #whyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -87,6 +89,11 @@ class RecommendedStore {
     this.refreshStartedAt = null;
     this.#stopNow();
     this.#clearWhy();
+    // A mutation in flight means the cache may be stale: drop it so the next mount fetches fresh.
+    if (this.#dirty) {
+      recommendedCache.data = null;
+      this.#dirty = false;
+    }
   }
 
   async #resume(gen: number) {
@@ -107,6 +114,7 @@ class RecommendedStore {
     if (gen !== this.#gen) return data;
     this.data = data;
     recommendedCache.data = data;
+    this.#dirty = false;
     if (data.status === 'running') {
       if (this.refreshStartedAt === null) this.refreshStartedAt = Date.now();
       this.now = Date.now();
@@ -137,6 +145,7 @@ class RecommendedStore {
       return;
     }
     const gen = this.#gen;
+    this.#dirty = true;
     this.error = null;
     this.busy = true;
     this.refreshStartedAt = Date.now();
@@ -159,6 +168,7 @@ class RecommendedStore {
 
   async mark(item: RecommendationItem, status: 'not_seen' | 'dismissed') {
     const gen = this.#gen;
+    this.#dirty = true;
     this.error = null;
     try {
       await api.recommendationFeedback(item.id, { status });
@@ -173,6 +183,7 @@ class RecommendedStore {
 
   submitLog = async (body: LogBody): Promise<LogResult> => {
     if (!this.logging) throw new Error('no film selected');
+    this.#dirty = true;
     return api.recommendationSeen(this.logging.id, body);
   };
 
@@ -190,6 +201,7 @@ class RecommendedStore {
     const prompt = this.moodPrompt.trim();
     if (!prompt || this.building) return;
     const gen = this.#gen;
+    this.#dirty = true;
     this.error = null;
     try {
       await api.setMood(prompt, this.moodOnce);
@@ -205,6 +217,7 @@ class RecommendedStore {
 
   clearMood = async () => {
     const gen = this.#gen;
+    this.#dirty = true;
     this.error = null;
     try {
       const r = await api.clearMood();
@@ -212,6 +225,7 @@ class RecommendedStore {
       this.moodExpanded = false;
       this.data = r;
       recommendedCache.data = r;
+      this.#dirty = false;
       this.#syncNow();
     } catch (e) {
       if (gen === this.#gen) this.error = describe(e);
@@ -229,6 +243,7 @@ class RecommendedStore {
     const item = this.why.item;
     this.#clearWhy();
     const gen = this.#gen;
+    this.#dirty = true;
     this.error = null;
     try {
       await api.recommendationReason(item.id, reason);

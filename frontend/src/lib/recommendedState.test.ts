@@ -385,3 +385,94 @@ describe('recommended polling lifecycle (real waitUntilDone)', () => {
     }
   });
 });
+
+describe('recommended stale cache on leave', () => {
+  it('leaving during the refresh POST drops the cache so return picks up the build', async () => {
+    vi.useFakeTimers();
+    try {
+      await useRealPolling();
+      let resolveRefresh!: (value?: unknown) => void;
+      apiMock.recommendationsRefresh.mockReturnValue(new Promise((r) => (resolveRefresh = r)));
+      recommendedCache.data = recs({ status: 'ok', items: [item] }); // an old completed list
+
+      const refreshPromise = recommended.refresh();
+      await flushAsync();
+      expect(apiMock.recommendationsRefresh).toHaveBeenCalled();
+
+      recommended.dispose(); // leave mid-POST
+      expect(recommendedCache.data).toBeNull(); // stale list dropped
+
+      resolveRefresh();
+      await refreshPromise;
+
+      // return: fetch fresh, then poll the running build (exactly one loop)
+      apiMock.recommendations.mockResolvedValue(recs({ status: 'running', items: [item] }));
+      const stop = recommended.start();
+      await flushAsync();
+      const callsAfterReturn = apiMock.recommendations.mock.calls.length;
+      expect(callsAfterReturn).toBeGreaterThanOrEqual(1);
+
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(apiMock.recommendations.mock.calls.length).toBe(callsAfterReturn + 1);
+
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaving during mark(dismissed) drops the cache so return refetches', async () => {
+    let resolveFeedback!: (value?: unknown) => void;
+    apiMock.recommendationFeedback.mockReturnValue(new Promise((r) => (resolveFeedback = r)));
+    recommendedCache.data = recs({ status: 'ok', items: [item] });
+
+    const p = recommended.mark(item, 'dismissed');
+    await vi.waitFor(() => expect(apiMock.recommendationFeedback).toHaveBeenCalled());
+    recommended.dispose();
+    resolveFeedback();
+    await p;
+
+    expect(recommendedCache.data).toBeNull();
+  });
+
+  it('leaving with nothing pending keeps the cache, so return does not fetch', async () => {
+    recommendedCache.data = recs({ status: 'ok', items: [item] });
+
+    const stop = recommended.start();
+    await flushAsync();
+    expect(apiMock.recommendations).not.toHaveBeenCalled();
+
+    stop();
+    expect(recommendedCache.data).not.toBeNull();
+
+    const stop2 = recommended.start();
+    await flushAsync();
+    expect(apiMock.recommendations).not.toHaveBeenCalled();
+    stop2();
+  });
+
+  it('leaving mid-poll and returning keeps the previous list while polling resumes', async () => {
+    vi.useFakeTimers();
+    try {
+      await useRealPolling();
+      apiMock.recommendations.mockResolvedValue(recs({ status: 'running', items: [item] }));
+
+      const stop1 = recommended.start();
+      await flushAsync();
+      expect(recommendedCache.data?.status).toBe('running');
+      expect(recommendedCache.data?.items).toHaveLength(1);
+
+      stop1(); // leave mid-poll: the cache already says running, so keep it
+      expect(recommendedCache.data).not.toBeNull();
+
+      const stop2 = recommended.start();
+      await flushAsync();
+      expect(recommended.data?.items).toHaveLength(1);
+      expect(recommended.data?.status).toBe('running');
+
+      stop2();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
