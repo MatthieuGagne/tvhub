@@ -4,6 +4,7 @@
   import FilmCard from './FilmCard.svelte';
   import FilmInfo from './FilmInfo.svelte';
   import FilmPanel from './FilmPanel.svelte';
+  import FilmSearchForm from './FilmSearchForm.svelte';
   import LogForm from './LogForm.svelte';
   import SimilarFilms from './SimilarFilms.svelte';
   import type { PanelKind } from './filmCard';
@@ -100,7 +101,6 @@
 </script>
 
 {#if lookup.error}<div class="card error">{lookup.error}</div>{/if}
-{#if search.error}<div class="card error">{search.error}</div>{/if}
 
 {#if lookup.logging}
   {@const activeLog = lookup.logging}
@@ -117,19 +117,46 @@
   <button type="button" class="back" onclick={onback}>{backLabel}</button>
 {/if}
 
-<form class="card" onsubmit={submit} novalidate>
-  <div class="row">
-    <input class="grow" placeholder="Search films by title" bind:value={search.query} enterkeyhint="search" oninput={() => (search.queryError = null)} />
-    {#if search.query}<button type="button" class="clear" aria-label="Clear search" onclick={() => search.clearQuery()}>×</button>{/if}
-  </div>
-  <div class="row">
+<FilmSearchForm search={search} placeholder="Search films by title" onsubmit={submit} stale={lookup.stale} hideResults={lookup.film !== null}>
+  {#snippet actions()}
     <button class="primary" type="submit" disabled={busy}>
       {#if search.searching}<span class="spinner" aria-hidden="true"></span>{/if}
       {search.searching ? 'Searching…' : 'Find'}
     </button>
-  </div>
-  {#if search.queryError}<p class="error">{search.queryError}</p>{/if}
-</form>
+  {/snippet}
+  {#snippet hit(hit)}
+    <FilmCard
+      title={hit.title}
+      year={hit.year}
+      posterUrl={hit.poster_url}
+      meta={[hit.seen && '✓ Seen', hit.rating !== null && `★ ${hit.rating}`, hit.liked && '♥']}
+      availability={hit.available}
+      disabled={busy}
+      onclick={() => openHit(hit)}
+      menu={[
+        { label: 'Add to playlist', action: () => showHitPanel(hit, 'playlist') },
+        { label: 'Log / rate', action: () => showHitPanel(hit, 'log') },
+      ]}
+    >
+      {#if lookup.hitPanel?.tmdbId === hit.tmdb_id}
+        <FilmPanel kind={lookup.hitPanel.kind} filmId={lookup.hitPanel.filmId} title={hit.title} ondone={() => (lookup.hitPanel = null)} onclose={() => (lookup.hitPanel = null)} />
+      {/if}
+    </FilmCard>
+  {/snippet}
+  {#snippet more()}
+    {#if search.results.hasMore}
+      <button class="primary" onclick={() => void search.loadMore()} disabled={busy || search.results.loadingMore}>
+        More results
+      </button>
+    {/if}
+  {/snippet}
+  {#snippet loading()}
+    <div class="card loading" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      Searching films…
+    </div>
+  {/snippet}
+</FilmSearchForm>
 
 {#if lookup.film}
   {@const film = lookup.film}
@@ -211,42 +238,6 @@
       <div class="loading"><span class="spinner" aria-hidden="true"></span> Loading details…</div>
     {/if}
   </div>
-{:else if search.results.items !== null}
-  {#if search.results.items.length === 0}
-    <div class="card" class:stale={lookup.stale}><p class="muted">No films found</p></div>
-  {:else}
-    <div class="list" class:stale={lookup.stale}>
-      {#each search.results.items as hit (hit.tmdb_id)}
-        <FilmCard
-          title={hit.title}
-          year={hit.year}
-          posterUrl={hit.poster_url}
-          meta={[hit.seen && '✓ Seen', hit.rating !== null && `★ ${hit.rating}`, hit.liked && '♥']}
-          availability={hit.available}
-          disabled={busy}
-          onclick={() => openHit(hit)}
-          menu={[
-            { label: 'Add to playlist', action: () => showHitPanel(hit, 'playlist') },
-            { label: 'Log / rate', action: () => showHitPanel(hit, 'log') },
-          ]}
-        >
-          {#if lookup.hitPanel?.tmdbId === hit.tmdb_id}
-            <FilmPanel kind={lookup.hitPanel.kind} filmId={lookup.hitPanel.filmId} title={hit.title} ondone={() => (lookup.hitPanel = null)} onclose={() => (lookup.hitPanel = null)} />
-          {/if}
-        </FilmCard>
-      {/each}
-    </div>
-    {#if search.results.hasMore}
-      <button class="primary" onclick={() => void search.loadMore()} disabled={busy || search.results.loadingMore}>
-        More results
-      </button>
-    {/if}
-  {/if}
-{:else if search.searching}
-  <div class="card loading" role="status">
-    <span class="spinner" aria-hidden="true"></span>
-    Searching films…
-  </div>
 {/if}
 
 {#if lookup.current}
@@ -269,5 +260,4 @@
 <style>
   .back { justify-self: start; }
   .stale { opacity: 0.5; transition: opacity 0.15s; }
-  .clear { padding: 0 0.5rem; flex-shrink: 0; }
 </style>
