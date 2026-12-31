@@ -10,6 +10,11 @@
      localStorage over the WebView DevTools protocol, then checks the backend
      answers with that token and the app reports the TV connected.
 
+  If the TV does not answer, the script warns and skips only that TV check: it
+  still installs the APK, injects the settings and checks the backend, which
+  still fails the run when it does not answer. The app still gets the TV IP so
+  it connects once the TV is on.
+
   Step 4 needs a userdebug system image (Google APIs, not Google Play): those
   expose DevTools for every WebView, release builds included.
 
@@ -125,12 +130,18 @@ if (-not $TvIp) {
   if ((Test-Path $config) -and ((Get-Content $config -Raw) -match '(?m)^\s*tv_ip\s*=\s*"([^"]+)"')) { $TvIp = $Matches[1] }
   else { throw 'No TV IP: pass -TvIp or set tv_ip in config.toml.' }
 }
+. (Join-Path $PSScriptRoot 'emulator-tv.ps1')
 Step "Checking the TV at $TvIp"
-try { $info = [xml](Invoke-WebRequest "http://${TvIp}:8060/query/device-info" -TimeoutSec 3).Content }
-catch { throw "No TV answered at ${TvIp}:8060. Is it on and on this PC's network?" }
-$d = $info.'device-info'
-$tvName = @($d.'user-device-name', $d.'friendly-device-name', $d.'model-name', $TvIp) | Where-Object { $_ } | Select-Object -First 1
-Write-Host "    $tvName"
+$tvUnreachable = $false
+$info = Test-TvConnection $TvIp
+if ($info) {
+  $tvName = Get-TvName $info $TvIp
+  Write-Host "    $tvName"
+} else {
+  $tvUnreachable = $true
+  $tvName = $TvIp
+  Write-Host "    tv unreachable at $TvIp (off, or wrong address: check tv_ip in config.toml or -TvIp if the TV is on)" -ForegroundColor Yellow
+}
 
 $patch = [ordered]@{ baseUrl = $ServerUrl.TrimEnd('/'); tvIp = $TvIp; tvName = $tvName }
 if (-not $KeepToken) {
@@ -197,13 +208,18 @@ try {
 "@
   if ($status -ne 200) { throw "Backend check failed: $status" }
   Write-Host "    backend: $ServerUrl answers with the saved token"
-  $tv = Wait-Until {
-    $t = Invoke-Js $cdp "(document.body.innerText.match(/TV connected|TV unreachable|TV control disabled|No TV selected/) || [''])[0]"
-    if ($t -and $t -ne 'TV unreachable') { $t }
-  } 20 'the app to report the TV connected'
-  if ($tv -ne 'TV connected') { throw "TV status in the app: $tv" }
-  Write-Host "    tv: $tvName ($TvIp) connected"
+  if ($tvUnreachable) {
+    Write-Host "    tv: unreachable ($TvIp)" -ForegroundColor Yellow
+  } else {
+    $tv = Wait-Until {
+      $t = Invoke-Js $cdp "(document.body.innerText.match(/TV connected|TV unreachable|TV control disabled|No TV selected/) || [''])[0]"
+      if ($t -and $t -ne 'TV unreachable') { $t }
+    } 20 'the app to report the TV connected'
+    if ($tv -ne 'TV connected') { throw "TV status in the app: $tv" }
+    Write-Host "    tv: $tvName ($TvIp) connected"
+  }
 } finally {
   Disconnect-WebView $cdp
 }
-Step "Ready: $tag on $script:Serial"
+if ($tvUnreachable) { Step "Ready: $tag on $script:Serial (TV unreachable at $TvIp)" }
+else { Step "Ready: $tag on $script:Serial" }
