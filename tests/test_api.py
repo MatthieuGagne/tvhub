@@ -1427,6 +1427,6 @@ def test_diary_limit_clamped(tmp_path: Path) -> None:
 def test_log_and_feedback_bodies_build_the_same_request() -> None:
     fields = {"rating": 3.5, "review": "  ", "liked": True, "rewatch": True, "tags": [" a ", "", "b"]}
     day = date(2026, 12, 20)
-    log = LogBody(watched_date=day, **fields).log_request(day)
-    feedback = FeedbackBody(status="seen", **fields).log_request(day)
+    log = LogBody(watched_date=day, **fields).log_request()
+    feedback = FeedbackBody(status="seen", watched_date=day, **fields).log_request()
     assert log == feedback == LogRequest(day, rating=3.5, review=None, liked=True, rewatch=True, tags=("a", "b"))

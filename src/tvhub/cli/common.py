@@ -38,12 +38,8 @@ def log_request(args: argparse.Namespace) -> LogRequest:
         review=args.review,
         liked=args.like,
         rewatch=args.rewatch,
-        tags=split_tags(args.tags),
+        tags=diary_entry.parse_tags(args.tags),
     )
-
-
-def split_tags(value: str) -> tuple[str, ...]:
-    return diary_entry.clean_tags(value.split(","))
 
 
 def year_str(year: int | None) -> str:

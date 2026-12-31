@@ -90,9 +90,9 @@ class _LogFields:
     """The LogRequest conversion LogBody and FeedbackBody share. Each declares the fields itself:
     annotations here would become pydantic fields and reorder the app's schema (ADR 0004)."""
 
-    def log_request(self, watched_date: date) -> LogRequest:
+    def log_request(self) -> LogRequest:
         return LogRequest(
-            watched_date=watched_date,
+            watched_date=self.watched_date or date.today(),  # FeedbackBody's date is optional
             rating=self.rating,
             review=(self.review or "").strip() or None,
             liked=self.liked,
@@ -254,7 +254,7 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     def log_film(
         film_id: int, body: FilmLogBody, idempotency_key: str | None = Header(default=None)
     ) -> LogResult:
-        return hub.log_film(film_id, body.log_request(body.watched_date), session_id=body.session_id, key=idempotency_key)
+        return hub.log_film(film_id, body.log_request(), session_id=body.session_id, key=idempotency_key)
 
     @app.post("/api/sessions/{session_id}/close")
     def close(session_id: int, body: CloseBody) -> Session:
@@ -309,7 +309,7 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
 
     @app.patch("/api/diary/{entry_id}")
     def update_diary(entry_id: int, body: LogBody) -> DiaryEntry:
-        return hub.update_diary(entry_id, body.log_request(body.watched_date))
+        return hub.update_diary(entry_id, body.log_request())
 
     @app.delete("/api/diary/{entry_id}")
     def delete_diary(entry_id: int) -> DiaryDeleted:
@@ -355,7 +355,7 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
 
     @app.post("/api/recommendations/{item_id}/feedback")
     def recommendation_feedback(item_id: int, body: FeedbackBody) -> FeedbackResult:
-        req = body.log_request(body.watched_date or date.today()) if body.status == "seen" else None
+        req = body.log_request() if body.status == "seen" else None
         return hub.recommendation_feedback(item_id, body.status, req)
 
     @app.post("/api/recommendations/{item_id}/reason")

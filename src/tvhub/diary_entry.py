@@ -15,6 +15,11 @@ def clean_tags(tags: Iterable[str]) -> tuple[str, ...]:
     return tuple(t for t in (tag.strip() for tag in tags) if t)
 
 
+def parse_tags(value: str | None) -> tuple[str, ...]:
+    """Comma-separated tags, as stored and as the CLI takes them."""
+    return clean_tags((value or "").split(","))
+
+
 def from_row(row: Mapping[str, Any]) -> LogRequest:
     """The editable fields of a diary_entry row (or one selecting d.*), as update takes them."""
     return LogRequest(
@@ -23,7 +28,7 @@ def from_row(row: Mapping[str, Any]) -> LogRequest:
         review=row["review_text"],
         liked=bool(row["liked"]),
         rewatch=bool(row["rewatch"]),
-        tags=clean_tags((row["tags"] or "").split(",")),
+        tags=parse_tags(row["tags"]),
     )
 
 
@@ -35,27 +40,23 @@ def _values(req: LogRequest) -> tuple:
     )
 
 
+_INSERT = (
+    f"INSERT INTO diary_entry (film_id, {', '.join(EDITABLE_COLUMNS)}, origin) "
+    f"VALUES (?, {', '.join('?' for _ in EDITABLE_COLUMNS)}, ?)"
+)
+# An entry already on Letterboxd ('synced', or 'syncing' mid-claim) becomes dirty so the edit reaches it.
+_UPDATE = (
+    f"UPDATE diary_entry SET {', '.join(f'{col} = ?' for col in EDITABLE_COLUMNS)}, "
+    "lb_sync_state = CASE WHEN lb_sync_state IN ('synced', 'syncing') THEN 'dirty' ELSE lb_sync_state END "
+    "WHERE id = ? AND lb_sync_state != 'deleted'"
+)
+
+
 def insert(conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str) -> int:
     """Insert a new diary entry; the caller applies the rewatch and playlist rules."""
-    cur = conn.execute(
-        f"""INSERT INTO diary_entry (film_id, {", ".join(EDITABLE_COLUMNS)}, origin)
-           VALUES (?, {", ".join("?" for _ in EDITABLE_COLUMNS)}, ?)""",
-        (film_id, *_values(req), origin),
-    )
-    return cur.lastrowid
+    return conn.execute(_INSERT, (film_id, *_values(req), origin)).lastrowid
 
 
 def update(conn: sqlite3.Connection, entry_id: int, req: LogRequest) -> bool:
     """Overwrite an entry's editable fields; one already on Letterboxd becomes dirty. False if gone or deleted."""
-    cur = conn.execute(
-        f"""UPDATE diary_entry SET {", ".join(f"{col} = ?" for col in EDITABLE_COLUMNS)}
-           WHERE id = ? AND lb_sync_state != 'deleted'""",
-        (*_values(req), entry_id),
-    )
-    if cur.rowcount != 1:
-        return False
-    conn.execute(
-        "UPDATE diary_entry SET lb_sync_state = 'dirty' WHERE id = ? AND lb_sync_state IN ('synced', 'syncing')",
-        (entry_id,),
-    )
-    return True
+    return conn.execute(_UPDATE, (*_values(req), entry_id)).rowcount == 1
