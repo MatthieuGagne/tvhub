@@ -10,7 +10,7 @@
     actions,
     hit,
     stale = false,
-    formClass = 'card',
+    card = true,
     hideResults = false,
     more,
     loading,
@@ -24,8 +24,8 @@
     hit: Snippet<[hit: SearchHit]>;
     /** Dim the results while a film detail is shown over them. */
     stale?: boolean;
-    /** The form's CSS class: Lookup uses `card`, Now Playing uses `find-form`. */
-    formClass?: string;
+    /** True renders the form and its empty state as standalone cards (Lookup); false renders a plain nested form (Now Playing). */
+    card?: boolean;
     /** Suppress the results, empty and loading region (Lookup shows a film card instead). */
     hideResults?: boolean;
     /** Optional pagination ("More results"). */
@@ -33,12 +33,9 @@
     /** Optional loading state while the first page is fetching. */
     loading?: Snippet;
   } = $props();
-
-  /** A card form is standalone, so its empty state gets its own card; a nested form does not. */
-  const card = $derived(formClass === 'card');
 </script>
 
-<form class={formClass} onsubmit={onsubmit} novalidate>
+<form class:card class:plain={!card} onsubmit={onsubmit} novalidate>
   <div class="row">
     <input
       class="grow"
@@ -82,5 +79,5 @@
 <style>
   .clear { padding: 0 0.5rem; flex-shrink: 0; }
   .stale { opacity: 0.5; transition: opacity 0.15s; }
-  :global(.find-form) { display: grid; gap: 0.5rem; min-width: 0; }
+  .plain { display: grid; gap: 0.5rem; min-width: 0; }
 </style>

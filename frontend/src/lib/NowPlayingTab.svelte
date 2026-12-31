@@ -176,7 +176,7 @@
     {:else}
       <p class="muted">Match the film playing on the TV so you can log it when it ends.</p>
       {#if v.open}<p class="muted">Matching a film closes {v.open.title} as Didn't finish.</p>{/if}
-      <FilmSearchForm search={search} placeholder="Which film is playing?" formClass="find-form" onsubmit={submitSearch}>
+      <FilmSearchForm search={search} placeholder="Which film is playing?" card={false} onsubmit={submitSearch}>
         {#snippet actions()}
           <button class="primary" type="submit" disabled={busy || search.searching}>Find</button>
           <button type="button" onclick={closeMatch}>Cancel</button>

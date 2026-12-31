@@ -108,7 +108,7 @@ describe('FilmSearchForm', () => {
   it('leaves the empty state as a bare paragraph in a nested form (Now Playing)', () => {
     const search = new FilmSearch();
     search.restore({ query: 'dune', results: [], resultsHasMore: false, resultsQuery: 'dune' });
-    render(search, { formClass: 'find-form' });
+    render(search, { card: false });
     const empty = [...document.body.querySelectorAll('p.muted')].find((p) => p.textContent === 'No films found');
     expect(empty).toBeDefined();
     expect(empty!.closest('.card')).toBeNull();
