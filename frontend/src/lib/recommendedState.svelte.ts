@@ -59,7 +59,20 @@ class RecommendedStore {
 
   /** Mount one component; returns the cleanup for `onMount`. */
   start(): () => void {
-    if (this.#users++ === 0) void this.#resume();
+    if (this.#users++ === 0) {
+      // The screen was recreated on each mount before: start fresh from the cache, no stale UI.
+      this.error = null;
+      this.logging = null;
+      this.panel = null;
+      this.moodOpen = false;
+      this.moodPrompt = '';
+      this.moodOnce = false;
+      this.moodExpanded = false;
+      this.gaveUp = false;
+      this.data = recommendedCache.data;
+      const gen = this.#gen;
+      void this.#resume(gen);
+    }
     return () => {
       if (--this.#users > 0) return;
       this.dispose();
@@ -68,6 +81,7 @@ class RecommendedStore {
 
   /** Stops polling and in-flight work; the screen went away. Leaving must not write the cache or keep polling. */
   dispose() {
+    this.#users = 0;
     this.#gen++;
     this.busy = false;
     this.refreshStartedAt = null;
@@ -75,19 +89,22 @@ class RecommendedStore {
     this.#clearWhy();
   }
 
-  async #resume() {
+  async #resume(gen: number) {
     try {
-      if (recommendedCache.data === null) await this.load();
-      if (this.data?.status === 'running') await this.waitForBuild();
+      if (recommendedCache.data === null) {
+        await this.load(gen);
+        if (gen !== this.#gen) return;
+      }
+      if (this.data?.status === 'running') await this.waitForBuild(gen);
     } catch (e) {
-      this.error = describe(e);
+      if (gen === this.#gen) this.error = describe(e);
     }
   }
 
-  async load() {
-    const gen = this.#gen;
+  /** Fetches recommendations; `gen` is the action's lifetime, so a stale reply leaves state and cache alone. */
+  async load(gen = this.#gen) {
     const data = await api.recommendations();
-    if (gen !== this.#gen) return data; // disposed meanwhile: leave state and cache alone
+    if (gen !== this.#gen) return data;
     this.data = data;
     recommendedCache.data = data;
     if (data.status === 'running') {
@@ -100,28 +117,35 @@ class RecommendedStore {
     return data;
   }
 
-  async waitForBuild() {
+  async waitForBuild(gen: number) {
     this.gaveUp = false;
-    const gen = this.#gen;
-    const outcome = await waitUntilDone(() => this.load(), undefined, () => gen !== this.#gen);
+    const outcome = await waitUntilDone(() => this.load(gen), undefined, () => gen !== this.#gen);
     if (gen === this.#gen && outcome === 'gave_up') this.gaveUp = true;
   }
 
   async refresh() {
     if (this.building) {
       // After giving up, a pull resumes waiting for the running build instead of starting another.
-      if (this.gaveUp) await this.waitForBuild().catch((e) => (this.error = describe(e)));
+      if (this.gaveUp) {
+        const gen = this.#gen;
+        try {
+          await this.waitForBuild(gen);
+        } catch (e) {
+          if (gen === this.#gen) this.error = describe(e);
+        }
+      }
       return;
     }
+    const gen = this.#gen;
     this.error = null;
     this.busy = true;
     this.refreshStartedAt = Date.now();
     this.now = this.refreshStartedAt;
     this.#syncNow();
-    const gen = this.#gen;
     try {
       await api.recommendationsRefresh();
-      await this.waitForBuild();
+      if (gen !== this.#gen) return;
+      await this.waitForBuild(gen);
     } catch (e) {
       if (gen === this.#gen) this.error = describe(e);
     } finally {
@@ -134,57 +158,65 @@ class RecommendedStore {
   }
 
   async mark(item: RecommendationItem, status: 'not_seen' | 'dismissed') {
+    const gen = this.#gen;
     this.error = null;
     try {
       await api.recommendationFeedback(item.id, { status });
-      await this.load();
+      if (gen !== this.#gen) return;
+      await this.load(gen);
+      if (gen !== this.#gen) return;
       if (status === 'dismissed') this.askWhy(item);
     } catch (e) {
-      this.error = describe(e);
+      if (gen === this.#gen) this.error = describe(e);
     }
   }
 
-  async submitLog(body: LogBody): Promise<LogResult> {
+  submitLog = async (body: LogBody): Promise<LogResult> => {
     if (!this.logging) throw new Error('no film selected');
     return api.recommendationSeen(this.logging.id, body);
-  }
+  };
 
-  async logged() {
+  logged = async () => {
+    const gen = this.#gen;
     this.logging = null;
     try {
-      await this.load();
+      await this.load(gen);
     } catch (e) {
-      this.error = describe(e);
+      if (gen === this.#gen) this.error = describe(e);
     }
-  }
+  };
 
   async submitMood() {
     const prompt = this.moodPrompt.trim();
     if (!prompt || this.building) return;
+    const gen = this.#gen;
     this.error = null;
     try {
       await api.setMood(prompt, this.moodOnce);
+      if (gen !== this.#gen) return;
       this.moodOpen = false;
       this.moodPrompt = '';
       this.moodExpanded = false;
-      await this.waitForBuild();
+      await this.waitForBuild(gen);
     } catch (e) {
-      this.error = describe(e);
+      if (gen === this.#gen) this.error = describe(e);
     }
   }
 
-  async clearMood() {
+  clearMood = async () => {
+    const gen = this.#gen;
     this.error = null;
     try {
       const r = await api.clearMood();
+      if (gen !== this.#gen) return;
       this.moodExpanded = false;
       this.data = r;
       recommendedCache.data = r;
       this.#syncNow();
     } catch (e) {
-      this.error = describe(e);
+      if (gen === this.#gen) this.error = describe(e);
     }
-  }
+  };
 
   askWhy(item: RecommendationItem) {
     clearTimeout(this.#whyTimer);
@@ -196,12 +228,14 @@ class RecommendedStore {
     if (!this.why) return;
     const item = this.why.item;
     this.#clearWhy();
+    const gen = this.#gen;
     this.error = null;
     try {
       await api.recommendationReason(item.id, reason);
-      await this.load();
+      if (gen !== this.#gen) return;
+      await this.load(gen);
     } catch (e) {
-      this.error = describe(e);
+      if (gen === this.#gen) this.error = describe(e);
     }
   }
 

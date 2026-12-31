@@ -4,7 +4,7 @@ import { ApiError } from './api';
 export const POLL_LIMIT_MS = 15 * 60_000;
 const POLL_EVERY_MS = 1500;
 
-export type WaitOutcome = 'done' | 'gave_up' | 'cancelled';
+type WaitOutcome = 'done' | 'gave_up' | 'cancelled';
 
 const wall = { now: () => Date.now(), sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
 

@@ -21,6 +21,17 @@ vi.mock('./api', () => ({
 const waitUntilDoneMock = vi.hoisted(() => vi.fn());
 vi.mock('./waitUntilDone', () => ({ waitUntilDone: waitUntilDoneMock }));
 
+/** Flushes the microtask queue so fire-and-forget async work (like #resume) makes progress. */
+async function flushAsync(times = 20) {
+  for (let i = 0; i < times; i++) await Promise.resolve();
+}
+
+/** Points the mocked waitUntilDone at the real implementation, for tests that exercise polling. */
+async function useRealPolling() {
+  const actual = await vi.importActual<typeof import('./waitUntilDone')>('./waitUntilDone');
+  waitUntilDoneMock.mockImplementation(actual.waitUntilDone as never);
+}
+
 function recs(over: Partial<Recommendations> = {}): Recommendations {
   return {
     status: 'ok',
@@ -39,7 +50,7 @@ function recs(over: Partial<Recommendations> = {}): Recommendations {
 const item = { id: 1, title: 'Arrival', year: 2016, reason: '' } as RecommendationItem;
 
 afterEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   recommended.dispose();
   recommendedCache.data = null;
   recommended.data = null;
@@ -101,6 +112,33 @@ describe('recommended.refresh', () => {
 
     expect(recommended.gaveUp).toBe(true);
   });
+
+  it('does not poll after leaving while the refresh POST is in flight', async () => {
+    let resolveRefresh!: (value?: unknown) => void;
+    apiMock.recommendationsRefresh.mockReturnValue(new Promise((r) => (resolveRefresh = r)));
+
+    const p = recommended.refresh();
+    await vi.waitFor(() => expect(apiMock.recommendationsRefresh).toHaveBeenCalled());
+    recommended.dispose(); // leave mid-POST
+    resolveRefresh();
+    await p;
+
+    expect(waitUntilDoneMock).not.toHaveBeenCalled();
+    expect(apiMock.recommendations).not.toHaveBeenCalled();
+  });
+
+  it('does not write a late error after leaving mid-refresh', async () => {
+    let rejectRefresh!: (e: Error) => void;
+    apiMock.recommendationsRefresh.mockReturnValue(new Promise((_, rej) => (rejectRefresh = rej)));
+
+    const p = recommended.refresh();
+    await vi.waitFor(() => expect(apiMock.recommendationsRefresh).toHaveBeenCalled());
+    recommended.dispose();
+    rejectRefresh(new Error('boom'));
+    await p;
+
+    expect(recommended.error).toBeNull();
+  });
 });
 
 describe('recommended feedback and mood', () => {
@@ -115,6 +153,21 @@ describe('recommended feedback and mood', () => {
     expect(recommended.why?.item).toEqual(item);
   });
 
+  it('mark does not reload or ask why after leaving mid-feedback', async () => {
+    let resolveFeedback!: (value?: unknown) => void;
+    apiMock.recommendationFeedback.mockReturnValue(new Promise((r) => (resolveFeedback = r)));
+    apiMock.recommendations.mockResolvedValue(recs({}));
+
+    const p = recommended.mark(item, 'dismissed');
+    await vi.waitFor(() => expect(apiMock.recommendationFeedback).toHaveBeenCalled());
+    recommended.dispose();
+    resolveFeedback();
+    await p;
+
+    expect(apiMock.recommendations).not.toHaveBeenCalled();
+    expect(recommended.why).toBeNull();
+  });
+
   it('submitMood posts the mood and waits for the build', async () => {
     waitUntilDoneMock.mockResolvedValue('done');
     apiMock.setMood.mockResolvedValue({ mood: { prompt: 'horror', once: false } });
@@ -127,6 +180,20 @@ describe('recommended feedback and mood', () => {
     expect(recommended.moodOpen).toBe(false);
   });
 
+  it('submitMood does not poll after leaving mid-setMood', async () => {
+    let resolveMood!: (value?: unknown) => void;
+    apiMock.setMood.mockReturnValue(new Promise((r) => (resolveMood = r)));
+    recommended.moodPrompt = 'horror';
+
+    const p = recommended.submitMood();
+    await vi.waitFor(() => expect(apiMock.setMood).toHaveBeenCalled());
+    recommended.dispose();
+    resolveMood();
+    await p;
+
+    expect(waitUntilDoneMock).not.toHaveBeenCalled();
+  });
+
   it('clearMood writes the returned recommendations to state and cache', async () => {
     const data = recs({ mood: null });
     apiMock.clearMood.mockResolvedValue(data);
@@ -135,6 +202,20 @@ describe('recommended feedback and mood', () => {
 
     expect(recommended.data).toEqual(data);
     expect(recommendedCache.data).toEqual(data);
+  });
+
+  it('clearMood does not write state or cache after leaving mid-call', async () => {
+    let resolveClear!: (r: Recommendations) => void;
+    apiMock.clearMood.mockReturnValue(new Promise((r) => (resolveClear = r)));
+
+    const p = recommended.clearMood();
+    await vi.waitFor(() => expect(apiMock.clearMood).toHaveBeenCalled());
+    recommended.dispose();
+    resolveClear(recs({ mood: null }));
+    await p;
+
+    expect(recommended.data).toBeNull();
+    expect(recommendedCache.data).toBeNull();
   });
 
   it('giveReason posts the reason and clears why', async () => {
@@ -150,18 +231,41 @@ describe('recommended feedback and mood', () => {
   });
 });
 
-describe('recommended logging', () => {
+describe('recommended logging (passed as callbacks)', () => {
+  it('submitLog keeps its receiver when detached', async () => {
+    recommended.logging = item;
+    apiMock.recommendationSeen.mockResolvedValue({ status: 'ok' });
+
+    const { submitLog } = recommended;
+    await submitLog({} as never);
+
+    expect(apiMock.recommendationSeen).toHaveBeenCalledWith(item.id, {});
+  });
+
   it('submitLog throws without a selected film', async () => {
     await expect(recommended.submitLog({} as never)).rejects.toThrow('no film selected');
   });
 
-  it('submitLog posts the seen log for the selected film', async () => {
+  it('logged clears the selection and reloads when detached', async () => {
     recommended.logging = item;
-    apiMock.recommendationSeen.mockResolvedValue({ status: 'ok' });
+    apiMock.recommendations.mockResolvedValue(recs({}));
 
-    await recommended.submitLog({} as never);
+    const { logged } = recommended;
+    await logged();
 
-    expect(apiMock.recommendationSeen).toHaveBeenCalledWith(item.id, {});
+    expect(recommended.logging).toBeNull();
+    expect(apiMock.recommendations).toHaveBeenCalled();
+  });
+
+  it('clearMood keeps its receiver when detached', async () => {
+    const data = recs({ mood: null });
+    apiMock.clearMood.mockResolvedValue(data);
+
+    const { clearMood } = recommended;
+    await clearMood();
+
+    expect(recommended.data).toEqual(data);
+    expect(recommendedCache.data).toEqual(data);
   });
 });
 
@@ -174,22 +278,110 @@ describe('recommended menu', () => {
   });
 });
 
-describe('recommended leaving and coming back', () => {
-  it('resumes waiting for a still-running build instead of getting stuck', async () => {
-    apiMock.recommendations.mockResolvedValue(recs({ status: 'running', items: [] }));
-    waitUntilDoneMock.mockReturnValue(new Promise(() => {})); // never settles: build still running
+describe('recommended screen lifecycle', () => {
+  it('resets transient screen state when the tab is reopened', () => {
+    recommended.error = 'boom';
+    recommended.logging = item;
+    recommended.panel = { itemId: 1, kind: 'playlist' };
+    recommended.moodOpen = true;
+    recommended.moodPrompt = 'horror';
+    recommended.moodOnce = true;
+    recommended.moodExpanded = true;
+    recommended.gaveUp = true;
 
-    const stop1 = recommended.start();
-    await vi.waitFor(() => expect(waitUntilDoneMock).toHaveBeenCalledTimes(1));
+    recommendedCache.data = recs({ status: 'ok', items: [] }); // avoid a load on resume
+    const stop = recommended.start();
 
-    recommendedCache.data = null; // leaving the tab clears the cache
-    stop1();
-    expect(recommended.busy).toBe(false);
+    expect(recommended.error).toBeNull();
+    expect(recommended.logging).toBeNull();
+    expect(recommended.panel).toBeNull();
+    expect(recommended.moodOpen).toBe(false);
+    expect(recommended.moodPrompt).toBe('');
+    expect(recommended.moodOnce).toBe(false);
+    expect(recommended.moodExpanded).toBe(false);
+    expect(recommended.gaveUp).toBe(false);
 
-    const stop2 = recommended.start();
-    await vi.waitFor(() => expect(waitUntilDoneMock).toHaveBeenCalledTimes(2));
-    expect(recommended.data?.status).toBe('running');
+    stop();
+  });
 
-    stop2();
+  it('starts from the cache value on mount, not stale state', () => {
+    recommended.data = recs({ status: 'running', items: [] }); // stale state from before
+    recommendedCache.data = null; // cleared by the tab switch
+    apiMock.recommendations.mockResolvedValue(recs({ status: 'ok', items: [item] }));
+
+    const stop = recommended.start();
+
+    expect(recommended.data).toBeNull(); // loading, not the stale running data
+
+    stop();
+  });
+
+  it('does not write a resume error after leaving mid-load', async () => {
+    let rejectLoad!: (e: Error) => void;
+    apiMock.recommendations.mockReturnValue(new Promise((_, rej) => (rejectLoad = rej)));
+
+    const stop = recommended.start();
+    await vi.waitFor(() => expect(apiMock.recommendations).toHaveBeenCalled());
+    stop();
+    rejectLoad(new Error('boom'));
+    await flushAsync();
+
+    expect(recommended.error).toBeNull();
+  });
+});
+
+describe('recommended polling lifecycle (real waitUntilDone)', () => {
+  it('leaving during an active poll makes no further api.recommendations calls', async () => {
+    vi.useFakeTimers();
+    try {
+      await useRealPolling();
+      apiMock.recommendations.mockResolvedValue(recs({ status: 'running', items: [] }));
+
+      const stop = recommended.start();
+      await flushAsync();
+      await vi.advanceTimersByTimeAsync(1500); // let the first poll complete
+
+      stop(); // leave
+      const callsAtLeave = apiMock.recommendations.mock.calls.length;
+      expect(callsAtLeave).toBeGreaterThanOrEqual(1);
+
+      await vi.advanceTimersByTimeAsync(1500 * 3);
+      expect(apiMock.recommendations.mock.calls.length).toBe(callsAtLeave);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaving during a refresh and returning leaves exactly one polling loop', async () => {
+    vi.useFakeTimers();
+    try {
+      await useRealPolling();
+      let resolveRefresh!: (value?: unknown) => void;
+      apiMock.recommendationsRefresh.mockReturnValue(new Promise((r) => (resolveRefresh = r)));
+      apiMock.recommendations.mockResolvedValue(recs({ status: 'running', items: [] }));
+
+      const refreshPromise = recommended.refresh();
+      await flushAsync();
+      expect(apiMock.recommendationsRefresh).toHaveBeenCalled();
+
+      // leave while the refresh POST is in flight
+      recommended.dispose();
+      resolveRefresh();
+      await refreshPromise;
+
+      // come back
+      recommendedCache.data = null;
+      const stop = recommended.start();
+      await flushAsync();
+      const callsAfterReturn = apiMock.recommendations.mock.calls.length;
+
+      // one interval → exactly one poll (one loop), not two
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(apiMock.recommendations.mock.calls.length).toBe(callsAfterReturn + 1);
+
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
