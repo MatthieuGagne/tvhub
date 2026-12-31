@@ -22,7 +22,7 @@
     actions: Snippet;
     /** One result card. */
     hit: Snippet<[hit: SearchHit]>;
-    /** Dim the results while a film detail is shown over them. */
+    /** Dim the results when they no longer match what is in the search box. */
     stale?: boolean;
     /** True renders the form and its empty state as standalone cards (Lookup); false renders a plain nested form (Now Playing). */
     card?: boolean;
