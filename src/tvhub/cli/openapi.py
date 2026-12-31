@@ -19,7 +19,6 @@ def register(sub: argparse._SubParsersAction) -> None:
 def _openapi(config: Config, args: argparse.Namespace) -> None:
     from ..api import create_app
 
-    # Building the app opens no database connection; the hub is only read by route handlers.
-    schema = create_app(wiring.hub(config, sandbox=True)).openapi()
+    schema = create_app(wiring.hub(config, sandbox=args.sandbox)).openapi()
     with args.out.open("w", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(schema, indent=2) + "\n")

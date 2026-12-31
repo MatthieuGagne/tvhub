@@ -34,7 +34,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #252 One search-form component for Lookup and Now Playing | Search form markup still duplicated in two screens after #212 | S | — |
 | #265 YouTube search onto the paged list | Private pager without stale-response guard | S | — |
 | #249 Live database spells `play_session.PLAN`, `tmdb_miss.KEY` | Broke production after #244; #248 made lookups case-insensitive, so it's schema hygiene now | S | — |
-| #251 CLI follow-ups from #244: `recommend` output untested, `openapi` ignores `--sandbox` | Deferred minors; harmless | S | — |
 | #118 Operational risks (Cloud Run cpu-throttling, Roku key parity) | Decisions/parity tests, not urgent code; deploy still uses `--cpu-throttling` | M | — |
 | **Later** ||||
 | #91 Share to tvhub | Low priority; the add-to-playlist sheet it needs exists | M | — |
