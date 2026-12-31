@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tvhub import db, identity, library, syncstate
+from tvhub import db, diary_entry, identity, library, syncstate
 from tvhub.library import FilmMeta
 from tvhub.models import Link, LogRequest, TouTvTitle
 from tvhub.resolver import RULES
@@ -166,8 +166,8 @@ def test_diary_pending_roundtrip(conn) -> None:
     req = LogRequest(date(2026, 12, 16), rating=4.5, review="Wow", liked=True, tags=("horror", "remake"))
     with conn:
         fid = identity.find_or_create(conn, title="The Thing", year=1982, letterboxd_slug="the-thing")
-        library.insert_diary_entry(conn, fid, req, origin="app")
-        e2 = library.insert_diary_entry(conn, fid, LogRequest(date(2026, 12, 17)), origin="app")
+        diary_entry.insert(conn, fid, req, origin="app")
+        e2 = diary_entry.insert(conn, fid, LogRequest(date(2026, 12, 17)), origin="app")
         syncstate.posted(conn, e2, NOW)
     assert library.list_diary(conn)[0]["lb_sync_state"] == "synced"
 
@@ -420,10 +420,10 @@ def test_watched_films_flags_abandoned(tmp_path: Path) -> None:
     with conn:
         quit_ = identity.find_or_create(conn, title="Quit", year=2000, tmdb_id=31)
         kept = identity.find_or_create(conn, title="Kept", year=2000, tmdb_id=32)
-        library.insert_diary_entry(
+        diary_entry.insert(
             conn, quit_, LogRequest(watched_date=date(2026, 12, 1), rating=4.0, tags=("abandoned",)), origin="app"
         )
-        library.insert_diary_entry(conn, kept, LogRequest(watched_date=date(2026, 12, 1), rating=4.0), origin="app")
+        diary_entry.insert(conn, kept, LogRequest(watched_date=date(2026, 12, 1), rating=4.0), origin="app")
     flags = {r["tmdb_id"]: r["abandoned"] for r in library.watched_films(conn)}
     assert flags == {31: 1, 32: 0}
 
@@ -596,7 +596,7 @@ def test_diary_pages(conn) -> None:
     with conn:
         for n in range(5):
             fid = identity.find_or_create(conn, title=f"Film {n}", year=2000 + n, letterboxd_slug=f"film-{n}")
-            library.insert_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 12, 20 - n)), origin="app")
+            diary_entry.insert(conn, fid, LogRequest(watched_date=date(2026, 12, 20 - n)), origin="app")
     assert library.count_diary(conn) == 5
     first = library.list_diary(conn, offset=0, limit=2)
     second = library.list_diary(conn, offset=2, limit=2)
@@ -608,9 +608,9 @@ def test_seed_films_has_no_limit_and_keeps_five_star_films_only(conn) -> None:
     with conn:
         for n in range(35):
             fid = identity.find_or_create(conn, title=f"Fav {n}", year=2000, tmdb_id=n + 1)
-            library.insert_diary_entry(conn, fid, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
+            diary_entry.insert(conn, fid, LogRequest(date(2026, 12, 1), rating=5.0), origin="app")
         lesser = identity.find_or_create(conn, title="Lesser", year=2000, tmdb_id=100)
-        library.insert_diary_entry(conn, lesser, LogRequest(date(2026, 12, 1), rating=4.0), origin="app")
+        diary_entry.insert(conn, lesser, LogRequest(date(2026, 12, 1), rating=4.0), origin="app")
     assert {r["tmdb_id"] for r in library.seed_films(conn)} == set(range(1, 36))
 
 

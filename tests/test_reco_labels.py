@@ -1,6 +1,6 @@
 from datetime import date
 
-from tvhub import db, identity, library
+from tvhub import db, diary_entry, identity, library
 from tvhub.library import FilmMeta
 from tvhub.models import LogRequest
 from tvhub.reco.labels import diary_label, feedback_label, is_hit, is_positive, load_training
@@ -53,8 +53,8 @@ def test_rated_history_keeps_latest_rating(tmp_path):
     try:
         with conn:
             fid = identity.find_or_create(conn, title="A", year=1990, tmdb_id=10)
-            library.insert_diary_entry(conn, fid, LogRequest(watched_date=date(2025, 1, 1), rating=2.0), origin="app")
-            library.insert_diary_entry(conn, fid, LogRequest(watched_date=date(2026, 6, 1), rating=4.0), origin="app")
+            diary_entry.insert(conn, fid, LogRequest(watched_date=date(2025, 1, 1), rating=2.0), origin="app")
+            diary_entry.insert(conn, fid, LogRequest(watched_date=date(2026, 6, 1), rating=4.0), origin="app")
             identity.find_or_create(conn, title="No tmdb", year=1990)
         rows = library.rated_history(conn)
     finally:
@@ -76,7 +76,7 @@ def test_load_training_combines_diary_and_feedback_labels(tmp_path):
                 "2026-12-01T00:00:00+00:00",
             )
             diary_id = identity.find_or_create(conn, title="Diary", year=1990, tmdb_id=10)
-            library.insert_diary_entry(
+            diary_entry.insert(
                 conn, diary_id, LogRequest(watched_date=date(2025, 1, 1), rating=5.0), origin="app"
             )
             batch = library.create_recommendation_batch(conn, "2026-12-01T00:00:00+00:00", "m")

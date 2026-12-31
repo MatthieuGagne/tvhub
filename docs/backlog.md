@@ -30,7 +30,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #266 TV setup state out of Settings.svelte | 450-line untested component; probes race; after #215's status value | M | — |
 | #260 One playlist module; resolve remove_when_watched | `remove_when_watched` is a dead option | S | — |
 | #261 Exclusions as named policies | Flag switchboard; "If you liked" drops title exclusions | S | — |
-| #262 One diary-entry to log-request conversion | Two converters disagree on tags; editable fields split 5 ways | S | — |
 | #252 One search-form component for Lookup and Now Playing | Search form markup still duplicated in two screens after #212 | S | — |
 | #265 YouTube search onto the paged list | Private pager without stale-response guard | S | — |
 | #249 Live database spells `play_session.PLAN`, `tmdb_miss.KEY` | Broke production after #244; #248 made lookups case-insensitive, so it's schema hygiene now | S | — |

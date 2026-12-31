@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from tvhub import db, identity, library, syncstate
+from tvhub import db, diary_entry, identity, syncstate
 from tvhub.models import LogRequest
 
 NOW = "2026-12-21T13:00:00+00:00"
@@ -15,7 +15,7 @@ def conn(tmp_path):
     try:
         with c:
             fid = identity.find_or_create(c, title="Alien", year=1979, letterboxd_slug="alien")
-            library.insert_diary_entry(c, fid, LogRequest(date(2026, 12, 1)), origin="app")
+            diary_entry.insert(c, fid, LogRequest(date(2026, 12, 1)), origin="app")
         yield c
     finally:
         c.close()
@@ -54,21 +54,21 @@ def test_release_marks_pending(conn) -> None:
 
 def test_edit_marks_dirty_and_stale_apply_keeps_it_dirty(conn) -> None:
     syncstate.posted(conn, 1, NOW, "https://boxd.it/abc")
-    syncstate.edited(conn, 1)
+    diary_entry.update(conn, 1, LogRequest(date(2026, 12, 1)))
     claimed = syncstate.claim_change(conn, 1, NOW)
     assert claimed is not None
     assert syncstate.edit_applied(conn, claimed, NOW) is True
     assert syncstate.current_state(conn, 1) == "synced"
-    syncstate.edited(conn, 1)
+    diary_entry.update(conn, 1, LogRequest(date(2026, 12, 1)))
     stale = syncstate.entry(conn, 1)
-    library.update_diary_entry(conn, 1, LogRequest(date(2026, 12, 2)))
+    diary_entry.update(conn, 1, LogRequest(date(2026, 12, 2)))
     assert syncstate.edit_applied(conn, stale, NOW) is False
     assert syncstate.current_state(conn, 1) == "dirty"
 
 
 def test_claim_change_lost_to_fresh_claim(conn) -> None:
     syncstate.posted(conn, 1, NOW, "x")
-    syncstate.edited(conn, 1)
+    diary_entry.update(conn, 1, LogRequest(date(2026, 12, 1)))
     assert syncstate.claim_change(conn, 1, NOW) is not None
     assert syncstate.claim_change(conn, 1, NOW) is None
 

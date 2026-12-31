@@ -4,7 +4,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from . import play_session
+from . import diary_entry, play_session
 
 CLAIM_TIMEOUT = timedelta(minutes=10)
 
@@ -18,7 +18,6 @@ class SyncState(StrEnum):
     DELETED = "deleted"
 
 
-EDITABLE_COLUMNS = ("watched_date", "rating", "liked", "rewatch", "review_text", "tags")
 _SYNC_ROW_SELECT = (
     "SELECT d.*, f.letterboxd_slug, f.tmdb_id, f.title "
     "FROM diary_entry d JOIN film f ON f.id = d.film_id"
@@ -129,11 +128,11 @@ def failed(conn: sqlite3.Connection, entry_id: int, error: str | None) -> None:
 
 
 def edit_applied(conn: sqlite3.Connection, row: sqlite3.Row, now: str) -> bool:
-    unchanged = " AND ".join(f"{col} IS ?" for col in EDITABLE_COLUMNS)
+    unchanged = " AND ".join(f"{col} IS ?" for col in diary_entry.EDITABLE_COLUMNS)
     cur = conn.execute(
         f"""UPDATE diary_entry SET lb_sync_state = 'synced', lb_synced_at = ?, lb_error = NULL, lb_claimed_at = NULL
             WHERE id = ? AND lb_sync_state = 'dirty' AND {unchanged}""",
-        (now, row["id"], *(row[col] for col in EDITABLE_COLUMNS)),
+        (now, row["id"], *(row[col] for col in diary_entry.EDITABLE_COLUMNS)),
     )
     if cur.rowcount == 1:
         return True
@@ -144,14 +143,6 @@ def edit_applied(conn: sqlite3.Connection, row: sqlite3.Row, now: str) -> bool:
 def purged(conn: sqlite3.Connection, entry_id: int) -> None:
     play_session.unlink_diary_entry(conn, entry_id)
     conn.execute("DELETE FROM diary_entry WHERE id = ? AND lb_sync_state = 'deleted'", (entry_id,))
-
-
-def edited(conn: sqlite3.Connection, entry_id: int) -> None:
-    conn.execute(
-        "UPDATE diary_entry SET lb_sync_state = 'dirty' "
-        "WHERE id = ? AND lb_sync_state IN ('synced', 'syncing')",
-        (entry_id,),
-    )
 
 
 def deleted(conn: sqlite3.Connection, entry_id: int) -> bool:

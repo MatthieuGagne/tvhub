@@ -5,11 +5,11 @@ import logging
 import sqlite3
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Literal, NamedTuple
 
 from . import syncstate
-from .models import Link, LogRequest, ServiceState, TouTvKind, TouTvTitle
+from .models import Link, ServiceState, TouTvKind, TouTvTitle
 from .resolver import ServiceRule
 from .text import plain
 
@@ -601,48 +601,10 @@ def links_by_tmdb(conn: sqlite3.Connection, tmdb_ids: Iterable[int]) -> dict[int
     return out
 
 
-def insert_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest, origin: str) -> int:
-    """Insert a new diary entry row; the caller applies the rewatch and playlist rules."""
-    cur = conn.execute(
-        """INSERT INTO diary_entry (film_id, watched_date, rating, liked, rewatch, review_text, tags, origin)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-        (
-            film_id, req.watched_date.isoformat(), req.rating, int(req.liked), int(req.rewatch),
-            req.review, ",".join(req.tags) or None, origin,
-        ),
-    )
-    return cur.lastrowid
-
-
 def log_result(conn: sqlite3.Connection, entry_id: int) -> dict:
     """What a log endpoint returns: the entry and its sync state ('pending', or 'dirty' for an overwritten one)."""
     state = syncstate.current_state(conn, entry_id)
     return {"diary_entry_id": entry_id, "lb_sync_state": state}
-
-
-def update_diary_entry(conn: sqlite3.Connection, entry_id: int, req: LogRequest) -> bool:
-    cur = conn.execute(
-        f"""UPDATE diary_entry SET {", ".join(f"{col} = ?" for col in syncstate.EDITABLE_COLUMNS)}
-           WHERE id = ? AND lb_sync_state != 'deleted'""",
-        (req.watched_date.isoformat(), req.rating, int(req.liked), int(req.rewatch), req.review,
-         ",".join(req.tags) or None, entry_id),
-    )
-    if cur.rowcount != 1:
-        return False
-    syncstate.edited(conn, entry_id)
-    return True
-
-
-def diary_log_request(row: sqlite3.Row) -> LogRequest:
-    """The editable fields of a diary_entry row, as update_diary_entry takes them."""
-    return LogRequest(
-        watched_date=date.fromisoformat(row["watched_date"]),
-        rating=row["rating"],
-        review=row["review_text"],
-        liked=bool(row["liked"]),
-        rewatch=bool(row["rewatch"]),
-        tags=tuple(row["tags"].split(",")) if row["tags"] else (),
-    )
 
 
 def delete_diary_entry(conn: sqlite3.Connection, entry_id: int) -> bool:

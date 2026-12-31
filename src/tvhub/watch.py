@@ -3,7 +3,7 @@
 import sqlite3
 from dataclasses import dataclass
 
-from . import library, play_session
+from . import diary_entry, library, play_session
 from .models import LogRequest
 
 
@@ -41,6 +41,6 @@ def record_watch(
 def _write_diary_entry(conn: sqlite3.Connection, film_id: int, req: LogRequest) -> int:
     previous = library.latest_diary_entry(conn, film_id) if req.rewatch else None
     if previous is not None:
-        library.update_diary_entry(conn, previous["id"], req)
+        diary_entry.update(conn, previous["id"], req)
         return previous["id"]
-    return library.insert_diary_entry(conn, film_id, req, "app")
+    return diary_entry.insert(conn, film_id, req, "app")

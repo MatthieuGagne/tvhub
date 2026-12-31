@@ -3,13 +3,13 @@
 import argparse
 from datetime import date
 
-from .. import wiring
+from .. import diary_entry, wiring
 from ..config import Config
 from ..models import check_rating
 from ..schemas import DiaryEntry
 from .common import (
     add_film_refs, add_log_options, add_yes, log_request, require_yes,
-    resolve_cli_ref, split_tags, year_str,
+    resolve_cli_ref, year_str,
 )
 
 
@@ -94,7 +94,7 @@ def _edit(config: Config, args: argparse.Namespace) -> None:
     if args.clear_review or args.review is not None:
         changes["review"] = args.review
     if args.tags is not None:
-        changes["tags"] = split_tags(args.tags)
+        changes["tags"] = diary_entry.parse_tags(args.tags)
     if args.liked is not None:
         changes["liked"] = args.liked
     if args.rewatch is not None:
