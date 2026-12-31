@@ -3,11 +3,24 @@ from tvhub.cli import main
 from tvhub.library import ItemRow
 
 
-def _item(conn, position, title, year, score, source, reason) -> ItemRow:
-    film_id = identity.find_or_create(conn, title=title, year=year, tmdb_id=100 + position)
+def _item(conn, tmdb_id, position, title, year, score, source, reason) -> ItemRow:
     return ItemRow(
-        position, film_id, title, year, None, None, source, score,
-        None, None, reason, None, None, None, None, None,
+        position=position,
+        film_id=identity.find_or_create(conn, title=title, year=year, tmdb_id=tmdb_id),
+        title=title,
+        year=year,
+        poster_url=None,
+        available=None,
+        source=source,
+        score=score,
+        pool_score=None,
+        llm_confidence=None,
+        reason=reason,
+        slot=None,
+        taste_score=None,
+        vote_average=None,
+        vote_count=None,
+        ranker_fit=None,
     )
 
 
@@ -27,18 +40,17 @@ def _config(tmp_path, seed=None):
 
 def _seed(conn) -> None:
     old = library.create_recommendation_batch(conn, "2026-12-01T00:00:00+00:00", None)
-    library.add_recommendation_items(conn, old, [_item(conn, 0, "Later", 1999, 6.0, "tmdb", "")])
+    later = _item(conn, 103, 0, "Later", 1999, 6.0, "tmdb", "")
+    library.add_recommendation_items(conn, old, [later])
     library.finish_recommendation_batch(conn, old, "ok")
     later_id = library.recommendation_items(conn, old)[0]["id"]
     library.set_recommendation_feedback(conn, later_id, "not_seen", "2026-12-02T00:00:00+00:00")
-    library.upsert_recommendation_exclusion(
-        conn, library.get_recommendation_item(conn, later_id)["film_id"], "not_seen", "2026-12-02T00:00:00+00:00"
-    )
+    library.upsert_recommendation_exclusion(conn, later.film_id, "not_seen", "2026-12-02T00:00:00+00:00")
 
     ok = library.create_recommendation_batch(conn, "2026-12-10T00:00:00+00:00", None)
     library.add_recommendation_items(conn, ok, [
-        _item(conn, 0, "Alpha", 2000, 8.5, "llm", "fits taste"),
-        _item(conn, 1, "Beta", None, 7.0, "both", ""),
+        _item(conn, 101, 0, "Alpha", 2000, 8.5, "llm", "fits taste"),
+        _item(conn, 102, 1, "Beta", None, 7.0, "both", ""),
     ])
     library.finish_recommendation_batch(conn, ok, "ok")
 
