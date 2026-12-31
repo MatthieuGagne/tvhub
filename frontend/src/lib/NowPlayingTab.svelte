@@ -4,6 +4,7 @@
   import { FilmSearch, filmByTmdb } from './films.svelte';
   import { filmOpenFromSession, type FilmOpen } from './filmOrigin';
   import FilmCard from './FilmCard.svelte';
+  import FilmSearchForm from './FilmSearchForm.svelte';
   import { metaLine } from './filmCard';
   import LogForm from './LogForm.svelte';
   import { clock, clockTime, statusLabel } from './nowPlaying';
@@ -175,29 +176,15 @@
     {:else}
       <p class="muted">Match the film playing on the TV so you can log it when it ends.</p>
       {#if v.open}<p class="muted">Matching a film closes {v.open.title} as Didn't finish.</p>{/if}
-      <form class="find-form" onsubmit={submitSearch} novalidate>
-        <div class="row">
-          <input class="grow" placeholder="Which film is playing?" bind:value={search.query} enterkeyhint="search" oninput={() => (search.queryError = null)} />
-          {#if search.query}<button type="button" class="clear" aria-label="Clear search" onclick={() => search.clearQuery()}>×</button>{/if}
-        </div>
-        <div class="row">
+      <FilmSearchForm search={search} placeholder="Which film is playing?" formClass="find-form" onsubmit={submitSearch}>
+        {#snippet actions()}
           <button class="primary" type="submit" disabled={busy || search.searching}>Find</button>
           <button type="button" onclick={closeMatch}>Cancel</button>
-        </div>
-      </form>
-      {#if search.queryError}<p class="error">{search.queryError}</p>{/if}
-      {#if search.error}<p class="error">{search.error}</p>{/if}
-      {#if search.results.items !== null}
-        {#if search.results.items.length === 0}
-          <p class="muted">No films found</p>
-        {:else}
-          <div class="list">
-            {#each search.results.items as hit (hit.tmdb_id)}
-              <FilmCard title={hit.title} year={hit.year} posterUrl={hit.poster_url} disabled={busy || search.searching} onclick={() => attach(hit)} />
-            {/each}
-          </div>
-        {/if}
-      {/if}
+        {/snippet}
+        {#snippet hit(hit)}
+          <FilmCard title={hit.title} year={hit.year} posterUrl={hit.poster_url} disabled={busy || search.searching} onclick={() => attach(hit)} />
+        {/snippet}
+      </FilmSearchForm>
     {/if}
   </div>
 {/if}
@@ -208,6 +195,4 @@
   .lib { display: block; font-size: 0.85rem; }
   .poster { width: 64px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 4px; }
   progress { width: 100%; height: 6px; accent-color: var(--accent); }
-  .clear { padding: 0 0.5rem; flex-shrink: 0; }
-  .find-form { display: grid; gap: 0.5rem; min-width: 0; }
 </style>
