@@ -10,10 +10,11 @@
      localStorage over the WebView DevTools protocol, then checks the backend
      answers with that token and the app reports the TV connected.
 
-  If the TV does not answer, the script warns and skips only that TV check: it
-  still installs the APK, injects the settings and checks the backend, which
-  still fails the run when it does not answer. The app still gets the TV IP so
-  it connects once the TV is on.
+  The TV is woken first when it is off or in standby (see wake-tv.ps1). If it
+  still does not answer after that, the script warns and skips only that TV
+  check: it still installs the APK, injects the settings and checks the backend,
+  which still fails the run when it does not answer. The app still gets the TV
+  IP so it connects once the TV is on.
 
   Step 4 needs a userdebug system image (Google APIs, not Google Play): those
   expose DevTools for every WebView, release builds included.
@@ -132,9 +133,12 @@ if (-not $TvIp) {
 }
 . (Join-Path $PSScriptRoot 'emulator-tv.ps1')
 Step "Checking the TV at $TvIp"
-$tvUnreachable = $false
+# Wake the TV if it is off or in standby; a TV already on is left alone. This
+# also saves its MAC so a later run can wake it from a cold start.
+& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'wake-tv.ps1') -TvIp $TvIp
 $info = Test-TvConnection $TvIp
-if ($info) {
+$tvUnreachable = $false
+if ($info -and (Test-TvOn $info)) {
   $tvName = Get-TvName $info $TvIp
   Write-Host "    $tvName"
 } else {
