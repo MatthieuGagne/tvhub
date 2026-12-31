@@ -32,17 +32,22 @@ $ConfigPath = Join-Path $tmp 'config.toml'
 
 # --- fakes ----------------------------------------------------------------
 
-$script:InnerXml = ''            # device-info inner XML; '' means "no answer"
-$script:PowerOnIps = @()         # each Send-PowerOn target URI
-$script:WolArgs = @()            # each Send-Wol {Mac, Ip}
-$script:WolWakes = $true         # whether a WoL brings the TV back
+# The TV's behaviour. $script:Answer is a scriptblock called with the 1-based
+# probe number and returning the device-info inner XML, or $null for "no answer".
+# PowerOn keypresses and WoL sends are recorded so the answer can react to them.
+$script:OnXml = '<power-mode>PowerOn</power-mode><network-type>wifi</network-type><wifi-mac>D8:31:34:AA:BB:CC</wifi-mac>'
+$script:StandbyXml = '<power-mode>DisplayOff</power-mode><network-type>wifi</network-type><wifi-mac>D8:31:34:AA:BB:CC</wifi-mac>'
+$script:PowerOnIps = @()
+$script:WolArgs = @()
+$script:ProbeCount = 0
+$script:Answer = $null
 $script:Now = [datetime]'2026-01-01T00:00:00'
 
 function Reset-Fakes {
-  $script:InnerXml = ''
   $script:PowerOnIps = @()
   $script:WolArgs = @()
-  $script:WolWakes = $true
+  $script:ProbeCount = 0
+  $script:Answer = $null
   $script:Now = [datetime]'2026-01-01T00:00:00'
   if (Test-Path $StatePath) { Remove-Item $StatePath }
   if (Test-Path $ConfigPath) { Remove-Item $ConfigPath }
@@ -50,13 +55,11 @@ function Reset-Fakes {
 
 function Invoke-WebRequest {
   param($Uri, [string]$Method = 'Get', $TimeoutSec)
-  if ($Method -eq 'Post' -and $Uri -match '/keypress/PowerOn$') {
-    $script:PowerOnIps += $Uri
-    $script:InnerXml = [regex]::Replace($script:InnerXml, '<power-mode>[^<]*</power-mode>', '<power-mode>PowerOn</power-mode>')
-    return
-  }
+  if ($Method -eq 'Post' -and $Uri -match '/keypress/PowerOn$') { $script:PowerOnIps += $Uri; return }
   if ($Uri -match '/query/device-info') {
-    if ($script:InnerXml) { return [pscustomobject]@{ Content = "<device-info>$($script:InnerXml)</device-info>" } }
+    $script:ProbeCount++
+    $inner = if ($script:Answer) { & $script:Answer $script:ProbeCount } else { $null }
+    if ($inner) { return [pscustomobject]@{ Content = "<device-info>$inner</device-info>" } }
     throw 'no answer'
   }
   throw "unexpected request: $Uri"
@@ -65,9 +68,6 @@ function Invoke-WebRequest {
 function Send-Wol {
   param([string]$Mac, [string]$Ip)
   $script:WolArgs += [pscustomobject]@{ Mac = $Mac; Ip = $Ip }
-  if ($script:WolWakes) {
-    $script:InnerXml = '<power-mode>DisplayOff</power-mode><network-type>wifi</network-type><wifi-mac>D8:31:34:AA:BB:CC</wifi-mac>'
-  }
 }
 
 function Get-Date { return $script:Now }
@@ -76,7 +76,7 @@ function Start-Sleep { param([int]$Milliseconds, [int]$Seconds = 0) $script:Now 
 # --- already on -----------------------------------------------------------
 
 Reset-Fakes
-$script:InnerXml = '<power-mode>PowerOn</power-mode><network-type>wifi</network-type><wifi-mac>D8:31:34:AA:BB:CC</wifi-mac>'
+$script:Answer = { param($n) $script:OnXml }
 $ok = Wake-Tv -TvIp '10.0.0.9' -StatePath $StatePath -ConfigPath $ConfigPath
 Assert-True $ok 'already on: Wake-Tv returns true'
 Assert-Equal $script:PowerOnIps.Count 0 'already on: no PowerOn keypress sent'
@@ -85,20 +85,58 @@ $saved = Get-Content $StatePath -Raw | ConvertFrom-Json
 Assert-Equal $saved.ip '10.0.0.9' 'already on: ip saved'
 Assert-Equal $saved.mac 'd8:31:34:aa:bb:cc' 'already on: mac saved, normalized'
 
-# --- standby --------------------------------------------------------------
+# --- standby (turns on straight after PowerOn) ----------------------------
 
 Reset-Fakes
-$script:InnerXml = '<power-mode>DisplayOff</power-mode><network-type>wifi</network-type><wifi-mac>D8:31:34:AA:BB:CC</wifi-mac>'
+$script:Answer = { param($n) if ($script:PowerOnIps.Count -gt 0) { $script:OnXml } else { $script:StandbyXml } }
 $ok = Wake-Tv -TvIp '10.0.0.9' -StatePath $StatePath -ConfigPath $ConfigPath
 Assert-True $ok 'standby: Wake-Tv returns true'
 Assert-Equal $script:PowerOnIps.Count 1 'standby: PowerOn sent once'
 Assert-Equal $script:WolArgs.Count 0 'standby: no Wake-on-LAN (network was up)'
 
-# --- asleep, then answers -------------------------------------------------
+# --- needs several polls to report on --------------------------------------
+
+Reset-Fakes
+$script:Answer = { param($n) if ($n -lt 4) { $script:StandbyXml } else { $script:OnXml } }
+$ok = Wake-Tv -TvIp '10.0.0.9' -StatePath $StatePath -ConfigPath $ConfigPath
+Assert-True $ok 'needs several polls: Wake-Tv returns true'
+Assert-True ($script:ProbeCount -ge 4) 'needs several polls: polled more than once'
+Assert-Equal $script:PowerOnIps.Count 1 'needs several polls: PowerOn sent once'
+
+# --- drops out briefly, then comes back ------------------------------------
+
+Reset-Fakes
+$script:Answer = { param($n) if ($n -eq 1) { $script:StandbyXml } elseif ($n -le 3) { $null } else { $script:OnXml } }
+$ok = Wake-Tv -TvIp '10.0.0.9' -StatePath $StatePath -ConfigPath $ConfigPath
+Assert-True $ok 'drops out then recovers: Wake-Tv returns true'
+Assert-Equal $script:PowerOnIps.Count 1 'drops out then recovers: PowerOn sent once'
+
+# --- never turns on --------------------------------------------------------
+
+Reset-Fakes
+$script:Answer = { param($n) $script:StandbyXml }
+$ok = Wake-Tv -TvIp '10.0.0.9' -StatePath $StatePath -ConfigPath $ConfigPath
+Assert-True (-not $ok) 'never turns on: Wake-Tv returns false'
+Assert-Equal $script:PowerOnIps.Count 1 'never turns on: PowerOn sent once'
+
+# --- final probe never answers (must not claim success) --------------------
+
+Reset-Fakes
+$script:Answer = { param($n) if ($n -eq 1) { $script:StandbyXml } else { $null } }
+$ok = Wake-Tv -TvIp '10.0.0.9' -StatePath $StatePath -ConfigPath $ConfigPath
+Assert-True (-not $ok) 'final probe silent: Wake-Tv returns false (no false success)'
+Assert-Equal $script:PowerOnIps.Count 1 'final probe silent: PowerOn sent once'
+
+# --- asleep, then answers --------------------------------------------------
 
 Reset-Fakes
 Save-TvState -Ip '10.0.0.9' -Mac 'd8:31:34:aa:bb:cc' -Path $StatePath
-$script:InnerXml = ''
+$script:Answer = {
+  param($n)
+  if ($script:WolArgs.Count -eq 0) { return $null }
+  if ($script:PowerOnIps.Count -eq 0) { return $script:StandbyXml }
+  return $script:OnXml
+}
 $ok = Wake-Tv -TvIp '10.0.0.9' -StatePath $StatePath -ConfigPath $ConfigPath
 Assert-True $ok 'asleep then answers: Wake-Tv returns true'
 Assert-Equal $script:WolArgs.Count 1 'asleep: Wake-on-LAN sent once'
@@ -106,26 +144,39 @@ Assert-Equal $script:WolArgs[0].Mac 'd8:31:34:aa:bb:cc' 'asleep: WoL uses the sa
 Assert-Equal $script:WolArgs[0].Ip '10.0.0.9' 'asleep: WoL targets the TV IP'
 Assert-Equal $script:PowerOnIps.Count 1 'asleep: PowerOn sent once it answered'
 
-# --- never answers --------------------------------------------------------
+# --- never answers ---------------------------------------------------------
 
 Reset-Fakes
-$script:WolWakes = $false
 Save-TvState -Ip '10.0.0.9' -Mac 'd8:31:34:aa:bb:cc' -Path $StatePath
-$script:InnerXml = ''
+$script:Answer = { param($n) $null }
 $ok = Wake-Tv -TvIp '10.0.0.9' -StatePath $StatePath -ConfigPath $ConfigPath
 Assert-True (-not $ok) 'never answers: Wake-Tv returns false'
 Assert-Equal $script:WolArgs.Count 1 'never answers: WoL still sent'
 Assert-Equal $script:PowerOnIps.Count 0 'never answers: no PowerOn'
 
-# --- MAC unknown ----------------------------------------------------------
+# --- MAC unknown -----------------------------------------------------------
 
 Reset-Fakes
-$script:InnerXml = ''
+$script:Answer = { param($n) $null }
 $ok = Wake-Tv -TvIp '10.0.0.9' -StatePath $StatePath -ConfigPath $ConfigPath
 Assert-True (-not $ok) 'MAC unknown: Wake-Tv returns false'
 Assert-Equal $script:WolArgs.Count 0 'MAC unknown: no Wake-on-LAN without a MAC'
 
-# --- address lookup order -------------------------------------------------
+# --- -TvMac normalized and validated ---------------------------------------
+
+Reset-Fakes
+$script:Answer = { param($n) $null }
+$ok = Wake-Tv -TvIp '10.0.0.9' -TvMac 'D8-31-34-AA-BB-CC' -StatePath $StatePath -ConfigPath $ConfigPath
+Assert-Equal $script:WolArgs.Count 1 '-TvMac normalized: WoL sent once'
+Assert-Equal $script:WolArgs[0].Mac 'd8:31:34:aa:bb:cc' '-TvMac normalized: MAC passed to WoL in colon form'
+
+Reset-Fakes
+$script:Answer = { param($n) $null }
+$ok = Wake-Tv -TvIp '10.0.0.9' -TvMac 'not-a-mac' -StatePath $StatePath -ConfigPath $ConfigPath
+Assert-True (-not $ok) 'invalid -TvMac: Wake-Tv returns false'
+Assert-Equal $script:WolArgs.Count 0 'invalid -TvMac: no Wake-on-LAN sent'
+
+# --- address lookup order --------------------------------------------------
 
 Reset-Fakes
 Set-Content -Path $ConfigPath -Value 'tv_ip = "10.0.0.1"'
@@ -146,12 +197,26 @@ Assert-Equal $r.Mac 'ff:ee:dd:cc:bb:aa' 'lookup: -TvMac wins'
 $r = Resolve-TvConfig -StatePath $StatePath -ConfigPath (Join-Path $tmp 'missing.toml')
 Assert-Equal $r.Mac 'd8:31:34:aa:bb:cc' 'lookup: mac from state file'
 
-# --- MAC field (devices.ts macFrom) ---------------------------------------
+# --- MAC field (devices.ts macFrom) ----------------------------------------
 
 Assert-Equal (Get-TvMac ([xml]'<device-info><network-type>wifi</network-type><wifi-mac>D8:31:34:AA:BB:CC</wifi-mac></device-info>')) 'd8:31:34:aa:bb:cc' 'mac: wifi-mac when network-type is wifi'
 Assert-Equal (Get-TvMac ([xml]'<device-info><network-type>ethernet</network-type><ethernet-mac>00-11-22-33-44-55</ethernet-mac><wifi-mac>D8:31:34:AA:BB:CC</wifi-mac></device-info>')) '00:11:22:33:44:55' 'mac: ethernet-mac when network-type is ethernet'
 Assert-Equal (Get-TvMac ([xml]'<device-info><wifi-mac>D8:31:34:AA:BB:CC</wifi-mac></device-info>')) 'd8:31:34:aa:bb:cc' 'mac: falls back to wifi-mac'
 Assert-Equal (Get-TvMac ([xml]'<device-info><wifi-mac>garbage</wifi-mac></device-info>')) '' 'mac: invalid MAC rejected'
+
+# --- magic packet (wol.ts magicPacket) -------------------------------------
+
+$pkt = Get-MagicPacket 'd8:31:34:aa:bb:cc'
+Assert-Equal $pkt.Length 102 'packet: 102 bytes'
+$prefixOk = $true
+for ($i = 0; $i -lt 6; $i++) { if ($pkt[$i] -ne 0xFF) { $prefixOk = $false } }
+Assert-True $prefixOk 'packet: first six bytes are 0xFF'
+$macBytes = @(0xD8, 0x31, 0x34, 0xAA, 0xBB, 0xCC)
+$bodyOk = $true
+for ($i = 0; $i -lt 16; $i++) {
+  for ($j = 0; $j -lt 6; $j++) { if ($pkt[6 + ($i * 6) + $j] -ne $macBytes[$j]) { $bodyOk = $false } }
+}
+Assert-True $bodyOk 'packet: MAC repeated 16 times'
 
 if ($script:Failures.Count -gt 0) {
   Write-Host "FAILED: $($script:Failures.Count) assertion(s)." -ForegroundColor Red

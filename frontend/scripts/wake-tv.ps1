@@ -80,15 +80,22 @@ function Send-PowerOn {
   Invoke-WebRequest "http://${Ip}:8060/keypress/PowerOn" -Method Post -TimeoutSec 3 | Out-Null
 }
 
-# A Wake-on-LAN magic packet: six 0xFF bytes then the MAC sixteen times, sent to
-# the subnet broadcast, 255.255.255.255 and the TV itself (wol.ts `wakeTargets`),
-# three rounds apart as UDP is lossy (wol.ts `sendWake`).
-function Send-Wol {
-  param([string]$Mac, [string]$Ip)
+# The Wake-on-LAN magic packet: six 0xFF bytes then the MAC sixteen times
+# (wol.ts `magicPacket`). $Mac must be six colon-separated hex octets.
+function Get-MagicPacket {
+  param([string]$Mac)
   $bytes = @($Mac -split ':') | ForEach-Object { [Convert]::ToByte($_, 16) }
   $packet = New-Object 'System.Byte[]' 102
   for ($i = 0; $i -lt 6; $i++) { $packet[$i] = 0xFF }
   for ($i = 0; $i -lt 16; $i++) { [Array]::Copy($bytes, 0, $packet, 6 + ($i * 6), 6) }
+  return $packet
+}
+
+# Sends the magic packet to the subnet broadcast, 255.255.255.255 and the TV
+# itself (wol.ts `wakeTargets`), three rounds apart as UDP is lossy (wol.ts `sendWake`).
+function Send-Wol {
+  param([string]$Mac, [string]$Ip)
+  $packet = Get-MagicPacket $Mac
   $prefix = (($Ip -split '\.')[0..2] -join '.')
   $targets = @("$prefix.255", '255.255.255.255', $Ip)
   $udp = [Net.Sockets.UdpClient]::new()
@@ -129,7 +136,18 @@ function Wake-Tv {
     [string]$ConfigPath = (Join-Path $PSScriptRoot '../../config.toml')
   )
 
-  $cfg = Resolve-TvConfig -TvIp $TvIp -TvMac $TvMac -StatePath $StatePath -ConfigPath $ConfigPath
+  # A user-supplied MAC arrives in any accepted form; normalize it and reject
+  # anything that is not a MAC.
+  $mac = $TvMac
+  if ($mac) {
+    $mac = ConvertTo-Mac $mac
+    if (-not $mac) {
+      Write-Host "Invalid -TvMac '$TvMac': expected six hex octets (e.g. d8:31:34:aa:bb:cc)." -ForegroundColor Red
+      return $false
+    }
+  }
+
+  $cfg = Resolve-TvConfig -TvIp $TvIp -TvMac $mac -StatePath $StatePath -ConfigPath $ConfigPath
   if (-not $cfg.Ip) {
     Write-Host 'No TV IP: pass -TvIp, set tv_ip in config.toml, or turn the TV on once so its address is saved.' -ForegroundColor Red
     return $false
@@ -145,7 +163,7 @@ function Wake-Tv {
       }
     } else {
       if (-not $cfg.Mac) {
-        Write-Host 'No MAC address for the TV: turn it on once (while connected) so its address can be saved, then retry.' -ForegroundColor Red
+        Write-Host 'No MAC address for the TV: run the script once while the TV is on so its address can be saved, then retry.' -ForegroundColor Red
         return $false
       }
       Write-Host "    TV unreachable at $($cfg.Ip): sending Wake-on-LAN" -ForegroundColor Yellow
@@ -165,11 +183,21 @@ function Wake-Tv {
       Send-PowerOn $cfg.Ip
     }
 
-    # Check the TV reports it is on.
-    $info = Test-TvConnection $cfg.Ip
-    if ($info) { Save-TvState -Ip $cfg.Ip -Mac (Get-TvMac $info) -Path $StatePath }
-    if ($info -and -not (Test-TvOn $info)) {
-      Write-Host "The TV answered at $($cfg.Ip) but still reports '$(Get-TvPowerMode $info)' (not PowerOn)." -ForegroundColor Red
+    # Check the TV reports it is on. Poll up to 10 s for an answer that says
+    # PowerOn: a real TV can take a few seconds to change power-mode, or briefly
+    # stop answering. Success requires an answer, never a silent one.
+    $deadline = (Get-Date).AddSeconds(10)
+    $on = $false
+    while ((Get-Date) -lt $deadline) {
+      $info = Test-TvConnection $cfg.Ip
+      if ($info) {
+        Save-TvState -Ip $cfg.Ip -Mac (Get-TvMac $info) -Path $StatePath
+        if (Test-TvOn $info) { $on = $true; break }
+      }
+      Start-Sleep -Milliseconds 1000
+    }
+    if (-not $on) {
+      Write-Host "The TV did not report it is on at $($cfg.Ip) within 10 s." -ForegroundColor Red
       return $false
     }
     Write-Host "TV is on at $($cfg.Ip)." -ForegroundColor Green
