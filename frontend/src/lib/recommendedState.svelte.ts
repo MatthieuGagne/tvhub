@@ -51,7 +51,6 @@ class RecommendedStore {
   elapsed = $derived(this.startedAt === null ? '' : elapsedLabel(this.startedAt, this.now));
   rebuilding = $derived(this.building && (this.data?.items.length ?? 0) > 0);
 
-  #users = 0;
   /** Bumped on dispose so in-flight work knows the screen went away. */
   #gen = 0;
   /** True while a server-mutating action is in flight and the cache may not yet reflect it. */
@@ -61,29 +60,23 @@ class RecommendedStore {
 
   /** Mount one component; returns the cleanup for `onMount`. */
   start(): () => void {
-    if (this.#users++ === 0) {
-      // The screen was recreated on each mount before: start fresh from the cache, no stale UI.
-      this.error = null;
-      this.logging = null;
-      this.panel = null;
-      this.moodOpen = false;
-      this.moodPrompt = '';
-      this.moodOnce = false;
-      this.moodExpanded = false;
-      this.gaveUp = false;
-      this.data = recommendedCache.data;
-      const gen = this.#gen;
-      void this.#resume(gen);
-    }
-    return () => {
-      if (--this.#users > 0) return;
-      this.dispose();
-    };
+    // The screen was recreated on each mount before: start fresh from the cache, no stale UI.
+    this.error = null;
+    this.logging = null;
+    this.panel = null;
+    this.moodOpen = false;
+    this.moodPrompt = '';
+    this.moodOnce = false;
+    this.moodExpanded = false;
+    this.gaveUp = false;
+    this.data = recommendedCache.data;
+    const gen = this.#gen;
+    void this.#resume(gen);
+    return () => this.dispose();
   }
 
   /** Stops polling and in-flight work; the screen went away. Leaving must not write the cache or keep polling. */
   dispose() {
-    this.#users = 0;
     this.#gen++;
     this.busy = false;
     this.refreshStartedAt = null;
@@ -181,6 +174,8 @@ class RecommendedStore {
     }
   }
 
+  // Arrow fields: the component passes these three as bare callbacks (submit, ondone, onclick),
+  // so they bind `this`; the other methods are always called as recommended.method().
   submitLog = async (body: LogBody): Promise<LogResult> => {
     if (!this.logging) throw new Error('no film selected');
     this.#dirty = true;
