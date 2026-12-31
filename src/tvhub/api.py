@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import diary_entry
 from .core import Hub
 from .failures import CATALOGUE
 from .library import PlaylistSort
@@ -85,23 +86,28 @@ class LaunchCheckBody(BaseModel):
     link_source: str | None = None
 
 
-class LogBody(BaseModel):
+class _LogFields:
+    """The LogRequest conversion LogBody and FeedbackBody share. Each declares the fields itself:
+    annotations here would become pydantic fields and reorder the app's schema (ADR 0004)."""
+
+    def log_request(self, watched_date: date) -> LogRequest:
+        return LogRequest(
+            watched_date=watched_date,
+            rating=self.rating,
+            review=(self.review or "").strip() or None,
+            liked=self.liked,
+            rewatch=self.rewatch,
+            tags=diary_entry.clean_tags(self.tags),
+        )
+
+
+class LogBody(_LogFields, BaseModel):
     watched_date: date
     rating: float | None = Field(default=None, ge=0.5, le=5.0, multiple_of=0.5)
     review: str | None = None
     liked: bool = False
     rewatch: bool = False
     tags: list[str] = []
-
-    def to_request(self) -> LogRequest:
-        return LogRequest(
-            watched_date=self.watched_date,
-            rating=self.rating,
-            review=(self.review or "").strip() or None,
-            liked=self.liked,
-            rewatch=self.rewatch,
-            tags=tuple(t.strip() for t in self.tags if t.strip()),
-        )
 
 
 class FilmLogBody(LogBody):
@@ -147,7 +153,7 @@ class DeviceBody(BaseModel):
     model: str | None = None
 
 
-class FeedbackBody(BaseModel):
+class FeedbackBody(_LogFields, BaseModel):
     status: Literal["seen", "not_seen", "dismissed"]
     watched_date: date | None = None
     rating: float | None = Field(default=None, ge=0.5, le=5.0, multiple_of=0.5)
@@ -248,7 +254,7 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     def log_film(
         film_id: int, body: FilmLogBody, idempotency_key: str | None = Header(default=None)
     ) -> LogResult:
-        return hub.log_film(film_id, body.to_request(), session_id=body.session_id, key=idempotency_key)
+        return hub.log_film(film_id, body.log_request(body.watched_date), session_id=body.session_id, key=idempotency_key)
 
     @app.post("/api/sessions/{session_id}/close")
     def close(session_id: int, body: CloseBody) -> Session:
@@ -303,7 +309,7 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
 
     @app.patch("/api/diary/{entry_id}")
     def update_diary(entry_id: int, body: LogBody) -> DiaryEntry:
-        return hub.update_diary(entry_id, body.to_request())
+        return hub.update_diary(entry_id, body.log_request(body.watched_date))
 
     @app.delete("/api/diary/{entry_id}")
     def delete_diary(entry_id: int) -> DiaryDeleted:
@@ -349,16 +355,7 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
 
     @app.post("/api/recommendations/{item_id}/feedback")
     def recommendation_feedback(item_id: int, body: FeedbackBody) -> FeedbackResult:
-        req = None
-        if body.status == "seen":
-            req = LogRequest(
-                watched_date=body.watched_date or date.today(),
-                rating=body.rating,
-                review=(body.review or "").strip() or None,
-                liked=body.liked,
-                rewatch=body.rewatch,
-                tags=tuple(t.strip() for t in body.tags if t.strip()),
-            )
+        req = body.log_request(body.watched_date or date.today()) if body.status == "seen" else None
         return hub.recommendation_feedback(item_id, body.status, req)
 
     @app.post("/api/recommendations/{item_id}/reason")

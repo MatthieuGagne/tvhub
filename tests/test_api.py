@@ -10,7 +10,7 @@ from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from stub_toutv import FILMS as TOUTV_FILMS, SERIES as TOUTV_SERIES, StubTouTv
 from tvhub import db, diary_entry, identity, library, offers, play_session
-from tvhub.api import create_app
+from tvhub.api import FeedbackBody, LogBody, create_app
 from tvhub.core import Hub
 from tvhub.justwatch import JustWatchError, JustWatchMatch
 from tvhub.letterboxd import Letterboxd, LbdMissing
@@ -1422,3 +1422,11 @@ def test_diary_limit_clamped(tmp_path: Path) -> None:
     body = r0.json()
     assert len(body["items"]) == 1
     assert body["has_more"] is True
+
+
+def test_log_and_feedback_bodies_build_the_same_request() -> None:
+    fields = {"rating": 3.5, "review": "  ", "liked": True, "rewatch": True, "tags": [" a ", "", "b"]}
+    day = date(2026, 12, 20)
+    log = LogBody(watched_date=day, **fields).log_request(day)
+    feedback = FeedbackBody(status="seen", **fields).log_request(day)
+    assert log == feedback == LogRequest(day, rating=3.5, review=None, liked=True, rewatch=True, tags=("a", "b"))
