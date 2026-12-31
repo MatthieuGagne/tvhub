@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onDestroy } from 'svelte';
   import type { RecommendationItem } from './api';
   import ContinueWatching from './ContinueWatching.svelte';
   import LogForm from './LogForm.svelte';
@@ -14,7 +14,9 @@
 
   const today = () => new Date().toLocaleDateString('en-CA');
 
-  onMount(() => recommended.start());
+  // Start synchronously during init so the first render already has the reset fields (and no stale
+  // list flashes when the cache was cleared while the screen was closed); the cleanup runs on destroy.
+  onDestroy(recommended.start());
 </script>
 
 {#snippet card(item: RecommendationItem, inMaybeLater: boolean)}

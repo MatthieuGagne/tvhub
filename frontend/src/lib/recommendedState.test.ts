@@ -85,7 +85,7 @@ describe('recommended.load', () => {
 
     recommendedCache.data = null; // the tab switch already cleared it
     resolveLoad(recs({ items: [item] }));
-    await Promise.resolve();
+    await flushAsync();
 
     expect(recommended.data).toBeNull();
     expect(recommendedCache.data).toBeNull();
@@ -111,6 +111,17 @@ describe('recommended.refresh', () => {
     await recommended.refresh();
 
     expect(recommended.gaveUp).toBe(true);
+  });
+
+  it('a pull after giving up resumes waiting without starting another build', async () => {
+    waitUntilDoneMock.mockResolvedValue('done');
+    recommended.data = recs({ status: 'running', items: [] });
+    recommended.gaveUp = true;
+
+    await recommended.refresh();
+
+    expect(apiMock.recommendationsRefresh).not.toHaveBeenCalled();
+    expect(waitUntilDoneMock).toHaveBeenCalledOnce();
   });
 
   it('does not poll after leaving while the refresh POST is in flight', async () => {
@@ -151,6 +162,17 @@ describe('recommended feedback and mood', () => {
     expect(apiMock.recommendationFeedback).toHaveBeenCalledWith(item.id, { status: 'dismissed' });
     expect(apiMock.recommendations).toHaveBeenCalled();
     expect(recommended.why?.item).toEqual(item);
+  });
+
+  it('mark(not_seen) posts feedback and reloads without asking why', async () => {
+    apiMock.recommendationFeedback.mockResolvedValue({});
+    apiMock.recommendations.mockResolvedValue(recs({}));
+
+    await recommended.mark(item, 'not_seen');
+
+    expect(apiMock.recommendationFeedback).toHaveBeenCalledWith(item.id, { status: 'not_seen' });
+    expect(apiMock.recommendations).toHaveBeenCalled();
+    expect(recommended.why).toBeNull();
   });
 
   it('mark does not reload or ask why after leaving mid-feedback', async () => {
@@ -229,6 +251,19 @@ describe('recommended feedback and mood', () => {
     expect(apiMock.recommendationReason).toHaveBeenCalledWith(item.id, 'known');
     expect(recommended.why).toBeNull();
   });
+
+  it('the why prompt clears itself after 6 seconds', () => {
+    vi.useFakeTimers();
+    try {
+      recommended.askWhy(item);
+      expect(recommended.why?.item).toEqual(item);
+
+      vi.advanceTimersByTime(6000);
+      expect(recommended.why).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('recommended logging (passed as callbacks)', () => {
@@ -275,6 +310,15 @@ describe('recommended menu', () => {
     const outList = recommended.menuFor(item, false).map((m) => m.label);
     expect(inList).not.toContain('Maybe later');
     expect(outList).toContain('Maybe later');
+  });
+
+  it('the Add to playlist action opens the playlist panel', () => {
+    const [add] = recommended.menuFor(item, false);
+    expect(add.label).toBe('Add to playlist');
+
+    add.action();
+
+    expect(recommended.panel).toEqual({ itemId: item.id, kind: 'playlist' });
   });
 });
 
@@ -327,6 +371,18 @@ describe('recommended screen lifecycle', () => {
     await flushAsync();
 
     expect(recommended.error).toBeNull();
+  });
+
+  it('refreshes the elapsed clock immediately when resuming a running build', () => {
+    recommended.now = 0; // stale from before leaving
+    recommendedCache.data = recs({ status: 'running', items: [], running_since: '2026-06-01T11:55:00Z' });
+    apiMock.recommendations.mockResolvedValue(recs({ status: 'running', items: [] }));
+
+    const stop = recommended.start();
+
+    expect(recommended.now).toBeGreaterThan(0); // updated for the first frame, not the stale 0
+
+    stop();
   });
 });
 

@@ -53,7 +53,8 @@ class RecommendedStore {
 
   /** Bumped on dispose so in-flight work knows the screen went away. */
   #gen = 0;
-  /** True while a server-mutating action is in flight and the cache may not yet reflect it. */
+  /** True while a server-mutating action is in flight and the cache may not yet reflect it. Not cleared
+   *  on a failed request: the server may still have applied it, so a later mount fetching fresh is safest. */
   #dirty = false;
   #nowTimer: ReturnType<typeof setInterval> | undefined;
   #whyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -70,6 +71,8 @@ class RecommendedStore {
     this.moodExpanded = false;
     this.gaveUp = false;
     this.data = recommendedCache.data;
+    // Refresh the elapsed clock and ticker before the first render when a build is already running.
+    this.#syncNow();
     const gen = this.#gen;
     void this.#resume(gen);
     return () => this.dispose();
