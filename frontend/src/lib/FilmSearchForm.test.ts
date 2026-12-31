@@ -96,6 +96,24 @@ describe('FilmSearchForm', () => {
     expect(document.body.querySelector('.list')).toBeNull();
   });
 
+  it('wraps the empty state in a card when the form is a card (Lookup)', () => {
+    const search = new FilmSearch();
+    search.restore({ query: 'dune', results: [], resultsHasMore: false, resultsQuery: 'dune' });
+    render(search);
+    const empty = [...document.body.querySelectorAll('p.muted')].find((p) => p.textContent === 'No films found');
+    expect(empty).toBeDefined();
+    expect(empty!.parentElement?.classList.contains('card')).toBe(true);
+  });
+
+  it('leaves the empty state as a bare paragraph in a nested form (Now Playing)', () => {
+    const search = new FilmSearch();
+    search.restore({ query: 'dune', results: [], resultsHasMore: false, resultsQuery: 'dune' });
+    render(search, { formClass: 'find-form' });
+    const empty = [...document.body.querySelectorAll('p.muted')].find((p) => p.textContent === 'No films found');
+    expect(empty).toBeDefined();
+    expect(empty!.closest('.card')).toBeNull();
+  });
+
   it('renders each result through the hit snippet', () => {
     const search = new FilmSearch();
     search.restore({ query: 'dune', results: [hit(1, 'Dune'), hit(2, 'Dune Part Two')], resultsHasMore: false, resultsQuery: 'dune' });

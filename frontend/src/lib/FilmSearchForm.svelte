@@ -33,6 +33,9 @@
     /** Optional loading state while the first page is fetching. */
     loading?: Snippet;
   } = $props();
+
+  /** A card form is standalone, so its empty state gets its own card; a nested form does not. */
+  const card = $derived(formClass === 'card');
 </script>
 
 <form class={formClass} onsubmit={onsubmit} novalidate>
@@ -58,7 +61,11 @@
 {#if !hideResults}
   {#if search.results.items !== null}
     {#if search.results.items.length === 0}
-      <p class="muted" class:stale>No films found</p>
+      {#if card}
+        <div class="card" class:stale><p class="muted">No films found</p></div>
+      {:else}
+        <p class="muted">No films found</p>
+      {/if}
     {:else}
       <div class="list" class:stale>
         {#each search.results.items as result (result.tmdb_id)}
