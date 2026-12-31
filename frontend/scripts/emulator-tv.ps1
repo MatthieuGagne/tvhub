@@ -17,3 +17,16 @@ function Get-TvName {
   $d = $Info.'device-info'
   return @($d.'user-device-name', $d.'friendly-device-name', $d.'model-name', $TvIp) | Where-Object { $_ } | Select-Object -First 1
 }
+
+# The TV's power-mode from device-info, or '' when the field is absent.
+function Get-TvPowerMode {
+  param([System.Xml.XmlDocument]$Info)
+  return [string]$Info.'device-info'.'power-mode'
+}
+
+# True when the TV reports it is on (power-mode PowerOn, or no power-mode field).
+function Test-TvOn {
+  param([System.Xml.XmlDocument]$Info)
+  $mode = Get-TvPowerMode $Info
+  return (-not $mode -or $mode -eq 'PowerOn')
+}
