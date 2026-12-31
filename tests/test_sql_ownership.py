@@ -7,7 +7,7 @@ PACKAGE = Path(__file__).resolve().parents[1] / "src" / "tvhub"
 
 # Modules allowed to run SQL: the shared layers, and concepts that own their tables.
 OWNERS = {
-    "db.py", "library.py", "identity.py", "idempotency.py", "offers.py", "play_session.py", "syncstate.py",
+    "db.py", "diary_entry.py", "library.py", "identity.py", "idempotency.py", "offers.py", "play_session.py", "syncstate.py",
     "reco/artifacts.py",
 }
 
