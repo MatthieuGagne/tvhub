@@ -44,6 +44,17 @@ def test_offer_target_urls_first_offer_wins() -> None:
     assert offer_target_urls([first, second]) == {"tubi": "https://tubitv.com/movies/111"}
 
 
+def test_offer_target_urls_skips_resold_channels() -> None:
+    crave_channel = StreamOffer("amazoncrave", "Crave Amazon Channel", "https://app.primevideo.com/detail?gti=amzn1.dv.gti.x")
+    assert offer_target_urls([crave_channel]) == {}  # resold channel opens Prime, not the Crave app
+
+
+def test_offer_target_urls_own_service_wins_over_resold_channel() -> None:
+    crave_channel = StreamOffer("amazoncrave", "Crave Amazon Channel", "https://app.primevideo.com/detail?gti=amzn1.dv.gti.x")
+    crave_own = StreamOffer("crave", "Crave", "https://www.crave.ca/en/movie/inland-empire")
+    assert offer_target_urls([crave_channel, crave_own]) == {"crave": "https://www.crave.ca/en/movie/inland-empire"}
+
+
 def test_links_from_offers_extracts_tubi_id_and_ignores_unknown_services() -> None:
     assert links_from_offers([NETFLIX, PRIME, TUBI]) == {"tubi": ("675222", "movie"), "prime": (PRIME_GTI, "movie")}
 

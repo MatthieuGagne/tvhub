@@ -46,10 +46,15 @@ describe('nowPlayingStore.tvDown', () => {
     expect(nowPlaying.tvDown).toBe(true);
   });
 
-  it('invalidateTv clears the status', () => {
-    nowPlaying.tvStatus = 'unreachable';
-    nowPlaying.invalidateTv();
+  it('after a resume (invalidateTv), the first probe commits immediately', async () => {
+    isNativeMock.mockReturnValue(true);
+    nowPlaying.tvStatus = 'connected';
+    nowPlaying.invalidateTv(); // resume: drop the stale status before the fresh check answers
     expect(nowPlaying.tvStatus).toBeNull();
+    tvMock.status.mockResolvedValue('unreachable');
+    await nowPlaying.pollTv();
+    // No two-probe hold after an invalidate: "Open on phone" appears on the first answer when really away.
+    expect(nowPlaying.tvStatus).toBe('unreachable');
   });
 
   it('holds a reachable status for one poll before flipping to unreachable', async () => {

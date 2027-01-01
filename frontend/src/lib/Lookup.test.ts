@@ -282,4 +282,24 @@ describe('Lookup open on phone', () => {
     expect([...document.body.querySelectorAll('button')].some((b) => /play on prime video/i.test(b.textContent ?? ''))).toBe(true);
     expect([...document.body.querySelectorAll('button')].some((b) => /open on phone/i.test(b.textContent ?? ''))).toBe(false);
   });
+
+  it('when unreachable, a plan without a target_url keeps the disabled TV button', async () => {
+    vi.spyOn(api, 'playlists').mockResolvedValue([]);
+    vi.spyOn(api, 'film').mockResolvedValue({
+      ...baseDetail,
+      plans: [{ ...primePlan, service_id: 'appletv', service_name: 'Apple TV', target_url: null }],
+    });
+    isNativeMock.mockReturnValue(true);
+    nowPlaying.tvStatus = 'unreachable';
+    await lookup.refreshFilm(lookup.openFilm(filmOpenFromHit(hit), { kind: 'results' }));
+    const component = mountFilm();
+    destroy = () => unmount(component);
+    flushSync();
+
+    // No "Open on phone" (no URL), and the TV button is shown but disabled (TV down).
+    expect([...document.body.querySelectorAll('button')].some((b) => /open on phone/i.test(b.textContent ?? ''))).toBe(false);
+    const tvButton = [...document.body.querySelectorAll('button')].find((b) => /play on apple tv/i.test(b.textContent ?? ''));
+    expect(tvButton).toBeTruthy();
+    expect(tvButton!.disabled).toBe(true);
+  });
 });
