@@ -4,6 +4,9 @@ tv_ip = "192.168.1.100"
 host = "0.0.0.0"
 port = 8765
 db_path = "data/tvhub.db"
+# Let this PC's own browser (http://localhost:8765) sign in without pasting the API token. A random
+# session secret is kept in the data directory, never TVHUB_API_TOKEN. Keep false on Cloud Run.
+local_session = true
 # lbd executable name or full path
 lbd = "lbd"
 # Python of lbd's pipx environment, used to edit and delete Letterboxd diary entries.
