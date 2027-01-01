@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sqlite3
@@ -48,7 +49,7 @@ from .resolver import (
 )
 from .pluto import Pluto
 from .roku import Roku, RokuControlDisabled, RokuError, RokuUnreachable
-from .wake import WAKE_POLL_S, WAKE_TIMEOUT_S, mac_from_device_info, send_wake
+from .wake import WAKE_POLL_S, WAKE_TIMEOUT_S, mac_from_device_info, normalize_mac, send_wake
 from .schemas import (
     Added,
     CurrentSessions,
@@ -205,6 +206,9 @@ class Hub:
         self.tv_mac = settings.tv_mac
         self.mac_file = settings.mac_file
         self._wake_lock = threading.Lock()
+        self._mac_cache: str | None = None
+        self._mac_loaded = False
+        self._wake_error: str | None = None
         self.toutv = providers.toutv
         self.pluto = providers.pluto
         self.tmdb = providers.tmdb
@@ -1141,38 +1145,59 @@ class Hub:
         if self.remote:
             return "remote"
         try:
-            self.roku().device_info()
+            info = self.roku().device_info()
+            # Learning the MAC on a read is a cache fill (ADR 0006 allows TMDB/Offers/metadata caches), not
+            # a user-state change; it only writes the file when the value actually changed.
+            self._learn_mac(info)
         except RokuControlDisabled:
             return "control_disabled"
         except RokuError:
             return "unreachable"
-        return "connected"
+        # The same rule as the phone (tv.ts nativeStatus): any power-mode other than PowerOn is standby.
+        mode = info.get("power-mode")
+        return "standby" if mode and mode != "PowerOn" else "connected"
 
     # --- wake ------------------------------------------------------------------
 
     def tv_wakeable(self, status: str | None = None) -> bool:
-        """Whether the server can wake the TV: direct mode, and reachable now or a known MAC for WoL."""
+        """Whether the server can wake the TV: reachable now (PowerOn alone), or a known MAC for WoL."""
         if self.remote:
             return False
         status = status if status is not None else self.tv_status()
-        return status == "connected" or self._known_mac() is not None
+        return status in ("connected", "standby") or self._known_mac() is not None
 
     def _known_mac(self) -> str | None:
-        """The TV's MAC for Wake-on-LAN: the configured override, else the last one learned and persisted."""
+        """The TV's MAC for Wake-on-LAN: the configured override, else the one learned for this tv_ip."""
         if self.tv_mac:
             return self.tv_mac
-        try:
-            return self.mac_file.read_text(encoding="utf-8").strip() or None
-        except OSError:
-            return None
+        return self._saved_mac()
 
-    def _remember_mac(self, info: dict[str, str]) -> None:
+    def _saved_mac(self) -> str | None:
+        if self._mac_loaded:
+            return self._mac_cache
+        self._mac_loaded = True
+        self._mac_cache = self._read_saved_mac()
+        return self._mac_cache
+
+    def _read_saved_mac(self) -> str | None:
+        try:
+            data = json.loads(self.mac_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        # A MAC belongs to the IP it was saved with (wake-tv.ps1): ignore it once tv_ip changes.
+        if data.get("ip") != self.tv_ip:
+            return None
+        return normalize_mac(data.get("mac"))
+
+    def _learn_mac(self, info: dict[str, str]) -> None:
         mac = mac_from_device_info(info)
-        if not mac:
+        if not mac or mac == self._known_mac():
             return
+        self._mac_cache = mac
+        self._mac_loaded = True
         try:
             self.mac_file.parent.mkdir(parents=True, exist_ok=True)
-            self.mac_file.write_text(mac + "\n", encoding="utf-8")
+            self.mac_file.write_text(json.dumps({"ip": self.tv_ip, "mac": mac}) + "\n", encoding="utf-8")
         except OSError:
             pass
 
@@ -1186,10 +1211,19 @@ class Hub:
         """Whether a wake is currently in flight."""
         return self._wake_lock.locked()
 
+    def wake_error(self) -> str | None:
+        """The last wake's failure reason, surfaced to the browser via health; None after a success or start."""
+        return self._wake_error
+
     def run_wake(self) -> None:
         """The background wake: turn the screen on, or Wake-on-LAN when the network is asleep too."""
+        self._wake_error = None
         try:
             self._wake_once()
+        except RokuError as e:
+            self._wake_error = str(e)
+        except Exception as e:  # a background wake must not lose its failure
+            self._wake_error = str(e)
         finally:
             self._wake_lock.release()
 
@@ -1197,7 +1231,7 @@ class Hub:
         roku = self.roku()
         try:
             info = roku.device_info()
-            self._remember_mac(info)
+            self._learn_mac(info)
             roku.keypress("PowerOn")  # screen off but answering, or already on: no WoL needed
             return
         except RokuControlDisabled:
@@ -1217,7 +1251,7 @@ class Hub:
             self.sleep(WAKE_POLL_S)
             try:
                 info = self.roku().device_info()
-                self._remember_mac(info)
+                self._learn_mac(info)
                 self.roku().keypress("PowerOn")
                 return
             except RokuControlDisabled:

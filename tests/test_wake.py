@@ -98,7 +98,7 @@ def test_wake_turns_on_a_reachable_tv_and_remembers_its_mac(tmp_path: Path) -> N
     assert hub.begin_wake()
     hub.run_wake()
     assert ("POST", "/keypress/PowerOn") in fake.calls
-    assert (tmp_path / "tvhub.tv-mac").read_text(encoding="utf-8").strip() == "11:22:33:44:55:66"
+    assert hub._known_mac() == "11:22:33:44:55:66"
 
 
 def test_wake_uses_wol_when_unreachable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -128,9 +128,8 @@ def test_wake_without_a_known_mac_is_a_clear_error(tmp_path: Path, monkeypatch: 
     calls: list[tuple] = []
     monkeypatch.setattr("tvhub.core.send_wake", lambda *a, **k: calls.append(a))
     hub.begin_wake()
-    with pytest.raises(RokuUnreachable) as exc:
-        hub.run_wake()
-    assert "MAC" in str(exc.value)
+    hub.run_wake()  # no MAC and the TV is off: the failure is stored, not raised
+    assert "MAC" in (hub.wake_error() or "")
     assert not calls
 
 
@@ -156,11 +155,52 @@ def test_tv_wakeable(tmp_path: Path) -> None:
     sleeps: list[float] = []
     hub = wake_hub(tmp_path, fake, sleeps=sleeps)
     assert hub.tv_wakeable("connected") is True
+    assert hub.tv_wakeable("standby") is True  # PowerOn alone is enough, no MAC needed
     assert hub.tv_wakeable("unreachable") is False  # reachable? no; MAC known? no
     hub.tv_mac = "11:22:33:44:55:66"
     assert hub.tv_wakeable("unreachable") is True  # a known MAC makes WoL possible
     remote = wake_hub(tmp_path, FakeRoku(), remote=True, sleeps=[])
     assert remote.tv_wakeable("connected") is False
+
+
+def test_tv_status_reports_standby_when_screen_off(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    fake.power_mode = "DisplayOff"
+    hub = wake_hub(tmp_path, fake, sleeps=[])
+    assert hub.tv_status() == "standby"
+    fake.power_mode = "PowerOn"
+    assert hub.tv_status() == "connected"
+
+
+def test_mac_learned_on_status_makes_unreachable_tv_wakeable(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    fake.network_type = "wifi"
+    fake.wifi_mac = "11:22:33:44:55:66"
+    hub = wake_hub(tmp_path, fake, sleeps=[])
+    assert hub.tv_status() == "connected"  # seen on: learns and remembers the MAC
+    fake.down = True
+    assert hub.tv_status() == "unreachable"
+    assert hub._known_mac() == "11:22:33:44:55:66"  # with no config tv_mac
+    assert hub.tv_wakeable("unreachable") is True
+
+
+def test_saved_mac_is_ignored_for_a_different_tv_ip(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    hub = wake_hub(tmp_path, fake, sleeps=[])
+    (tmp_path / "tvhub.tv-mac").write_text('{"ip": "10.0.0.9", "mac": "aa:bb:cc:dd:ee:ff"}', encoding="utf-8")
+    assert hub._known_mac() is None  # the MAC belongs to another IP
+
+
+def test_failed_wake_surfaces_error(tmp_path: Path) -> None:
+    fake = FakeRoku()
+    fake.down = True
+    hub = wake_hub(tmp_path, fake, sleeps=[])
+    hub.begin_wake()
+    hub.run_wake()  # no MAC and the TV is off: fails with a clear error
+    assert hub.wake_error() == (
+        "TV's MAC address is unknown: turn it on once with its remote while it answers, "
+        "or set tv_mac in config.toml"
+    )
 
 
 # --- the API ------------------------------------------------------------------
@@ -192,4 +232,4 @@ def test_wake_endpoint_refused_in_remote_mode(tmp_path: Path) -> None:
 def test_health_reports_wakeable_and_waking(tmp_path: Path) -> None:
     client = wake_client(tmp_path, FakeRoku())
     body = client.get("/api/health").json()
-    assert body == {"tv": "connected", "wakeable": True, "waking": False}
+    assert body == {"tv": "connected", "wakeable": True, "waking": False, "wake_error": None}

@@ -21,15 +21,17 @@ class NowPlayingStore {
   serverWakeable = $state(false);
   /** A wake is in flight on the server (browser). */
   serverWaking = $state(false);
+  /** The last wake's failure reason (browser), shown in the banner until the next wake. */
+  serverWakeError = $state<string | null>(null);
   /** Timestamp of the last successful status check, for the "Unknown, last checked …" label while offline. */
   lastChecked = $state<number | null>(null);
   /** The phone talks to the TV directly; the browser asks the backend. Either way a TV that can't be
-   *  controlled is down — the browser only ever reports the backend states, never standby/not_set. */
+   *  controlled is down — the browser reports connected / standby / unreachable / control_disabled. */
   tvDown = $derived(
     this.tvStatus !== null &&
     (isNative()
       ? this.tvStatus !== 'connected'
-      : this.tvStatus === 'unreachable' || this.tvStatus === 'control_disabled' || this.tvStatus === 'remote'),
+      : this.tvStatus === 'standby' || this.tvStatus === 'unreachable' || this.tvStatus === 'control_disabled' || this.tvStatus === 'remote'),
   );
   sessionsError = $state<string | null>(null);
   now = $state(Date.now());
@@ -76,6 +78,7 @@ class NowPlayingStore {
         this.tvStatus = health.tv;
         this.serverWakeable = health.wakeable;
         this.serverWaking = health.waking;
+        this.serverWakeError = health.wake_error ?? null;
       }
       this.statusError = null;
       this.lastChecked = Date.now();

@@ -304,7 +304,7 @@ def create_app(
     @app.get("/api/health")
     def health() -> Health:
         status = hub.tv_status()
-        return Health(tv=status, wakeable=hub.tv_wakeable(status), waking=hub.waking())
+        return Health(tv=status, wakeable=hub.tv_wakeable(status), waking=hub.waking(), wake_error=hub.wake_error())
 
     @app.get("/api/films")
     def film(

@@ -3055,6 +3055,7 @@
             "type": "string",
             "enum": [
               "connected",
+              "standby",
               "unreachable",
               "control_disabled",
               "remote"
@@ -3070,6 +3071,17 @@
             "type": "boolean",
             "title": "Waking",
             "default": false
+          },
+          "wake_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wake Error"
           }
         },
         "type": "object",

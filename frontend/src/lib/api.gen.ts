@@ -1050,7 +1050,7 @@ export interface components {
              * Tv
              * @enum {string}
              */
-            tv: "connected" | "unreachable" | "control_disabled" | "remote";
+            tv: "connected" | "standby" | "unreachable" | "control_disabled" | "remote";
             /**
              * Wakeable
              * @default false
@@ -1061,6 +1061,8 @@ export interface components {
              * @default false
              */
             waking: boolean;
+            /** Wake Error */
+            wake_error?: string | null;
         };
         /** KeyPressed */
         KeyPressed: {

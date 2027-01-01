@@ -30,6 +30,7 @@ describe('nowPlayingStore.tvDown', () => {
 
   it.each([
     ['connected', false],
+    ['standby', true],
     ['unreachable', true],
     ['control_disabled', true],
     ['remote', true],
@@ -51,7 +52,7 @@ describe('nowPlayingStore.tvDown', () => {
 
   it('browser pollTv records the server wake state', async () => {
     isNativeMock.mockReturnValue(false);
-    vi.mocked(api.health).mockResolvedValue({ tv: 'unreachable', wakeable: true, waking: true });
+    vi.mocked(api.health).mockResolvedValue({ tv: 'unreachable', wakeable: true, waking: true, wake_error: null });
     await nowPlaying.pollTv();
     expect(nowPlaying.tvStatus).toBe('unreachable');
     expect(nowPlaying.serverWakeable).toBe(true);

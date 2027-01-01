@@ -9,7 +9,7 @@ let destroy: (() => void) | null = null;
 const tvNow = { app: { id: 'netflix', name: 'Netflix' }, state: 'play', position_s: 0, duration_s: 0 };
 
 beforeEach(() => {
-  vi.spyOn(api, 'health').mockResolvedValue({ tv: 'connected', wakeable: true, waking: false });
+  vi.spyOn(api, 'health').mockResolvedValue({ tv: 'connected', wakeable: true, waking: false, wake_error: null });
   vi.spyOn(api, 'nowPlaying').mockResolvedValue(tvNow);
   vi.spyOn(api, 'currentSessions').mockResolvedValue({ open: null, continue_watching: [] });
   vi.spyOn(api, 'appIconUrl').mockReturnValue('');

@@ -49,23 +49,25 @@
   const downMessage = $derived(
     !tvDown
       ? null
-      : tvState === 'control_disabled'
-        ? MESSAGES.tv_control_disabled
-        : tvState === 'standby'
-          ? standbyWake
-            ? 'The TV is in standby. Tap to turn it on.'
-            : 'The TV is in standby. Press Power to turn it on.'
-          : tvState === 'unreachable'
+      : !isNative() && nowPlaying.serverWakeError && !nowPlaying.serverWaking
+        ? nowPlaying.serverWakeError
+        : tvState === 'control_disabled'
+          ? MESSAGES.tv_control_disabled
+          : tvState === 'standby'
             ? standbyWake
-              ? "The TV isn't answering. Tap to turn it on."
-              : isNative()
-                ? MESSAGES.tv_unreachable
-                : "The TV isn't answering. Turn it on once with its remote, or set tv_mac in config.toml."
-            : tvState === 'not_set'
-              ? 'No TV selected. Choose one in Settings.'
-              : tvState === 'remote'
-                ? MESSAGES.remote_mode
-                : MESSAGES.tv_unreachable,
+              ? 'The TV is in standby. Tap to turn it on.'
+              : 'The TV is in standby. Press Power to turn it on.'
+            : tvState === 'unreachable'
+              ? standbyWake
+                ? "The TV isn't answering. Tap to turn it on."
+                : isNative()
+                  ? MESSAGES.tv_unreachable
+                  : "The TV isn't answering. Turn it on once with its remote, or set tv_mac in config.toml."
+              : tvState === 'not_set'
+                ? 'No TV selected. Choose one in Settings.'
+                : tvState === 'remote'
+                  ? MESSAGES.remote_mode
+                  : MESSAGES.tv_unreachable,
   );
 
   let localWaking = $state(false);

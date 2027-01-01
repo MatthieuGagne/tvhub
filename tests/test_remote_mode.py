@@ -169,7 +169,7 @@ def test_token_required(remote_client) -> None:
     client, _ = remote_client
     assert client.get("/api/health").status_code == 401
     assert client.get("/api/health", headers={"Authorization": "Bearer nope"}).status_code == 401
-    assert client.get("/api/health", headers=AUTH).json() == {"tv": "remote", "wakeable": False, "waking": False}
+    assert client.get("/api/health", headers=AUTH).json() == {"tv": "remote", "wakeable": False, "waking": False, "wake_error": None}
 
 
 def test_no_token_configured_means_no_check(tmp_path: Path) -> None:
