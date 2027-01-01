@@ -1164,11 +1164,10 @@ class Hub:
 
     # --- wake ------------------------------------------------------------------
 
-    def tv_wakeable(self, status: str | None = None) -> bool:
+    def tv_wakeable(self, status: str) -> bool:
         """Whether the server can wake the TV: reachable now (PowerOn alone), or a known MAC for WoL."""
         if self.remote:
             return False
-        status = status if status is not None else self.tv_status()
         return status in ("connected", "standby") or self._known_mac() is not None
 
     def _known_mac(self) -> str | None:
@@ -1195,6 +1194,9 @@ class Hub:
         return normalize_mac(data.get("mac"))
 
     def _learn_mac(self, info: dict[str, str]) -> None:
+        # A configured override always wins in _known_mac, so nothing is ever learned (or written).
+        if self.tv_mac:
+            return
         mac = mac_from_device_info(info)
         if not mac or mac == self._known_mac():
             return
@@ -1225,24 +1227,26 @@ class Hub:
         self._wake_error = None
         try:
             self._wake_once()
-        except RokuError as e:
-            self._wake_error = str(e)
         except Exception as e:  # a background wake must not lose its failure
             self._wake_error = str(e)
         finally:
             self._wake_lock.release()
 
-    def _wake_once(self) -> None:
-        roku = self.roku()
+    def _power_on(self, roku: Roku) -> bool:
+        """Turn the screen on: learn the MAC, then PowerOn. False when the TV did not answer."""
         try:
-            info = roku.device_info()
-            self._learn_mac(info)
+            self._learn_mac(roku.device_info())
             roku.keypress("PowerOn")  # screen off but answering, or already on: no WoL needed
-            return
+            return True
         except RokuControlDisabled:
             raise
         except RokuError:
-            pass
+            return False
+
+    def _wake_once(self) -> None:
+        roku = self.roku()
+        if self._power_on(roku):
+            return
         mac = self._known_mac()
         if not mac:
             raise RokuUnreachable(
@@ -1254,13 +1258,6 @@ class Hub:
         send_wake(mac, self.tv_ip, sleep=self.sleep)
         for _ in range(int(WAKE_TIMEOUT_S / WAKE_POLL_S)):
             self.sleep(WAKE_POLL_S)
-            try:
-                info = self.roku().device_info()
-                self._learn_mac(info)
-                self.roku().keypress("PowerOn")
+            if self._power_on(roku):
                 return
-            except RokuControlDisabled:
-                raise
-            except RokuError:
-                continue
         raise RokuUnreachable("TV did not wake up")

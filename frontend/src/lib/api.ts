@@ -27,6 +27,7 @@ export type OpenSession = S['OpenSession'];
 export type CurrentSessions = S['CurrentSessions'];
 export type Health = S['Health'];
 export type TvState = S['Health']['tv'];
+export type WakeStarted = S['WakeStarted'];
 export type PostLaunch = S['PostLaunch'];
 export type EcpAction = S['EcpAction'];
 export type LaunchResult = S['LaunchResult'];
@@ -238,7 +239,7 @@ export const api = {
   appIconUrl: (id: string) => apiUrl(`/api/remote/apps/${encodeURIComponent(id)}/icon`),
   launchApp: (id: string) => call<{ app_id: string }>('POST', `/api/remote/apps/${encodeURIComponent(id)}/launch`),
   nowPlaying: () => call<NowPlaying>('GET', '/api/now-playing'),
-  wake: () => call<{ waking: boolean }>('POST', '/api/tv/wake'),
+  wake: () => call<WakeStarted>('POST', '/api/tv/wake'),
   toutvTitles: (kind: TouTvKind, cursor?: string | null) => {
     const p = new URLSearchParams({ kind });
     if (cursor) p.set('offset', cursor);

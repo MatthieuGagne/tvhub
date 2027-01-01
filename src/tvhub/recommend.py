@@ -1095,9 +1095,9 @@ class RecommendationEngine:
             )
             want_rows = library.want_films(conn)
             existing_pool = library.pool_film_ids(conn)
-            watched = library.watched_films(conn)
+            watched = library.watched_films(conn) if not seeds else None
         if not seeds and not any(
-            is_positive(r["rating"], bool(r["liked"]), bool(r["abandoned"])) for r in watched
+            is_positive(r["rating"], bool(r["liked"]), bool(r["abandoned"])) for r in (watched or ())
         ):
             # No 5★ seed and no liked/3★+ film: there is no taste to learn from, so any refill is empty.
             raise ValueError("Rate a few films first")

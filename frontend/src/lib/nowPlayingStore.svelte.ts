@@ -25,14 +25,9 @@ class NowPlayingStore {
   serverWakeError = $state<string | null>(null);
   /** Timestamp of the last successful status check, for the "Unknown, last checked …" label while offline. */
   lastChecked = $state<number | null>(null);
-  /** The phone talks to the TV directly; the browser asks the backend. Either way a TV that can't be
-   *  controlled is down — the browser reports connected / standby / unreachable / control_disabled. */
-  tvDown = $derived(
-    this.tvStatus !== null &&
-    (isNative()
-      ? this.tvStatus !== 'connected'
-      : this.tvStatus === 'standby' || this.tvStatus === 'unreachable' || this.tvStatus === 'control_disabled' || this.tvStatus === 'remote'),
-  );
+  /** The phone talks to the TV directly; the browser asks the backend. Either way every non-connected
+   *  state (standby, unreachable, control_disabled, remote/not_set) is down. */
+  tvDown = $derived(this.tvStatus !== null && this.tvStatus !== 'connected');
   sessionsError = $state<string | null>(null);
   now = $state(Date.now());
   view: NowView = $derived(deriveNow(this.tvNow, this.sessions, this.now));

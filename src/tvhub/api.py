@@ -4,6 +4,7 @@ import hmac
 from datetime import date
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse, Response
@@ -193,8 +194,6 @@ def _origin_matches(origin: str | None, host_header: str, port: int) -> bool:
     name = allowed_hostname(host_header, port)
     if name is None:
         return False
-    from urllib.parse import urlsplit
-
     try:
         parts = urlsplit(origin)
     except ValueError:
@@ -230,13 +229,6 @@ def _authorized(request: Request, expected_bearer: bytes, expected_cookie: bytes
     if not hmac.compare_digest(cookie, expected_cookie):
         return False
     return _cookie_ok(request, port)
-
-
-def _raw_host(request: Request) -> str:
-    for key, value in request.scope.get("headers", []):
-        if key == b"host":
-            return value.decode("latin1")
-    return ""
 
 
 def _drop_conditional_headers(request: Request) -> None:
@@ -277,17 +269,20 @@ def create_app(
 
         @app.middleware("http")
         async def mint_session_cookie(request: Request, call_next):
-            if request.url.path.startswith("/api/"):
+            path = request.url.path
+            if path.startswith("/api/"):
                 return await call_next(request)
-            host_header = _raw_host(request)
+            host_header = request.headers.get("host", "")
             peer = request.client.host if request.client else None
             if allowed_hostname(host_header, port) is None or not is_loopback(peer):
                 return await call_next(request)
-            # Force a full 200 rather than a 304 revalidation so the cookie is never lost on the
-            # first load after an update, when the browser revalidates a cached index.html.
-            _drop_conditional_headers(request)
+            # Only the HTML document needs the forced 200 (so a revalidated cached index.html still
+            # mints the cookie); stripping the headers on assets would defeat their 304 revalidation.
+            if path == "/" or path.endswith(".html"):
+                _drop_conditional_headers(request)
             response = await call_next(request)
-            response.set_cookie(SESSION_COOKIE, session_secret, httponly=True, samesite="strict", path="/")
+            if path == "/" or path.endswith(".html"):
+                response.set_cookie(SESSION_COOKIE, session_secret, httponly=True, samesite="strict", path="/")
             return response
 
     # FastAPI picks the handler of the most specific class in the exception's MRO.
