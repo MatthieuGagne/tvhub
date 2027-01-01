@@ -1,0 +1,154 @@
+# Open a film on the phone when no Roku is reachable — design
+
+Ticket: #154. ADRs relied on: 0004 (backend schemas are the app contract), 0006 (reads don't change user state), 0007 (the side that acts owns the rule). Contradicts none.
+
+## Classification
+
+**Architectural.** Not a flag or a one-file fix: it adds a second launch mode (phone deep-link) beside the Roku launch, widens the `Plan` contract (ADR 0004), introduces a native dependency (`@capacitor/app-launcher`), and — to offer the phone only when the TV is *known* unreachable — splits one native TV status into two. It spans the backend (resolver, core, schemas) and the frontend (tv, App, Lookup, a new helper, package.json).
+
+## Goal
+
+When the phone knows the Roku is unreachable, the film's watch action opens the title in the streaming service's Android app via that service's own URL, replacing the Roku launch. When the Roku is reachable — or merely asleep, or its status unknown — behaviour is exactly as today.
+
+## Owner decisions
+
+- When the TV is unreachable, the plan button shows **only "Open on phone"**; it replaces the TV button.
+- Apple TV and TV5 are left out for now (their web deep-links are untested); Crave stays in. Left-out services keep today's behaviour (a disabled TV button) when the TV is down.
+- No **Play session** is recorded for a phone open; it is fire-and-forget.
+- When the TV does not answer at all, "Open on phone" shows **and** the tap-to-wake banner stays, so an at-home TV with its network off can still be woken and played.
+
+## Non-goals (v1)
+
+- Casting (Chromecast); the user taps Cast inside the service's app themselves.
+- Phone launch for TOU.TV and Télé-Québec: no JustWatch web URL / a custom `telequebec://` scheme. Needs separate work.
+- Series/TV (tvhub is films-only, #75).
+- Netflix/Paramount+: neither is in `RULES` (no `ServiceRule`), so they never produce a **Plan**; nothing changes for them.
+- Phone launch on the PC browser: "Open on phone" is Android-only; the browser keeps today's behaviour.
+
+## Current behaviour (what still holds in the code)
+
+- `StreamOffer.target_url` already carries the service's own URL per title (`src/tvhub/models.py:52`), populated from JustWatch `standardWebURL` (`src/tvhub/justwatch.py:108`).
+- `resolver.links_from_offers` regexes that URL into a Roku `contentId` and discards the URL (`src/tvhub/resolver.py:297-305`); only `content_id`/`media_type` survive into the `content_link` table (`src/tvhub/db.py:45-48`, `src/tvhub/library.py:567-599`). `target_url` is never persisted and never reaches the app.
+- `FilmDetail` (`src/tvhub/schemas.py:139-147`) returns `plans: list[Plan]`; `Plan` (`schemas.py:85-92`, `models.py:139-146`) has no `target_url`.
+- `Lookup.svelte` renders one button per plan, "Play/Open on {service_name}", `disabled` when `nowPlaying.tvDown` (`frontend/src/lib/Lookup.svelte:222-226`); `play` routes to `tv.play` (`:82`).
+- `capacitor.config.ts` exists; no app-launcher dependency is present (`frontend/package.json` has only `@capacitor/android|cli|core` and zeroconf).
+
+Two "Files Impacted" entries drifted in name only:
+- "`roku.ts` — TV-down detection (`tvDown`)" — `tvDown` lives in `nowPlayingStore.svelte.ts`, not `roku.ts`.
+- "`capacitor.config.ts`" — the app-launcher plugin needs no `plugins` entry for `openUrl`; the real change is the dependency plus `npx cap sync`. No `capacitor.config.ts` edit.
+
+## Design
+
+### 1. Expose the per-service `target_url` (backend)
+
+- New pure resolver helper `offer_target_urls(offers: list[StreamOffer]) -> dict[str, str]`, filtered to a phone-eligible allow-list `PHONE_SERVICES = frozenset({"prime", "crave", "disney", "shudder", "tubi"})` (the spike-verified set plus Crave). It maps `rule.id -> target_url` for the first matching offer and — unlike `links_from_offers` — does **not** require `url_re` to match (Crave's `url_re` is `(?!)` yet its crave.ca URL deep-links). Apple TV, TV5 and every other rule are simply absent from the map, so their plans get no URL. The eligibility rule stays in the backend (ADR 0007); the frontend only checks "is there a URL".
+- `Plan` gains `target_url: str | None = None` in both `models.py` (dataclass) and `schemas.py` (pydantic). Additive and optional; existing constructors (`_plan`, `rental_plan`, `_deep_link_plan`) are untouched.
+- In `Hub.film` (`src/tvhub/core.py:481-490`), after `build_plans`, attach: `plans = [replace(p, target_url=urls.get(p.service_id)) for p in plans]` where `urls = offer_target_urls(offers)`. The offers are already in hand; nothing is persisted, and the read still writes nothing (ADR 0006).
+- Regenerate `frontend/openapi.json` and `frontend/src/lib/api.gen.ts` (`tvhub openapi` + `npm run gen:api`), per ADR 0004. The generated `Plan` type gains an optional `target_url?: string | null`.
+
+Why `Plan` carries the URL rather than a separate list: the button already iterates `detail.plans`, so the URL lands exactly where it is used; a parallel list would duplicate service ranking and invite drift (ADR 0007).
+
+### 2. A native "unreachable" state (frontend, tv + App)
+
+`tv.status()` currently collapses two different situations into one native state (`frontend/src/lib/tv.ts:118-133`):
+
+- a reachable TV with its screen off (`power-mode != PowerOn`) → `'standby'`; and
+- a TV whose device-info probe fails (network down / away from home) → the `catch` also returns `'standby'`, with the comment "unreachable means standby (wakeable)".
+
+So today "away from home" is indistinguishable from "asleep". `nowPlayingStore.tvDown` is `tvStatus !== 'connected'` (`nowPlayingStore.svelte.ts:24-28`), which therefore also covers `'standby'` and `'not_set'` — exactly the states the coordinator flagged as "unknown / still being checked".
+
+The design splits the `catch` branch into a genuine `'unreachable'` state (`tv.ts`):
+
+```
+} catch (e) {
+  if (e instanceof RokuControlDisabled) return 'control_disabled';
+  return 'unreachable';
+}
+```
+
+`'standby'` then means only "reachable, screen off". This is the one behaviour change to an existing path, and it is the whole reason the phone option is trustworthy:
+
+- **`'connected'`** — play on TV (today).
+- **`'standby'`** (screen off, network up) — today's wake banner + disabled TV button; **no** "Open on phone".
+- **`'unreachable'`** (probe failed) — "Open on phone".
+- **`'not_set'`** (no device) — "No TV selected", **no** "Open on phone" (not *known* unreachable).
+- **`'control_disabled'`** — "TV control disabled", no "Open on phone".
+- **`null`** (first check not yet answered) — buttons behave as today; no "Open on phone" until the status resolves.
+
+To preserve the wake path, `App.svelte` widens its wake affordances from `'standby'` to `'standby' || 'unreachable'`:
+
+```
+const wakeable = $derived(tvState === 'standby' || (isNative() && tvState === 'unreachable'));
+const standbyWake = $derived(wakeable && tv.canWake());
+```
+
+`wakeable` is native-only for `'unreachable'` because the browser can't send WoL. The banner wording distinguishes the two: real standby keeps "The TV is in standby. Tap to turn it on.", while native `'unreachable'` reads "The TV isn't answering. Tap to turn it on." — true both away from home and with the TV fully off, and still tappable. `wake()` itself is unchanged: it already tries a `PowerOn` keypress, then Wake-on-LAN (`tv.ts:249-276`).
+
+Two staleness guards make the `'unreachable'` signal trustworthy (added at Build):
+
+- **Resume / device change.** `nowPlayingStore.invalidateTv()` sets `tvStatus = null`; it runs on `visibilitychange` (resume) and from Settings `onSaved` (device select/forget), before the next poll answers. So a stale `'unreachable'` never shows "Open on phone" while a fresh check is pending, and a tap always acts on a fresh status.
+- **Transient probe failure.** `pollTv` requires two consecutive `'unreachable'` results before committing (one failed probe — already re-tried once in `withTv` — is held). A single blip can't flip a reachable TV to "Open on phone". After an invalidate (`null`), the first answer commits at once.
+
+The residual ambiguity — "away from home" and "at home with the TV's network off" both fail the probe and look identical to the app — is accepted: both become `'unreachable'`, which shows "Open on phone" *and* keeps the wake banner, so the at-home user can still wake and play (see Risks).
+
+### 3. Offer "Open on phone" (frontend, Lookup)
+
+- `Lookup.svelte` derives `openOnPhoneReady = $derived(isNative() && nowPlaying.tvStatus === 'unreachable')` and branches the plan loop: when ready and `plan.target_url` is set, the button reads "Open on phone" and calls a new `openOnPhone` helper; otherwise the existing TV button (disabled on `tvDown`) is shown unchanged. A plan with no `target_url` (Apple TV, TV5, a manual link, or any non-phone service) keeps the disabled TV button — the owner's "keep today's behaviour" for left-out services falls out of the backend allow-list, no frontend special-casing.
+- New helper `frontend/src/lib/openOnPhone.ts` wrapping `AppLauncher.openUrl({ url })`. On Android, `openUrl` fires `ACTION_VIEW`, which the OS resolves through App Links to the installed app, else the browser — R3 falls out of the platform. Capacitor's `openUrl` does **not** reject when nothing can open the URL; it resolves `{ completed: boolean }` (checked in the plugin's `AppLauncherPlugin.java`, v9.0.3). `openOnPhone` throws only when `completed` is false, and that error is surfaced through the existing `lookup.error` banner — it is a plain `Error`, not `RokuUnreachable`, so `onTv` never routes it to the TV-problem handler.
+- The browser never reaches this branch: `isNative()` is false there, and the browser's `mapBrowserStatus` (`tv.ts:114-116`) reports backend states that don't include a native `'unreachable'` in the way the Lookup condition needs — so the PC keeps today's behaviour by construction.
+
+### 4. Native dependency
+
+Add `@capacitor/app-launcher` to `frontend/package.json` (and `package-lock.json`), then `npx cap sync` to register it in the Android project. No `capacitor.config.ts` change.
+
+## Data flow
+
+1. User opens a film → `GET /api/films/{id}` returns `plans`, each phone-eligible service now with `target_url`.
+2. `nowPlayingStore` polls `tv.status()` every 2 s and keeps `tvStatus` (and `tvDown`) current.
+3. Android + `tvStatus === 'unreachable'` → button reads `plan.target_url` and calls `AppLauncher.openUrl`; Android opens the service's app at the title, or the browser.
+4. Any other state → `tv.play` → `/api/films/{id}/play` → Roku launch, exactly as today (AC3/R4).
+
+## Error handling
+
+- First-run prompts (Tubi autoplay, Crave permission) may swallow the first deep-link (spike note). Tolerated: the button does nothing crash-worthy; the user taps again. No retry logic in v1.
+- `target_url` missing → the plan keeps its TV-only button; no phone button is offered.
+- `openUrl` resolving `completed: false` (no handler at all) → `openOnPhone` throws, surfaced as `lookup.error`, never as a TV problem.
+- A transient probe failure no longer flips the button: the two-probe confirmation holds the previous status (see §2).
+
+## Risks
+
+- App Links depend on the service's manifest declaring the JustWatch URL host; the spike proved Prime/Crave/Disney+/Shudder/Tubi on device, but a service can change its URL scheme and silently break a deep link. Mitigation: `target_url` is re-fetched with every film open (fresh JustWatch offers), so nothing stale is cached.
+- Splitting `'standby'`/`'unreachable'` changes one existing path; the two wake affordances (header banner and Remote Power button) must both widen to `'unreachable'` or an at-home user with the TV's network off loses wake+play. The plan covers both.
+- "Open on phone" for a film on several subscribed services yields several identically-labelled buttons; the service is still unambiguous from context (each button was "Play/Open on {service}"). Copy can be revisited without a design change.
+
+## Files that would change
+
+Backend:
+- `src/tvhub/resolver.py` — `PHONE_SERVICES` + `offer_target_urls`.
+- `src/tvhub/models.py` — `Plan.target_url`.
+- `src/tvhub/schemas.py` — `Plan.target_url`.
+- `src/tvhub/core.py` — attach `target_url` in `Hub.film`.
+
+Frontend:
+- `frontend/src/lib/tv.ts` — `nativeStatus` `catch` returns `'unreachable'`.
+- `frontend/src/App.svelte` — `wakeable` derivation; widen `standbyWake`/`downMessage`/Remote `standby`; invalidate on Settings save.
+- `frontend/src/lib/nowPlayingStore.svelte.ts` — `invalidateTv()` and the two-probe `'unreachable'` confirmation.
+- `frontend/src/lib/Lookup.svelte` — branch the plan buttons on `openOnPhoneReady`.
+- `frontend/src/lib/openOnPhone.ts` (new) — `AppLauncher.openUrl` wrapper.
+- `frontend/package.json` / `package-lock.json` — `@capacitor/app-launcher`.
+- `frontend/openapi.json` + `frontend/src/lib/api.gen.ts` — regenerated (ADR 0004).
+
+Overlap note: #89 reworks `Lookup.svelte` and #232 makes the PC browser control the Roku. This ticket touches `Lookup.svelte`'s plan-button block, `tv.ts`'s status `catch` and `App.svelte`'s wake derivations; it does not touch the browser remote path. It is likely built before #89, which should rebase onto this branch's `Lookup.svelte`.
+
+## Testing
+
+- Backend unit: `offer_target_urls` returns one URL per phone-eligible service (including Crave, whose `url_re` never matches) and omits Apple TV/TV5/NFB/Netflix; `Hub.film` returns `target_url` on the tubi/prime plans and `None` on a manual-only link.
+- Contract: `openapi.json`/`api.gen.ts` regenerated; CI `check.yml` green (exit code, not grep).
+- Frontend (Vitest): `nativeStatus` returns `'unreachable'` (not `'standby'`) when a remembered TV stops answering, and still `'standby'` when its screen is off; `App.svelte` shows the wake banner for `'unreachable'` with a known device; `Lookup.svelte` renders "Open on phone" only when `isNative()` and `tvStatus === 'unreachable'` and `plan.target_url` is set, calls the helper with the URL, and keeps the disabled TV button otherwise.
+- On device (owner, after Build): away from the TV (or TV off), open a Prime film — the button reads "Open on phone" and opens the Prime app at the title (AC1); repeat for Crave/Disney+/Shudder/Tubi (AC2); with the TV reachable the Roku launch is unchanged (AC3); on a title whose service app is absent, the URL opens in the browser without an error (AC4).
+
+## Open questions (resolved by owner)
+
+1. Record a **Play session** on phone open — decided: no.
+2. Replace vs add alongside the TV button — decided: replace.
+3. Include Crave/Apple TV/TV5 — decided: Crave in; Apple TV and TV5 out.

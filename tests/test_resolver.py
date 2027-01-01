@@ -3,6 +3,7 @@ from tvhub.resolver import (
     RULES,
     build_plans,
     links_from_offers,
+    offer_target_urls,
     offered_services,
     rank_rentals,
     rank_services,
@@ -25,6 +26,33 @@ def test_tubi_rule() -> None:
     rule = rule_for("tubi")
     assert rule.channel_id == "41468"
     assert rule in RULES
+
+
+def test_offer_target_urls_returns_url_for_phone_services_including_crave() -> None:
+    crave = StreamOffer("crave", "Crave", "https://www.crave.ca/en/movie/inland-empire")
+    appletv = StreamOffer("appletvplus", "Apple TV", "https://tv.apple.com/us/movie/x")
+    nfb = StreamOffer("nfb", "NFB/ONF", "https://www.nfb.ca/film/foo/")
+    assert offer_target_urls([TUBI, crave, appletv, nfb]) == {
+        "tubi": "https://tubitv.com/movies/675222",
+        "crave": "https://www.crave.ca/en/movie/inland-empire",
+    }
+
+
+def test_offer_target_urls_first_offer_wins() -> None:
+    first = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/111")
+    second = StreamOffer("tubitv", "Tubi TV", "https://tubitv.com/movies/222")
+    assert offer_target_urls([first, second]) == {"tubi": "https://tubitv.com/movies/111"}
+
+
+def test_offer_target_urls_skips_resold_channels() -> None:
+    crave_channel = StreamOffer("amazoncrave", "Crave Amazon Channel", "https://app.primevideo.com/detail?gti=amzn1.dv.gti.x")
+    assert offer_target_urls([crave_channel]) == {}  # resold channel opens Prime, not the Crave app
+
+
+def test_offer_target_urls_own_service_wins_over_resold_channel() -> None:
+    crave_channel = StreamOffer("amazoncrave", "Crave Amazon Channel", "https://app.primevideo.com/detail?gti=amzn1.dv.gti.x")
+    crave_own = StreamOffer("crave", "Crave", "https://www.crave.ca/en/movie/inland-empire")
+    assert offer_target_urls([crave_channel, crave_own]) == {"crave": "https://www.crave.ca/en/movie/inland-empire"}
 
 
 def test_links_from_offers_extracts_tubi_id_and_ignores_unknown_services() -> None:

@@ -305,6 +305,29 @@ def links_from_offers(offers: list[StreamOffer]) -> dict[str, tuple[str, str]]:
     return found
 
 
+# Services whose web URL deep-links to the title in the Android app (spike, 2026-12-23): Prime, Crave,
+# Disney+, Shudder, Tubi. Apple TV and TV5 are left out (links untested); TOU.TV/Télé-Québec have no web URL.
+PHONE_SERVICES = frozenset({"prime", "crave", "disney", "shudder", "tubi"})
+
+# A resold channel ("Crave Amazon Channel", "Shudder via Apple TV") deep-links to the reseller's app
+# (Prime Video / Apple TV), not the service's own; its package id prefixes the parent with the reseller.
+_RESOLD_PHONE_CHANNEL = re.compile(r"^(?:amazon|appletv)(?:crave|shudder)$")
+
+
+def offer_target_urls(offers: list[StreamOffer]) -> dict[str, str]:
+    """The service's own URL per phone-eligible service, first offer wins. Unlike links_from_offers it
+    does not need the Roku url_re to match — Crave is open-channel on the Roku yet deep-links on the phone."""
+    found: dict[str, str] = {}
+    for offer in offers:
+        rule = _rule_for_offer(offer)
+        if rule is None or rule.id not in PHONE_SERVICES or rule.id in found:
+            continue
+        if _RESOLD_PHONE_CHANNEL.fullmatch(offer.service_id):
+            continue  # a resold channel's URL opens the reseller, not the service's own app
+        found[rule.id] = offer.target_url
+    return found
+
+
 def _tier(link: Link) -> int:
     return 0 if link.source == "manual" else 1
 

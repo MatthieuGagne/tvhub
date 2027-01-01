@@ -34,6 +34,7 @@ class NowPlayingStore {
   #users = 0;
   #timers: ReturnType<typeof setInterval>[] = [];
   #mark: ProgressMark | null = null;
+  #confirmUnreachable = false;
 
   /** Start polling while at least one component is mounted; returns the cleanup for `onMount`. */
   start(): () => void {
@@ -54,8 +55,15 @@ class NowPlayingStore {
     };
   }
 
+  /** Drop the last status so nothing acts on it before a fresh check answers (resume, device change). */
+  invalidateTv(): void {
+    this.tvStatus = null;
+    this.#confirmUnreachable = false;
+  }
+
   #onVisible = () => {
     if (document.hidden) return;
+    this.invalidateTv();
     void this.pollTv();
     void this.refreshSessions();
   };
@@ -63,9 +71,10 @@ class NowPlayingStore {
   /** One check feeds every screen: the header, the strip and Now Playing read the same status. */
   async pollTv() {
     if (document.hidden) return;
+    let next: HeaderTv;
     try {
       // Standby keeps the network up (Fast TV Start), so now-playing alone would look connected.
-      this.tvStatus = isNative() ? await tv.status() : (await api.health()).tv;
+      next = isNative() ? await tv.status() : (await api.health()).tv;
       this.statusError = null;
       this.lastChecked = Date.now();
     } catch (e) {
@@ -73,6 +82,17 @@ class NowPlayingStore {
       this.tvNow = null;
       return;
     }
+    // One failed probe (already re-tried once in withTv) must not flip a reachable TV to "unreachable";
+    // confirm with a second consecutive failure. After an invalidate (null), the first answer commits at
+    // once — there is no reachable status to protect.
+    if (next === 'unreachable' && this.tvStatus !== null && this.tvStatus !== 'unreachable') {
+      if (!this.#confirmUnreachable) {
+        this.#confirmUnreachable = true;
+        return;
+      }
+    }
+    this.#confirmUnreachable = false;
+    this.tvStatus = next;
     if (this.tvDown) {
       this.tvNow = null;
     } else {
