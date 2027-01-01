@@ -220,6 +220,7 @@
       {tvDown}
       onopenfilm={screens.openFilm}
       onupdate={() => void screens.update()}
+      switchSegment={(next) => screens.switchSegment(next)}
     />
   {:else if screens.view === 'toutv'}
     <TouTv {tvDown} onopen={screens.openFilm} />
@@ -231,6 +232,7 @@
       onopenfilm={screens.openFilm}
       onupdate={() => void screens.update()}
       ontvproblem={() => void nowPlaying.pollTv()}
+      switchSegment={(next) => screens.switchSegment(next)}
     />
   {/if}
 

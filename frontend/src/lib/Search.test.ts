@@ -32,10 +32,10 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-function mountSearch() {
+function mountSearch(extra: { switchSegment?: (next: string) => void } = {}) {
   const component = mount(Search, {
     target: document.body,
-    props: { onopenfilm: () => {}, onupdate: () => {}, tvDown: false },
+    props: { onopenfilm: () => {}, onupdate: () => {}, tvDown: false, switchSegment: extra.switchSegment ?? (() => {}) },
   });
   destroy = () => unmount(component);
   flushSync();
@@ -51,15 +51,15 @@ async function submit(query: string) {
 }
 
 describe('Search "All" segment', () => {
-  it('shows no TOU.TV titles before a search even when the catalogue is loaded', async () => {
+  it('shows no TOU.TV titles before a search, and does not load the catalogue', () => {
     vi.spyOn(api, 'toutvTitles').mockImplementation(async (kind) =>
       kind === 'serie'
         ? { items: [title('Matrix — la série')], has_more: false, next: null, total: 1 }
         : { items: [], has_more: false, next: null, total: 0 },
     );
     mountSearch();
-    await vi.waitFor(() => expect(api.toutvTitles).toHaveBeenCalled());
     expect(document.body.textContent).not.toContain('Matrix — la série');
+    expect(api.toutvTitles).not.toHaveBeenCalled();
   });
 
   it('filters TOU.TV by the submitted query and hides non-matching titles', async () => {
@@ -117,6 +117,21 @@ describe('Search "All" segment', () => {
     expect([...document.body.querySelectorAll('button')].some((b) => b.textContent === 'Netflix')).toBe(false);
     expect(document.body.textContent).toContain('Dune');
   });
+
+  it('a newer search replaces the TOU.TV matches of an older one', async () => {
+    vi.spyOn(api, 'search').mockResolvedValue({ items: [hit(1, 'A')], has_more: false, next: null, total: 1 });
+    vi.spyOn(api, 'toutvTitles').mockImplementation(async (kind) =>
+      kind === 'serie'
+        ? { items: [title('A-series'), title('B-series')], has_more: false, next: null, total: 2 }
+        : { items: [], has_more: false, next: null, total: 0 },
+    );
+    mountSearch();
+    await submit('a');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('A-series'));
+    await submit('b');
+    await vi.waitFor(() => expect(document.body.textContent).not.toContain('A-series'));
+    expect(document.body.textContent).toContain('B-series');
+  });
 });
 
 describe('recent searches', () => {
@@ -143,5 +158,15 @@ describe('recent searches', () => {
     clear.click();
     flushSync();
     expect(search).not.toHaveBeenCalled();
+  });
+
+  it('switches to the recorded segment when re-running a search made in TMDB', async () => {
+    vi.spyOn(api, 'search').mockResolvedValue({ items: [hit(1, 'Matrix')], has_more: false, next: null, total: 1 });
+    const switchSegment = vi.fn();
+    recentSearches.add('matrix', 'lookup');
+    mountSearch({ switchSegment });
+    const matrix = [...document.body.querySelectorAll('button')].find((b) => b.textContent === 'matrix')!;
+    matrix.click();
+    await vi.waitFor(() => expect(switchSegment).toHaveBeenCalledWith('lookup'));
   });
 });

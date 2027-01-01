@@ -38,4 +38,25 @@ describe('loadToutvCatalog', () => {
     expect(films).toHaveBeenCalledWith('film', null);
     expect(films).toHaveBeenCalledWith('serie', null);
   });
+
+  it('retries a failed page on the next call', async () => {
+    let filmCalls = 0;
+    vi.spyOn(api, 'toutvTitles').mockImplementation(async (kind) => {
+      if (kind !== 'film') return { items: [], has_more: false, next: null, total: 0 };
+      filmCalls += 1;
+      if (filmCalls === 1) return { items: [t('F1')], has_more: true, next: '2', total: 2 };
+      if (filmCalls === 2) throw new Error('boom');
+      return { items: [t('F2')], has_more: false, next: null, total: 2 };
+    });
+
+    await loadToutvCatalog();
+    expect(toutvFilmList.items?.map((x) => x.title)).toEqual(['F1']);
+    expect(toutvFilmList.hasMore).toBe(true);
+    expect(toutvFilmList.error).toBeTruthy();
+
+    await loadToutvCatalog();
+    expect(toutvFilmList.items?.map((x) => x.title)).toEqual(['F1', 'F2']);
+    expect(toutvFilmList.hasMore).toBe(false);
+    expect(toutvFilmList.error).toBeNull();
+  });
 });

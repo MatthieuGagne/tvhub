@@ -13,10 +13,12 @@
   import { filmOpenFromHit, originLabel, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import { filmByTmdb } from './films.svelte';
   import { lookup } from './lookupState.svelte';
+  import { reconcileSelection } from './mergeSearch';
+  import type { SearchView } from './navTabs';
   import { nowPlaying } from './nowPlayingStore.svelte';
   import { openOnPhone } from './openOnPhone';
   import { isNative } from './platform';
-  import { recentSearches } from './recentSearches.svelte';
+  import { runSearch } from './searchRun';
   import { tv } from './tv';
   import { RokuControlDisabled, RokuUnreachable } from './roku';
 
@@ -25,11 +27,13 @@
     onopenfilm,
     onupdate,
     ontvproblem,
+    switchSegment,
   }: {
     onback: () => void;
     onopenfilm: (open: FilmOpen, origin: FilmOrigin) => void;
     onupdate: () => void;
     ontvproblem: (state: 'unreachable' | 'control_disabled') => void;
+    switchSegment: (next: SearchView) => void;
   } = $props();
 
   const backLabel = $derived(originLabel(lookup.film?.origin));
@@ -38,6 +42,14 @@
   const busy = $derived(lookup.busy || search.searching);
   let detailPanel = $state<{ filmKey: string; kind: PanelKind } | null>(null);
 
+  // Service filter chips (same rule as "All"): union of available services, clear when one leaves the results.
+  let selectedService = $state<string | null>(null);
+  const options = $derived([...new Set((search.results.items ?? []).flatMap((h) => h.available))]);
+  const hitVisible = (hit: SearchHit) => !selectedService || hit.available.includes(selectedService);
+  $effect(() => {
+    selectedService = reconcileSelection(selectedService, options);
+  });
+
   async function detailPanelDone(filmKey: string) {
     detailPanel = null;
     if (lookup.film?.key === filmKey) await lookup.refreshFilm(filmKey);
@@ -45,23 +57,19 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    lookup.error = null;
-    if (!(await search.submit())) return;
-    await finishSearch();
+    if (await runSearch('lookup', onupdate)) {
+      lookup.film = null;
+      lookup.hitPanel = null;
+    }
   }
 
-  async function rerun(query: string) {
+  async function rerun(query: string, segment: 'all' | 'lookup') {
     search.query = query;
-    lookup.error = null;
-    if (!(await search.submit())) return;
-    await finishSearch();
-  }
-
-  async function finishSearch() {
-    recentSearches.add(search.resultsQuery, 'lookup');
-    lookup.film = null;
-    lookup.hitPanel = null;
-    onupdate();
+    if (segment !== 'lookup') await switchSegment(segment);
+    if (await runSearch(segment, onupdate)) {
+      lookup.film = null;
+      lookup.hitPanel = null;
+    }
   }
 
   function openHit(hit: SearchHit) {
@@ -137,6 +145,16 @@
   <button type="button" class="back" onclick={onback}>{backLabel}</button>
 {/if}
 
+{#if options.length && !lookup.film}
+  <div class="row chips">
+    {#each options as name (name)}
+      <button type="button" class:primary={selectedService === name} onclick={() => (selectedService = selectedService === name ? null : name)}>
+        {name}
+      </button>
+    {/each}
+  </div>
+{/if}
+
 <FilmSearchForm search={search} placeholder="Search films by title" onsubmit={submit} stale={lookup.stale} hideResults={lookup.film !== null}>
   {#snippet actions()}
     <button class="primary" type="submit" disabled={busy}>
@@ -145,23 +163,25 @@
     </button>
   {/snippet}
   {#snippet hit(hit)}
-    <FilmCard
-      title={hit.title}
-      year={hit.year}
-      posterUrl={hit.poster_url}
-      meta={[hit.seen && '✓ Seen', hit.rating !== null && `★ ${hit.rating}`, hit.liked && '♥']}
-      availability={hit.available}
-      disabled={busy}
-      onclick={() => openHit(hit)}
-      menu={[
-        { label: 'Add to playlist', action: () => showHitPanel(hit, 'playlist') },
-        { label: 'Log / rate', action: () => showHitPanel(hit, 'log') },
-      ]}
-    >
-      {#if lookup.hitPanel?.tmdbId === hit.tmdb_id}
-        <FilmPanel kind={lookup.hitPanel.kind} filmId={lookup.hitPanel.filmId} title={hit.title} ondone={() => (lookup.hitPanel = null)} onclose={() => (lookup.hitPanel = null)} />
-      {/if}
-    </FilmCard>
+    {#if hitVisible(hit)}
+      <FilmCard
+        title={hit.title}
+        year={hit.year}
+        posterUrl={hit.poster_url}
+        meta={[hit.seen && '✓ Seen', hit.rating !== null && `★ ${hit.rating}`, hit.liked && '♥']}
+        availability={hit.available}
+        disabled={busy}
+        onclick={() => openHit(hit)}
+        menu={[
+          { label: 'Add to playlist', action: () => showHitPanel(hit, 'playlist') },
+          { label: 'Log / rate', action: () => showHitPanel(hit, 'log') },
+        ]}
+      >
+        {#if lookup.hitPanel?.tmdbId === hit.tmdb_id}
+          <FilmPanel kind={lookup.hitPanel.kind} filmId={lookup.hitPanel.filmId} title={hit.title} ondone={() => (lookup.hitPanel = null)} onclose={() => (lookup.hitPanel = null)} />
+        {/if}
+      </FilmCard>
+    {/if}
   {/snippet}
   {#snippet more()}
     {#if search.results.hasMore}
@@ -290,4 +310,5 @@
 <style>
   .back { justify-self: start; }
   .stale { opacity: 0.5; transition: opacity 0.15s; }
+  .chips { flex-wrap: wrap; }
 </style>

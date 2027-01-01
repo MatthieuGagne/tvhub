@@ -3,9 +3,10 @@ import { toutvFilmList, toutvSerieList } from './listCache.svelte';
 import type { PagedList } from './pagedList.svelte';
 
 async function drain(list: PagedList<TouTvTitle>): Promise<void> {
-  await list.loadInitial();
-  while (list.hasMore && list.error === null) {
+  if (list.items === null) await list.loadInitial();
+  while (list.hasMore) {
     await list.loadMore();
+    if (list.error !== null) return; // a page failed; the next call retries from loadMore
   }
 }
 

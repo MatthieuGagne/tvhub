@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { api, describe, type SearchHit, type TouTvTitle } from './api';
   import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
@@ -12,27 +11,26 @@
   import { toutvFilmList, toutvSerieList } from './listCache.svelte';
   import { lookup } from './lookupState.svelte';
   import { chipOptions, filterByService, mergeResults, reconcileSelection, type MergedRow } from './mergeSearch';
-  import { recentSearches } from './recentSearches.svelte';
+  import type { SearchView } from './navTabs';
+  import { runSearch } from './searchRun';
   import { titleMatches } from './textMatch';
-  import { loadToutvCatalog } from './toutvCatalog';
 
   let {
     onopenfilm,
     onupdate,
     tvDown = false,
+    switchSegment,
   }: {
     onopenfilm: (open: FilmOpen, origin: FilmOrigin) => void;
     onupdate: () => void;
     tvDown?: boolean;
+    switchSegment: (next: SearchView) => void;
   } = $props();
 
   const search = lookup.search;
   const busy = $derived(lookup.busy || search.searching);
   let selectedService = $state<string | null>(null);
   let toutvPanel = $state<{ filmId: number; kind: PanelKind; title: string } | null>(null);
-
-  // Drain the TOU.TV catalogue eagerly so "All" can filter it the moment a query is submitted.
-  onMount(() => void loadToutvCatalog());
 
   const tmdbHits = $derived(search.results.items ?? []);
   const toutvMatches = $derived(
@@ -59,26 +57,15 @@
 
   const emptyBox = $derived(!search.query.trim() && search.results.items === null);
 
-  async function runSearch() {
-    lookup.error = null;
-    if (!search.query.trim()) return;
-    // TMDB and TOU.TV run side by side; each shows as it arrives.
-    const tmdb = search.submit();
-    const toutv = loadToutvCatalog();
-    const ok = await tmdb;
-    if (ok) recentSearches.add(search.resultsQuery, 'all');
-    await toutv;
-    onupdate();
-  }
-
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    void runSearch();
+    void runSearch('all', onupdate);
   }
 
-  async function rerun(query: string) {
+  async function rerun(query: string, segment: 'all' | 'lookup') {
     search.query = query;
-    await runSearch();
+    if (segment !== 'all') await switchSegment(segment);
+    await runSearch(segment, onupdate);
   }
 
   function openHit(hit: SearchHit) {
@@ -166,6 +153,10 @@
       </button>
     {/if}
 
+    {#if visibleToutv.length}
+      <h2 class="toutv-heading">On TOU.TV</h2>
+    {/if}
+
     {#each visibleToutv as row (row.title.slug)}
       <TouTvTitleCard
         title={row.title}
@@ -188,4 +179,5 @@
 <style>
   .chips { flex-wrap: wrap; }
   .stale { opacity: 0.5; transition: opacity 0.15s; }
+  .toutv-heading { font-size: 1rem; margin: 1rem 0 0.25rem; }
 </style>
