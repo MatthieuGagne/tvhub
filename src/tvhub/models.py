@@ -145,3 +145,4 @@ class Plan:
     media_type: str | None
     post_launch_key: str | None
     link_source: LinkSource | None
+    target_url: str | None = None

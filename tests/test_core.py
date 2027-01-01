@@ -149,6 +149,29 @@ def test_film_detail_returns_tubi_plan(env) -> None:
     assert (detail.film.tmdb_id, detail.film.justwatch_id) == (10331, "tm1")
 
 
+def test_film_detail_plans_carry_target_url(env) -> None:
+    hub, *_ = env
+    detail = hub.film_detail(TMDB_REF)
+    assert [(p.service_id, p.target_url) for p in detail.plans] == [
+        ("tubi", "https://tubitv.com/movies/675222"),
+        ("prime", "https://app.primevideo.com/detail?gti=amzn1.dv.gti.20bc4553-b941-cf85-1b93-d39251f0cca2"),
+    ]
+
+
+def test_film_detail_manual_link_has_no_target_url(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    conn = db.connect(hub.database.path)
+    conn.execute(
+        "INSERT INTO content_link (film_id, service_id, content_id, media_type, source) "
+        "VALUES (?, 'tubi', '999', 'movie', 'manual')", (fid,))
+    conn.commit()
+    conn.close()
+    hub.justwatch.offer_list = []
+    expire_film_offers(hub)
+    assert [(p.service_id, p.target_url) for p in hub.film_detail(TMDB_REF).plans] == [("tubi", None)]
+
+
 def test_film_detail_drops_stored_auto_link_when_offer_disappears(env) -> None:
     hub, *_ = env
     assert [p.service_id for p in hub.film_detail(TMDB_REF).plans][:1] == ["tubi"]

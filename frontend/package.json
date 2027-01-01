@@ -29,6 +29,7 @@
     }
   },
   "dependencies": {
+    "@capacitor/app-launcher": "^9.0.3",
     "@capacitor/core": "^9.2.0",
     "@mhaberler/capacitor-zeroconf-nsd": "^5.1.1"
   }

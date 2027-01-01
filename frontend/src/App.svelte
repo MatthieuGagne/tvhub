@@ -214,7 +214,7 @@
   {:else if screens.view === 'remote'}
     <Remote {tvDown} standby={wakeable} onwoke={() => nowPlaying.pollTv()} />
   {:else if screens.view === 'settings'}
-    <Settings onSaved={() => { error = null; clearListCaches(); void nowPlaying.pollTv(); }} />
+    <Settings onSaved={() => { error = null; clearListCaches(); nowPlaying.invalidateTv(); void nowPlaying.pollTv(); }} />
   {:else if screens.view === 'playlists'}
     <Playlists playlist={screens.playlist} onopen={screens.openFilm} onplaylist={screens.openPlaylist} onclose={() => screens.back()} onfind={() => screens.go('lookup')} onrecommended={() => screens.go('recommended')} />
   {:else if screens.view === 'recommended'}

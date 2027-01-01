@@ -40,6 +40,7 @@ from .resolver import (
     RULES,
     build_plans,
     links_from_offers,
+    offer_target_urls,
     offered_services,
     rank_rentals,
     rental_app,
@@ -492,11 +493,15 @@ class Hub:
                 library.upsert_auto_link(conn, film_id, service_id, content_id, media_type)
             if toutv_slug:
                 library.upsert_auto_link(conn, film_id, "toutv", toutv_slug, "movie")
-            plans = build_plans(
-                library.list_services(conn, subscribed_only=True),
-                library.list_links(conn, film_id),
-                offered,
-            )
+            target_urls = offer_target_urls(offers)
+            plans = [
+                replace(p, target_url=target_urls.get(p.service_id))
+                for p in build_plans(
+                    library.list_services(conn, subscribed_only=True),
+                    library.list_links(conn, film_id),
+                    offered,
+                )
+            ]
             entry = library.latest_diary_entry(conn, film_id)
         # Rent/buy only shows when none of your services plays the film, so only then spend YouTube quota.
         youtube_rental = None if plans else self._youtube_rental(film)

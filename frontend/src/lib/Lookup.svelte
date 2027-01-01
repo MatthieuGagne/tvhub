@@ -13,6 +13,8 @@
   import { filmByTmdb } from './films.svelte';
   import { lookup } from './lookupState.svelte';
   import { nowPlaying } from './nowPlayingStore.svelte';
+  import { openOnPhone } from './openOnPhone';
+  import { isNative } from './platform';
   import { tv } from './tv';
   import { RokuControlDisabled, RokuUnreachable } from './roku';
 
@@ -82,6 +84,10 @@
   const play = (filmId: number, plan: Plan) => onTv(() => tv.play(filmId, plan, (s) => (lookup.current = s)));
   const rentOnYouTube = (videoId: string) => onTv(() => tv.youtubeLaunch(videoId));
   const rentOnTv = (app: RentalApp) => onTv(() => tv.rentalLaunch(app.service_id, app.content_id));
+  // Only the phone offers "Open on phone", and only once a poll has answered that the TV is unreachable
+  // (never while the status is unknown/not_set, nor while the TV is merely asleep in standby).
+  const openOnPhoneReady = $derived(isNative() && nowPlaying.tvStatus === 'unreachable');
+  const openPhone = (url: string) => onTv(() => openOnPhone(url));
 
   async function close(session: Session, status: 'unfinished' | 'not_watched') {
     try {
@@ -222,9 +228,15 @@
         {/if}
       {:else}
         {#each detail.plans as plan, i}
-          <button type="button" class:primary={i === 0} disabled={lookup.busy || nowPlaying.tvDown} onclick={() => play(detail.film.id, plan)}>
-            {plan.kind === 'deep_link' ? 'Play' : 'Open'} on {plan.service_name}
-          </button>
+          {#if openOnPhoneReady && plan.target_url}
+            <button type="button" class:primary={i === 0} disabled={lookup.busy} onclick={() => openPhone(plan.target_url!)}>
+              Open on phone
+            </button>
+          {:else}
+            <button type="button" class:primary={i === 0} disabled={lookup.busy || nowPlaying.tvDown} onclick={() => play(detail.film.id, plan)}>
+              {plan.kind === 'deep_link' ? 'Play' : 'Open'} on {plan.service_name}
+            </button>
+          {/if}
         {/each}
       {/if}
       {#key detail.film.id}<AddToPlaylist filmId={detail.film.id} />{/key}
