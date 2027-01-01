@@ -4124,6 +4124,17 @@
               }
             ],
             "title": "Link Source"
+          },
+          "target_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Url"
           }
         },
         "type": "object",

@@ -8,6 +8,7 @@ android {
 }
 
 dependencies {
+    implementation project(':capacitor-app-launcher')
     implementation project(':mhaberler-capacitor-zeroconf-nsd')
 
 }

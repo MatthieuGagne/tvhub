@@ -5,6 +5,12 @@ import { filmOpenFromHit } from './filmOrigin';
 import Lookup from './Lookup.svelte';
 import { tv } from './tv';
 import { emptyLookupSnapshot, lookup } from './lookupState.svelte';
+import { nowPlaying } from './nowPlayingStore.svelte';
+
+const isNativeMock = vi.hoisted(() => vi.fn<() => boolean>());
+vi.mock('./platform', () => ({ isNative: isNativeMock }));
+const openOnPhoneMock = vi.hoisted(() => vi.fn());
+vi.mock('./openOnPhone', () => ({ openOnPhone: openOnPhoneMock }));
 
 const baseDetail: FilmDetail = {
   film: {
@@ -41,12 +47,14 @@ let destroy: (() => void) | null = null;
 
 beforeEach(() => {
   vi.spyOn(api, 'filmSimilar').mockResolvedValue({ seen: false, similar: [], loved: [] });
+  isNativeMock.mockReturnValue(false);
 });
 
 afterEach(() => {
   destroy?.();
   destroy = null;
   lookup.restore(emptyLookupSnapshot());
+  nowPlaying.tvStatus = null;
   vi.restoreAllMocks();
   document.body.innerHTML = '';
 });
@@ -209,5 +217,69 @@ describe('Lookup search pagination', () => {
     await vi.waitFor(() => expect(document.body.textContent).toContain(hit2.title));
     expect(search).toHaveBeenNthCalledWith(2, 'night', 'CURSOR_1');
     expect([...document.body.querySelectorAll('button')].some((b) => b.textContent === 'More results')).toBe(false);
+  });
+});
+
+describe('Lookup open on phone', () => {
+  const primePlan = {
+    service_id: 'prime', service_name: 'Prime Video', kind: 'deep_link' as const, channel_id: '13',
+    content_id: 'gti', media_type: 'movie', post_launch_key: null, link_source: 'auto' as const,
+    target_url: 'https://app.primevideo.com/detail?gti=x',
+  };
+
+  const hit = { tmdb_id: 329865, justwatch_id: 'tm123', title: 'Inland Empire', year: 2006, poster_url: null } as SearchHit;
+
+  function mountFilm() {
+    return mount(Lookup, {
+      target: document.body,
+      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {} },
+    });
+  }
+
+  it('shows Open on phone and calls openOnPhone when unreachable on Android', async () => {
+    vi.spyOn(api, 'playlists').mockResolvedValue([]);
+    vi.spyOn(api, 'film').mockResolvedValue({ ...baseDetail, plans: [primePlan] });
+    isNativeMock.mockReturnValue(true);
+    openOnPhoneMock.mockResolvedValue(undefined);
+    nowPlaying.tvStatus = 'unreachable';
+    await lookup.refreshFilm(lookup.openFilm(filmOpenFromHit(hit), { kind: 'results' }));
+    const component = mountFilm();
+    destroy = () => unmount(component);
+    flushSync();
+
+    const open = button(document.body, /open on phone/i);
+    open.click();
+    expect(openOnPhoneMock).toHaveBeenCalledWith('https://app.primevideo.com/detail?gti=x');
+  });
+
+  it('keeps the TV button when the TV is connected, and when a plan has no URL', async () => {
+    vi.spyOn(api, 'playlists').mockResolvedValue([]);
+    vi.spyOn(api, 'film').mockResolvedValue({
+      ...baseDetail,
+      plans: [primePlan, { ...primePlan, service_id: 'appletv', service_name: 'Apple TV', target_url: null }],
+    });
+    isNativeMock.mockReturnValue(true);
+    nowPlaying.tvStatus = 'connected';
+    await lookup.refreshFilm(lookup.openFilm(filmOpenFromHit(hit), { kind: 'results' }));
+    const component = mountFilm();
+    destroy = () => unmount(component);
+    flushSync();
+
+    expect([...document.body.querySelectorAll('button')].some((b) => /play on prime video/i.test(b.textContent ?? ''))).toBe(true);
+    expect([...document.body.querySelectorAll('button')].some((b) => /open on phone/i.test(b.textContent ?? ''))).toBe(false);
+  });
+
+  it('never offers Open on phone in the browser, even when the status is unreachable', async () => {
+    vi.spyOn(api, 'playlists').mockResolvedValue([]);
+    vi.spyOn(api, 'film').mockResolvedValue({ ...baseDetail, plans: [primePlan] });
+    isNativeMock.mockReturnValue(false); // the PC browser
+    nowPlaying.tvStatus = 'unreachable';
+    await lookup.refreshFilm(lookup.openFilm(filmOpenFromHit(hit), { kind: 'results' }));
+    const component = mountFilm();
+    destroy = () => unmount(component);
+    flushSync();
+
+    expect([...document.body.querySelectorAll('button')].some((b) => /play on prime video/i.test(b.textContent ?? ''))).toBe(true);
+    expect([...document.body.querySelectorAll('button')].some((b) => /open on phone/i.test(b.textContent ?? ''))).toBe(false);
   });
 });

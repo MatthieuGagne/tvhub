@@ -310,12 +310,12 @@ describe('tv façade (native)', () => {
   const DEVICE_INFO =
     '<device-info><network-type>wifi</network-type><wifi-mac>d8:31:34:aa:bb:cc</wifi-mac><user-device-name>Salon</user-device-name></device-info>';
 
-  it('status is standby when a remembered TV stops answering', async () => {
+  it('status is unreachable when a remembered TV stops answering', async () => {
     setTv();
     httpMock.get.mockResolvedValueOnce({ status: 200, text: DEVICE_INFO });
     expect(await tv.status()).toBe('connected');
     httpMock.get.mockRejectedValue(new Error('timeout'));
-    expect(await tv.status()).toBe('standby');
+    expect(await tv.status()).toBe('unreachable');
   });
 
   it('status is standby when the TV answers with its screen off', async () => {

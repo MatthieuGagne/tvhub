@@ -129,7 +129,7 @@ async function nativeStatus(): Promise<TvStatus> {
     return mode && mode !== 'PowerOn' ? 'standby' : 'connected';
   } catch (e) {
     if (e instanceof RokuControlDisabled) return 'control_disabled';
-    return 'standby'; // a known device with a MAC: unreachable means standby (wakeable)
+    return 'unreachable'; // probe failed: the TV is off-network or away; a screen-off TV still answers device-info
   }
 }
 

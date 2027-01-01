@@ -1332,6 +1332,8 @@ export interface components {
             post_launch_key: string | null;
             /** Link Source */
             link_source: ("manual" | "auto") | null;
+            /** Target Url */
+            target_url?: string | null;
         };
         /** PlayBody */
         PlayBody: {

@@ -45,4 +45,21 @@ describe('nowPlayingStore.tvDown', () => {
     nowPlaying.tvStatus = 'not_set';
     expect(nowPlaying.tvDown).toBe(true);
   });
+
+  it('invalidateTv clears the status', () => {
+    nowPlaying.tvStatus = 'unreachable';
+    nowPlaying.invalidateTv();
+    expect(nowPlaying.tvStatus).toBeNull();
+  });
+
+  it('holds a reachable status for one poll before flipping to unreachable', async () => {
+    isNativeMock.mockReturnValue(true);
+    nowPlaying.invalidateTv();
+    nowPlaying.tvStatus = 'connected';
+    tvMock.status.mockResolvedValue('unreachable');
+    await nowPlaying.pollTv();
+    expect(nowPlaying.tvStatus).toBe('connected'); // one failed probe is not enough
+    await nowPlaying.pollTv();
+    expect(nowPlaying.tvStatus).toBe('unreachable'); // a second consecutive failure confirms
+  });
 });

@@ -41,8 +41,10 @@
   // One source for every screen: the store polls the TV and the header only reads it.
   const tvState = $derived(nowPlaying.tvStatus);
   const tvDown = $derived(nowPlaying.tvDown);
-  // Only standby with a cached MAC can be woken; without one the banner stays plain text (#141).
-  const standbyWake = $derived(tvState === 'standby' && tv.canWake());
+  // A reachable TV with its screen off, or (on the phone) one whose probe failed: both may still be
+  // woken (PowerOn / WoL). The browser can't wake, so only the phone treats "unreachable" as wakeable.
+  const wakeable = $derived(tvState === 'standby' || (isNative() && tvState === 'unreachable'));
+  const standbyWake = $derived(wakeable && tv.canWake());
   const downMessage = $derived(
     !tvDown
       ? null
@@ -52,11 +54,13 @@
           ? standbyWake
             ? 'The TV is in standby. Tap to turn it on.'
             : 'The TV is in standby. Press Power to turn it on.'
-          : tvState === 'not_set'
-            ? 'No TV selected. Choose one in Settings.'
-            : tvState === 'remote'
-              ? MESSAGES.remote_mode
-              : MESSAGES.tv_unreachable,
+          : isNative() && tvState === 'unreachable' && standbyWake
+            ? "The TV isn't answering. Tap to turn it on."
+            : tvState === 'not_set'
+              ? 'No TV selected. Choose one in Settings.'
+              : tvState === 'remote'
+                ? MESSAGES.remote_mode
+                : MESSAGES.tv_unreachable,
   );
 
   let waking = $state(false);
@@ -199,9 +203,9 @@
   {#if screens.view === 'nowplaying'}
     <NowPlayingTab onopen={(open) => screens.openFilm(open, { kind: 'nowplaying' })} />
   {:else if screens.view === 'remote'}
-    <Remote {tvDown} standby={tvState === 'standby'} onwoke={() => nowPlaying.pollTv()} />
+    <Remote {tvDown} standby={wakeable} onwoke={() => nowPlaying.pollTv()} />
   {:else if screens.view === 'settings'}
-    <Settings onSaved={() => { error = null; clearListCaches(); void nowPlaying.pollTv(); }} />
+    <Settings onSaved={() => { error = null; clearListCaches(); nowPlaying.invalidateTv(); void nowPlaying.pollTv(); }} />
   {:else if screens.view === 'playlists'}
     <Playlists playlist={screens.playlist} onopen={screens.openFilm} onplaylist={screens.openPlaylist} onclose={() => screens.back()} onfind={() => screens.go('lookup')} onrecommended={() => screens.go('recommended')} />
   {:else if screens.view === 'recommended'}
