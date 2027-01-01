@@ -32,7 +32,7 @@ describe('screens', () => {
     await screens.go('diary');
     expect(screens.nav.depth()).toBe(1);
     await pressBack();
-    expect(screens.view).toBe('lookup');
+    expect(screens.view).toBe('all');
     expect(screens.nav.depth()).toBe(0);
   });
 
@@ -59,11 +59,14 @@ describe('screens', () => {
     expect(playlistsCache.items).toEqual([]);
   });
 
-  it('replaces the tab entry when switching segments on it', async () => {
-    await screens.go('toutv');
-    await screens.switchSegment('youtube');
-    expect(screens.view).toBe('youtube');
-    expect(screens.nav.depth()).toBe(1);
+  it('replaces the Search tab entry when switching its segments', async () => {
+    // Search is the first screen ("all" at depth 0); switching its segments replaces in place.
+    await screens.switchSegment('toutv');
+    expect(screens.view).toBe('toutv');
+    expect(screens.nav.depth()).toBe(0);
+    await screens.switchSegment('lookup');
+    expect(screens.view).toBe('lookup');
+    expect(screens.nav.depth()).toBe(0);
   });
 
   it('opens the tab when switching segments below its entry or from another tab', async () => {

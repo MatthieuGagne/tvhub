@@ -2,13 +2,13 @@ import type { FilmOpen, FilmOrigin } from './filmOrigin';
 import { clearListCaches } from './listCache.svelte';
 import { lookup, type LookupSnapshot } from './lookupState.svelte';
 import { createNav, type Nav } from './nav';
-import { isAppsView, isLibraryView, type AppsView, type LibraryView, type View } from './navTabs';
+import { isLibraryView, isSearchView, type LibraryView, type SearchView, type View } from './navTabs';
 
 // Which screen the app shows and how the user moves between them, on top of the `nav` back stack.
 // App.svelte renders `view` and calls these transitions; the rules live here so they can be tested headless.
 
 // The first screen: Back from any tab returns here, and Back from here leaves the app.
-const START: View = 'lookup';
+const START: View = 'all';
 
 type ScreenState = {
   view: View;
@@ -78,9 +78,9 @@ export class Screens {
    * Switches between segments of one tab (Library: playlists/diary; Apps: toutv/youtube). On the tab's own
    * entry it replaces that entry instead of stacking more history; anywhere else it opens the tab.
    */
-  switchSegment = async (next: LibraryView | AppsView) => {
+  switchSegment = async (next: LibraryView | SearchView) => {
     if (this.view === next) return;
-    const sameTab = isLibraryView(next) ? isLibraryView(this.view) : isAppsView(this.view);
+    const sameTab = isLibraryView(next) ? isLibraryView(this.view) : isSearchView(this.view);
     if (!sameTab || this.nav.depth() > 1) return this.go(next);
     this.nav.saveScroll();
     this.view = next;

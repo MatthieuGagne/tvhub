@@ -22,10 +22,12 @@ export type FilmSearchSnapshot = {
   resultsNext: string | null;
   resultsHasMore: boolean;
   resultsQuery: string;
+  /** The query of the last submit attempt, even when that search failed; empty before any search. */
+  submittedQuery: string;
 };
 
 export function emptyFilmSearchSnapshot(): FilmSearchSnapshot {
-  return { query: '', results: null, resultsNext: null, resultsHasMore: false, resultsQuery: '' };
+  return { query: '', results: null, resultsNext: null, resultsHasMore: false, resultsQuery: '', submittedQuery: '' };
 }
 
 function pagedSearch(q: string, initial: Parameters<typeof createPagedList<SearchHit>>[1] = null) {
@@ -39,6 +41,8 @@ export class FilmSearch {
   queryError = $state<string | null>(null);
   /** The query the current results came from. */
   resultsQuery = $state('');
+  /** The query of the last submit attempt, even when that search failed; empty before any search or after clear. */
+  submittedQuery = $state('');
   /** True while a new search's first page is loading; the previous results stay visible meanwhile. */
   searching = $state(false);
   #error = $state<string | null>(null);
@@ -68,6 +72,7 @@ export class FilmSearch {
     this.queryError = null;
     this.#error = null;
     this.searching = true;
+    this.submittedQuery = q;
     try {
       const page = await api.search(q);
       if (gen !== this.#generation) return false;
@@ -90,6 +95,7 @@ export class FilmSearch {
   clearQuery() {
     this.query = '';
     this.queryError = null;
+    this.submittedQuery = '';
   }
 
   snapshot(): FilmSearchSnapshot {
@@ -99,6 +105,7 @@ export class FilmSearch {
       resultsNext: this.#results.next,
       resultsHasMore: this.#results.hasMore,
       resultsQuery: this.resultsQuery,
+      submittedQuery: this.submittedQuery,
     };
   }
 
@@ -107,6 +114,7 @@ export class FilmSearch {
     this.#generation += 1;
     this.query = typeof snap?.query === 'string' ? snap.query : '';
     this.resultsQuery = typeof snap?.resultsQuery === 'string' ? snap.resultsQuery : '';
+    this.submittedQuery = typeof snap?.submittedQuery === 'string' ? snap.submittedQuery : '';
     this.#results = pagedSearch(
       this.resultsQuery,
       snap?.results
