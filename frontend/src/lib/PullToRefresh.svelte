@@ -1,16 +1,33 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { OWN_GESTURE_ATTR, PULL_REST_PX, PULL_THRESHOLD_PX, pullOffset } from './gestures';
+  import { canHover } from './platform';
   import { sheets } from './Sheet.svelte';
 
   // Pulling down while the page is scrolled to the top runs `onrefresh`; a spinner shows until a returned
-  // promise settles.
-  let { onrefresh, children }: { onrefresh: () => unknown; children: Snippet } = $props();
+  // promise settles. Where a mouse is the input (no pull), a button offers the same refresh instead.
+  let { onrefresh, children, refreshLabel = 'Refresh' }: {
+    onrefresh: () => unknown;
+    children: Snippet;
+    refreshLabel?: string;
+  } = $props();
+
+  const hover = canHover();
 
   let startY: number | null = null;
   let pull = $state(0);
   let refreshing = $state(false);
   const height = $derived(refreshing ? PULL_REST_PX : pull);
+
+  async function run() {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      await onrefresh();
+    } finally {
+      refreshing = false;
+    }
+  }
 
   function start(e: TouchEvent) {
     if (refreshing || window.scrollY > 0 || sheets.open > 0) return;
@@ -29,12 +46,7 @@
     const triggered = pull >= PULL_THRESHOLD_PX;
     pull = 0;
     if (!triggered) return;
-    refreshing = true;
-    try {
-      await onrefresh();
-    } finally {
-      refreshing = false;
-    }
+    await run();
   }
 </script>
 
@@ -51,6 +63,12 @@
         aria-hidden="true"></span>
     </div>
   {/if}
+  {#if hover}
+    <button type="button" class="ptr-button" disabled={refreshing} aria-label={refreshLabel} onclick={() => void run()}>
+      {#if refreshing}<span class="spinner" aria-hidden="true"></span>{/if}
+      {refreshing ? 'Refreshing…' : refreshLabel}
+    </button>
+  {/if}
   {@render children()}
 </div>
 
@@ -61,4 +79,7 @@
   .ptr-indicator { display: flex; align-items: center; justify-content: center; overflow: hidden; margin-bottom: -1rem; }
   .spinner.still { animation: none; }
   .spinner.ready { border-color: var(--accent); border-top-color: transparent; }
+  .ptr-button { display: flex; align-items: center; justify-content: center; gap: 0.5rem; justify-self: center; padding: 0.4rem 1rem; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); cursor: pointer; }
+  .ptr-button:disabled { opacity: 0.7; cursor: default; }
+  .ptr-button .spinner { width: 1rem; height: 1rem; }
 </style>
