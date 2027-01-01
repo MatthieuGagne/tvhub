@@ -14,6 +14,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #224 Close the play session as unfinished when the TV stops playing | Stopped films never reach Continue watching unless closed by hand; found testing #207 | M | — |
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
 | **Discovery and diary** ||||
+| #306 Check which source could replace JustWatch | JustWatch is unofficial and could block tvhub; the check may also give #300 and #303 reliable dates | S | — |
 | #300 New on my services | Browse what just arrived on my services; starts with a JustWatch data check that can stop it early | M | — |
 | #301 Surprise me: pick a film from my Watchlist | Smallest of the group, no dependencies, useful every session | S | — |
 | #302 Your year in film, counting every rewatch | No look back at the year today; the Diary must first keep each viewing instead of moving the date | M | — |
