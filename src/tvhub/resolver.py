@@ -305,25 +305,26 @@ def links_from_offers(offers: list[StreamOffer]) -> dict[str, tuple[str, str]]:
     return found
 
 
-# Services whose web URL deep-links to the title in the Android app (spike, 2026-12-23): Prime, Crave,
-# Disney+, Shudder, Tubi. Apple TV and TV5 are left out (links untested); TOU.TV/Télé-Québec have no web URL.
-PHONE_SERVICES = frozenset({"prime", "crave", "disney", "shudder", "tubi"})
+# Every service whose JustWatch offer carries a web URL gets "Open on phone": the URL opens the service's
+# app (or its website) on the phone. TOU.TV is not a JustWatch offer, so it never has a URL here.
 
-# A resold channel ("Crave Amazon Channel", "Shudder via Apple TV") deep-links to the reseller's app
-# (Prime Video / Apple TV), not the service's own; its package id prefixes the parent with the reseller.
-_RESOLD_PHONE_CHANNEL = re.compile(r"^(?:amazon|appletv)(?:crave|shudder)$")
+# A resold channel ("Crave Amazon Channel", "Shudder via Amazon/Apple TV") is the service's catalog resold
+# by Amazon or Apple TV. When its URL is the reseller's (Prime Video / Apple TV) it would open the wrong app
+# for a plan labelled with the service's own name; Shudder's resold channels keep Shudder's own URL, so they stay.
+_RESOLD_CHANNEL = re.compile(r"^(?:amazon|appletv)(?:crave|shudder)$")
+_RESELLER_URL = re.compile(r"app\.primevideo\.com|tv\.apple\.com")
 
 
 def offer_target_urls(offers: list[StreamOffer]) -> dict[str, str]:
-    """The service's own URL per phone-eligible service, first offer wins. Unlike links_from_offers it
-    does not need the Roku url_re to match — Crave is open-channel on the Roku yet deep-links on the phone."""
+    """The service's own web URL per service, first offer wins. Unlike links_from_offers it does not need
+    the Roku url_re to match — a web URL opens the service's app or site even when its Roku app can't deep link."""
     found: dict[str, str] = {}
     for offer in offers:
         rule = _rule_for_offer(offer)
-        if rule is None or rule.id not in PHONE_SERVICES or rule.id in found:
+        if rule is None or rule.id in found:
             continue
-        if _RESOLD_PHONE_CHANNEL.fullmatch(offer.service_id):
-            continue  # a resold channel's URL opens the reseller, not the service's own app
+        if _RESOLD_CHANNEL.fullmatch(offer.service_id) and _RESELLER_URL.search(offer.target_url):
+            continue  # a resold channel whose URL opens the reseller, not the service's own app
         found[rule.id] = offer.target_url
     return found
 
