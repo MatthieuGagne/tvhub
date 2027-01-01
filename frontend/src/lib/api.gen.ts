@@ -742,6 +742,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tv/wake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Wake Tv */
+        post: operations["wake_tv_api_tv_wake_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1034,6 +1051,16 @@ export interface components {
              * @enum {string}
              */
             tv: "connected" | "unreachable" | "control_disabled" | "remote";
+            /**
+             * Wakeable
+             * @default false
+             */
+            wakeable: boolean;
+            /**
+             * Waking
+             * @default false
+             */
+            waking: boolean;
         };
         /** KeyPressed */
         KeyPressed: {
@@ -1812,6 +1839,14 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** WakeStarted */
+        WakeStarted: {
+            /**
+             * Waking
+             * @default true
+             */
+            waking: boolean;
         };
         /** WatchOption */
         WatchOption: {
@@ -3312,6 +3347,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NowPlaying"];
+                };
+            };
+        };
+    };
+    wake_tv_api_tv_wake_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WakeStarted"];
                 };
             };
         };

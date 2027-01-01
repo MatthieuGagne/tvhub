@@ -5,9 +5,11 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
@@ -18,7 +20,7 @@ from typing import TYPE_CHECKING, Literal
 from . import diary_entry, identity, idempotency, library, offers as offer_store, play_session, seen_session, watch
 from .config import DEFAULT_SERVICES, RecommendConfig, RokuMode
 from .db import Database
-from .errors import Conflict, NotFound
+from .errors import Conflict, NotFound, RemoteModeDisabled
 from .justwatch import JustWatch, JustWatchDetails, JustWatchError, JustWatchMatch
 from .letterboxd import Letterboxd
 from .models import (
@@ -45,7 +47,8 @@ from .resolver import (
     where_to_watch,
 )
 from .pluto import Pluto
-from .roku import Roku, RokuControlDisabled, RokuError
+from .roku import Roku, RokuControlDisabled, RokuError, RokuUnreachable
+from .wake import WAKE_POLL_S, WAKE_TIMEOUT_S, mac_from_device_info, send_wake
 from .schemas import (
     Added,
     CurrentSessions,
@@ -171,6 +174,9 @@ class HubSettings:
     services: Sequence[str] = DEFAULT_SERVICES
     recommend: RecommendConfig = field(default_factory=RecommendConfig)
     roku_mode: RokuMode = "direct"
+    tv_ip: str | None = None
+    tv_mac: str | None = None
+    mac_file: Path = Path("data/tvhub.tv-mac")
 
 
 class Hub:
@@ -195,6 +201,10 @@ class Hub:
         self.sleep = sleep
         self.sync = sync
         self._defer = defer
+        self.tv_ip = settings.tv_ip
+        self.tv_mac = settings.tv_mac
+        self.mac_file = settings.mac_file
+        self._wake_lock = threading.Lock()
         self.toutv = providers.toutv
         self.pluto = providers.pluto
         self.tmdb = providers.tmdb
@@ -1137,3 +1147,81 @@ class Hub:
         except RokuError:
             return "unreachable"
         return "connected"
+
+    # --- wake ------------------------------------------------------------------
+
+    def tv_wakeable(self, status: str | None = None) -> bool:
+        """Whether the server can wake the TV: direct mode, and reachable now or a known MAC for WoL."""
+        if self.remote:
+            return False
+        status = status if status is not None else self.tv_status()
+        return status == "connected" or self._known_mac() is not None
+
+    def _known_mac(self) -> str | None:
+        """The TV's MAC for Wake-on-LAN: the configured override, else the last one learned and persisted."""
+        if self.tv_mac:
+            return self.tv_mac
+        try:
+            return self.mac_file.read_text(encoding="utf-8").strip() or None
+        except OSError:
+            return None
+
+    def _remember_mac(self, info: dict[str, str]) -> None:
+        mac = mac_from_device_info(info)
+        if not mac:
+            return
+        try:
+            self.mac_file.parent.mkdir(parents=True, exist_ok=True)
+            self.mac_file.write_text(mac + "\n", encoding="utf-8")
+        except OSError:
+            pass
+
+    def begin_wake(self) -> bool:
+        """Start a wake if none is running; returns False when one is already in flight (double click)."""
+        if self.remote:
+            raise RemoteModeDisabled("the app controls the TV directly in remote mode")
+        return self._wake_lock.acquire(blocking=False)
+
+    def waking(self) -> bool:
+        """Whether a wake is currently in flight."""
+        return self._wake_lock.locked()
+
+    def run_wake(self) -> None:
+        """The background wake: turn the screen on, or Wake-on-LAN when the network is asleep too."""
+        try:
+            self._wake_once()
+        finally:
+            self._wake_lock.release()
+
+    def _wake_once(self) -> None:
+        roku = self.roku()
+        try:
+            info = roku.device_info()
+            self._remember_mac(info)
+            roku.keypress("PowerOn")  # screen off but answering, or already on: no WoL needed
+            return
+        except RokuControlDisabled:
+            raise
+        except RokuError:
+            pass
+        mac = self._known_mac()
+        if not mac:
+            raise RokuUnreachable(
+                "TV's MAC address is unknown: turn it on once with its remote while it answers, "
+                "or set tv_mac in config.toml"
+            )
+        if not self.tv_ip:
+            raise RokuUnreachable("tv_ip is not set in config.toml")
+        send_wake(mac, self.tv_ip, sleep=self.sleep)
+        for _ in range(int(WAKE_TIMEOUT_S / WAKE_POLL_S)):
+            self.sleep(WAKE_POLL_S)
+            try:
+                info = self.roku().device_info()
+                self._remember_mac(info)
+                self.roku().keypress("PowerOn")
+                return
+            except RokuControlDisabled:
+                raise
+            except RokuError:
+                continue
+        raise RokuUnreachable("TV did not wake up")

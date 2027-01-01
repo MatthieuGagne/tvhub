@@ -86,6 +86,7 @@ class Config:
     roku_mode: RokuMode = "direct"
     api_token: str | None = field(default=None, repr=False)
     local_session: bool = False
+    tv_mac: str | None = None
     justwatch_rate_rps: float = 2.0
     tmdb_rate_rps: float = 50.0
     toutv_rate_rps: float = 2.0
@@ -216,6 +217,7 @@ def load_config(path: Path, env_file: Path | None = None) -> Config:
         roku_mode=roku_mode,
         api_token=_secret("TVHUB_API_TOKEN", env_file),
         local_session=local_session,
+        tv_mac=data.get("tv_mac", defaults.tv_mac),
         justwatch_rate_rps=float(data.get("justwatch_rate_rps", defaults.justwatch_rate_rps)),
         tmdb_rate_rps=float(data.get("tmdb_rate_rps", defaults.tmdb_rate_rps)),
         toutv_rate_rps=float(data.get("toutv_rate_rps", defaults.toutv_rate_rps)),

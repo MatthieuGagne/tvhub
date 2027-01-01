@@ -426,6 +426,13 @@ describe('tv façade (browser)', () => {
     expect(await tv.status()).toBe('unreachable');
   });
 
+  it('wake asks the server to turn the TV on', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => json({ waking: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    await tv.wake();
+    expect(fetchMock.mock.calls.map((c) => [c[1]?.method, c[0]])).toEqual([['POST', '/api/tv/wake']]);
+  });
+
   it('play polls the session until launch_check leaves pending', async () => {
     vi.useFakeTimers();
     const fetchMock = vi

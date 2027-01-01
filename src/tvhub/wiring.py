@@ -75,5 +75,11 @@ def sync(config: Config, *, sandbox: bool) -> Sync:
 def hub(config: Config, *, sandbox: bool) -> Hub:
     target = database(config, sandbox=sandbox)
     services = providers(config)
-    settings = HubSettings(recommend=config.recommend, roku_mode=config.roku_mode)
+    settings = HubSettings(
+        recommend=config.recommend,
+        roku_mode=config.roku_mode,
+        tv_ip=config.tv_ip,
+        tv_mac=config.tv_mac,
+        mac_file=config.db_path.with_name("tvhub.tv-mac"),
+    )
     return Hub(target, services, settings, sync=_make_sync(config, target, services.letterboxd, sandbox=sandbox))

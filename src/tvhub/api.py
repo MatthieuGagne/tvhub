@@ -54,6 +54,7 @@ from .schemas import (
     SyncReport,
     TouTvPage,
     TouTvTitle,
+    WakeStarted,
     YouTubePage,
 )
 
@@ -302,7 +303,8 @@ def create_app(
 
     @app.get("/api/health")
     def health() -> Health:
-        return Health(tv=hub.tv_status())
+        status = hub.tv_status()
+        return Health(tv=status, wakeable=hub.tv_wakeable(status), waking=hub.waking())
 
     @app.get("/api/films")
     def film(
@@ -527,6 +529,12 @@ def create_app(
     @app.get("/api/now-playing")
     def now_playing() -> NowPlaying:
         return hub.now_playing()
+
+    @app.post("/api/tv/wake")
+    def wake_tv(background: BackgroundTasks) -> WakeStarted:
+        if hub.begin_wake():
+            background.add_task(hub.run_wake)
+        return WakeStarted(waking=True)
 
     @app.middleware("http")
     async def cache_policy(request: Request, call_next):

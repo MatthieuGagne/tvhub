@@ -2023,6 +2023,24 @@
           }
         }
       }
+    },
+    "/api/tv/wake": {
+      "post": {
+        "summary": "Wake Tv",
+        "operationId": "wake_tv_api_tv_wake_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WakeStarted"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3042,6 +3060,16 @@
               "remote"
             ],
             "title": "Tv"
+          },
+          "wakeable": {
+            "type": "boolean",
+            "title": "Wakeable",
+            "default": false
+          },
+          "waking": {
+            "type": "boolean",
+            "title": "Waking",
+            "default": false
           }
         },
         "type": "object",
@@ -5893,6 +5921,17 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WakeStarted": {
+        "properties": {
+          "waking": {
+            "type": "boolean",
+            "title": "Waking",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "WakeStarted"
       },
       "WatchOption": {
         "properties": {

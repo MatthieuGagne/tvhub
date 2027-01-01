@@ -17,6 +17,10 @@ class NowPlayingStore {
   tvStatus = $state<HeaderTv | null>(null);
   /** The status check itself failed (backend unreachable, bad token). */
   statusError = $state<string | null>(null);
+  /** The server can wake the TV (browser): direct mode and (reachable now, or a known MAC for WoL). */
+  serverWakeable = $state(false);
+  /** A wake is in flight on the server (browser). */
+  serverWaking = $state(false);
   /** Timestamp of the last successful status check, for the "Unknown, last checked …" label while offline. */
   lastChecked = $state<number | null>(null);
   /** The phone talks to the TV directly; the browser asks the backend. Either way a TV that can't be
@@ -65,7 +69,14 @@ class NowPlayingStore {
     if (document.hidden) return;
     try {
       // Standby keeps the network up (Fast TV Start), so now-playing alone would look connected.
-      this.tvStatus = isNative() ? await tv.status() : (await api.health()).tv;
+      if (isNative()) {
+        this.tvStatus = await tv.status();
+      } else {
+        const health = await api.health();
+        this.tvStatus = health.tv;
+        this.serverWakeable = health.wakeable;
+        this.serverWaking = health.waking;
+      }
       this.statusError = null;
       this.lastChecked = Date.now();
     } catch (e) {

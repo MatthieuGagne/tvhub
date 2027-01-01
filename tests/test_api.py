@@ -62,9 +62,9 @@ def film_id(client: TestClient) -> int:
 
 def test_health(setup) -> None:
     client, fake = setup
-    assert client.get("/api/health").json() == {"tv": "connected"}
+    assert client.get("/api/health").json() == {"tv": "connected", "wakeable": True, "waking": False}
     fake.down = True
-    assert client.get("/api/health").json() == {"tv": "unreachable"}
+    assert client.get("/api/health").json() == {"tv": "unreachable", "wakeable": False, "waking": False}
 
 
 def test_film_lookup_and_bad_ref(setup) -> None:
