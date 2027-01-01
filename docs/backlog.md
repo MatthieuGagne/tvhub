@@ -8,7 +8,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 |---|---|---|---|
 | **Core library features** ||||
 | #232 PC app works out of the box: token from `.env`, Roku control | The local web UI needs a manual token paste and can't reach the TV; blocks testing Letterboxd sync from the PC | M | — |
-| #154 Open a film on the phone when no Roku is reachable | New capability: watch away from home; spike + PRD done | M | — |
 | #89 One search for TMDB and TOU.TV | TOU.TV now shares the Apps tab (with YouTube) | L | — |
 | #304 Fill the Sandbox with a copy of the Live database | PC tests run on an empty library today, so Recommended and playlists can't be tested safely; found testing #232 | M | — |
 | **TV control** ||||

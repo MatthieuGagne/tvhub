@@ -96,6 +96,7 @@ class Plan(Schema):
     media_type: str | None
     post_launch_key: str | None
     link_source: Literal["manual", "auto"] | None
+    target_url: str | None = None
 
 
 class WatchOption(Schema):
