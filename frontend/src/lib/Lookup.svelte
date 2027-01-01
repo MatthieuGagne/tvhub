@@ -6,6 +6,7 @@
   import FilmPanel from './FilmPanel.svelte';
   import FilmSearchForm from './FilmSearchForm.svelte';
   import LogForm from './LogForm.svelte';
+  import RecentSearchList from './RecentSearchList.svelte';
   import SimilarFilms from './SimilarFilms.svelte';
   import type { PanelKind } from './filmCard';
   import { metaLine, rentalAction, rentalLine } from './filmCard';
@@ -15,6 +16,7 @@
   import { nowPlaying } from './nowPlayingStore.svelte';
   import { openOnPhone } from './openOnPhone';
   import { isNative } from './platform';
+  import { recentSearches } from './recentSearches.svelte';
   import { tv } from './tv';
   import { RokuControlDisabled, RokuUnreachable } from './roku';
 
@@ -45,6 +47,18 @@
     event.preventDefault();
     lookup.error = null;
     if (!(await search.submit())) return;
+    await finishSearch();
+  }
+
+  async function rerun(query: string) {
+    search.query = query;
+    lookup.error = null;
+    if (!(await search.submit())) return;
+    await finishSearch();
+  }
+
+  async function finishSearch() {
+    recentSearches.add(search.resultsQuery, 'lookup');
     lookup.film = null;
     lookup.hitPanel = null;
     onupdate();
@@ -163,6 +177,10 @@
     </div>
   {/snippet}
 </FilmSearchForm>
+
+{#if !search.query.trim() && search.results.items === null && !lookup.film}
+  <RecentSearchList onpick={rerun} />
+{/if}
 
 {#if lookup.film}
   {@const film = lookup.film}

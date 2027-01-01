@@ -9,6 +9,7 @@
   import { listenOpenNowPlaying } from './lib/mediaControls';
   import Diary from './lib/Diary.svelte';
   import Lookup from './lib/Lookup.svelte';
+  import Search from './lib/Search.svelte';
   import NowPlayingMini from './lib/NowPlayingMini.svelte';
   import NowPlayingTab from './lib/NowPlayingTab.svelte';
   import { connectivity } from './lib/connectivity.svelte';
@@ -23,8 +24,9 @@
   import { Screens } from './lib/screens.svelte';
   import { useAppNav } from './lib/backCloses.svelte';
   import BottomNav from './lib/BottomNav.svelte';
-  import { isAppsView, isLibraryView, tabForView, titleForView } from './lib/navTabs';
+  import { isLibraryView, isSearchView, tabForView, titleForView } from './lib/navTabs';
   import { clearListCaches } from './lib/listCache.svelte';
+  import { lookup } from './lib/lookupState.svelte';
   import { keyboard, watchKeyboard } from './lib/keyboard.svelte';
 
   const TV_LABEL: Record<HeaderTv, string> = {
@@ -193,10 +195,11 @@
     </div>
   {/if}
 
-  {#if isAppsView(screens.view)}
-    <div class="segmented" role="tablist" aria-label="Apps">
+  {#if isSearchView(screens.view) && lookup.film === null}
+    <div class="segmented segmented3" role="tablist" aria-label="Search">
+      <button type="button" role="tab" aria-selected={screens.view === 'all'} class:primary={screens.view === 'all'} onclick={() => screens.switchSegment('all')}>All</button>
+      <button type="button" role="tab" aria-selected={screens.view === 'lookup'} class:primary={screens.view === 'lookup'} onclick={() => screens.switchSegment('lookup')}>TMDB</button>
       <button type="button" role="tab" aria-selected={screens.view === 'toutv'} class:primary={screens.view === 'toutv'} onclick={() => screens.switchSegment('toutv')}>TOU.TV</button>
-      <button type="button" role="tab" aria-selected={screens.view === 'youtube'} class:primary={screens.view === 'youtube'} onclick={() => screens.switchSegment('youtube')}>YouTube</button>
     </div>
   {/if}
 
@@ -212,6 +215,12 @@
     <Recommended onopen={screens.openFilm} />
   {:else if screens.view === 'diary'}
     <Diary onopen={screens.openFilm} />
+  {:else if screens.view === 'all'}
+    <Search
+      {tvDown}
+      onopenfilm={screens.openFilm}
+      onupdate={() => void screens.update()}
+    />
   {:else if screens.view === 'toutv'}
     <TouTv {tvDown} onopen={screens.openFilm} />
   {:else if screens.view === 'youtube'}
@@ -253,6 +262,7 @@
   .bottom-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; background: var(--bg); border-top: 1px solid var(--border); padding: 0.4rem calc(0.5rem + env(safe-area-inset-right)) calc(0.4rem + env(safe-area-inset-bottom)) calc(0.5rem + env(safe-area-inset-left)); }
   .dock-inner { max-width: 672px; margin: 0 auto; display: grid; gap: 0.4rem; }
   .segmented { display: grid; grid-template-columns: 1fr 1fr; padding: 0.2rem; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+  .segmented3 { grid-template-columns: 1fr 1fr 1fr; }
   .segmented button { border: 0; background: none; min-height: 36px; padding: 0.35rem 0.6rem; border-radius: 8px; color: var(--muted); }
   .segmented button.primary { background: var(--accent); color: #111; }
   .banner { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; border-color: var(--accent); }
