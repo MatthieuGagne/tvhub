@@ -296,7 +296,10 @@ def create_app(
         status, code = http
 
         def handler(_: Request, exc: Exception, status: int = status, code: str = code) -> JSONResponse:
-            if status >= 500:
+            # Log only genuine server bugs (500). The 502/503 entries are expected upstream
+            # conditions (TV unreachable, TMDB/DeepSeek/Letterboxd unavailable) and their `str(exc)`
+            # can carry personal data (film titles), so they must not be logged at ERROR.
+            if status == 500:
                 log.error("%s -> HTTP %d %s", type(exc).__name__, status, code, exc_info=exc)
             return JSONResponse({"error": code, "detail": str(exc)}, status_code=status)
 
