@@ -24,6 +24,8 @@
 
   const RATINGS = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 
+  type Fields = { watchedDate: string; rating: number | null; review: string; liked: boolean; tags: string };
+
   /** The film's latest diary entry, or null for a first log; undefined while it loads. */
   let existing = $state<MyEntry | null | undefined>(undefined);
   let loadError = $state<string | null>(null);
@@ -34,13 +36,13 @@
   let review = $state('');
   let liked = $state(false);
   let tags = $state('');
-  let initial = $state<{ watchedDate: string; rating: number | null; review: string; liked: boolean; tags: string } | null>(null);
+  let initial = $state<Fields | null>(null);
 
   let error = $state<string | null>(null);
   let stale = $state(false);
   let busy = $state(false);
   /** The fields the user changed before a stale save, re-applied after a reload (#307). */
-  let draft = $state<Partial<{ watchedDate: string; rating: number | null; review: string; liked: boolean; tags: string }> | null>(null);
+  let draft = $state<Partial<Fields> | null>(null);
   let attempt: { body: string; key: string } | null = null;
   // getRandomValues, not randomUUID: randomUUID needs a secure context, and the app may be served over LAN http.
   const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -85,11 +87,12 @@
     initial = { ...prefill };
     // Re-apply the user's edits from before a stale save, so they are not lost on reload.
     if (draft) {
-      if ('watchedDate' in draft) watchedDate = draft.watchedDate!;
-      if ('rating' in draft) rating = draft.rating!;
-      if ('review' in draft) review = draft.review!;
-      if ('liked' in draft) liked = draft.liked!;
-      if ('tags' in draft) tags = draft.tags!;
+      const merged = { ...prefill, ...draft };
+      watchedDate = merged.watchedDate;
+      rating = merged.rating;
+      review = merged.review;
+      liked = merged.liked;
+      tags = merged.tags;
       draft = null;
     }
   }
@@ -107,19 +110,12 @@
         }
       : undefined;
 
-  const dirty = $derived(
-    initial !== null &&
-      (watchedDate !== initial.watchedDate ||
-        rating !== initial.rating ||
-        review.trim() !== initial.review ||
-        liked !== initial.liked ||
-        tags.trim() !== initial.tags),
-  );
+  const dirty = $derived(Object.keys(changedFields()).length > 0);
 
   /** The fields that differ from what the form loaded — the user's edits — as a partial draft. */
-  function changedFields(): Partial<{ watchedDate: string; rating: number | null; review: string; liked: boolean; tags: string }> {
+  function changedFields(): Partial<Fields> {
     if (!initial) return {};
-    const d: Partial<{ watchedDate: string; rating: number | null; review: string; liked: boolean; tags: string }> = {};
+    const d: Partial<Fields> = {};
     if (watchedDate !== initial.watchedDate) d.watchedDate = watchedDate;
     if (rating !== initial.rating) d.rating = rating;
     if (review.trim() !== initial.review) d.review = review;

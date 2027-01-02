@@ -18,6 +18,7 @@ from .failures import CATALOGUE
 from .library import PlaylistSort
 from .models import LogRequest
 from .playback import FilmTarget, Launch, RentalTarget, TouTvTarget, YouTubeTarget
+from .watch import EntryChoice
 from .schemas import (
     Added,
     AppLaunched,
@@ -118,7 +119,7 @@ class FilmLogBody(LogBody):
     session_id: int | None = Field(
         default=None, description="The open session this watch comes from; it finishes and links to the diary entry."
     )
-    entry_choice: Literal["edit", "rewatch"] | None = Field(
+    entry_choice: EntryChoice | None = Field(
         default=None, description="The app's explicit choice when the film already has an entry; its absence is an old-style request (#307)."
     )
     entry_id: int | None = Field(default=None, description="The entry the form loaded; the save is refused if it is no longer the latest.")
@@ -170,7 +171,7 @@ class FeedbackBody(_LogFields, BaseModel):
     liked: bool = False
     rewatch: bool = False
     tags: list[str] = []
-    entry_choice: Literal["edit", "rewatch"] | None = None
+    entry_choice: EntryChoice | None = None
     entry_id: int | None = None
     base: LogBody | None = None
 
