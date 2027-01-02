@@ -103,8 +103,7 @@ def test_record_launch_check_reads_plan_spelled_uppercase(tmp_path: Path) -> Non
     fake = FakeRoku()
     hub = make_hub(tmp_path, fake, "remote", ["tubi"])
     hub.startup()
-    seed_slug(hub)
-    fid = film_id(hub)
+    fid = film_id(hub)  # film_id() seeds the slug itself
     with sqlite3.connect(tmp_path / "t.db") as conn:
         conn.execute('ALTER TABLE play_session RENAME COLUMN plan TO "PLAN"')
     # Through the hub: the result and progress are saved and returned.
