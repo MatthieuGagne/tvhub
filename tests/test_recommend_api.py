@@ -9,6 +9,7 @@ from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from tvhub import db, diary_entry, identity
+from api_client import make_api_client
 from tvhub.api import create_app
 from tvhub.config import RecommendConfig
 from tvhub.deepseek import DeepSeekClient
@@ -142,7 +143,7 @@ def make_client(tmp_path: Path, llm, logged: list[list[str]]) -> TestClient:
     hub.startup()
     seed_loved_film(tmp_path / "t.db")
     logged.clear()
-    return TestClient(create_app(hub))
+    return make_api_client(hub)
 
 
 MOOD_PARSE = {

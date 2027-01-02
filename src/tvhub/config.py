@@ -71,7 +71,7 @@ class TursoConfig:
 @dataclass(frozen=True)
 class Config:
     tv_ip: str | None = None
-    host: str = "0.0.0.0"
+    host: str = "127.0.0.1"
     port: int = 8765
     db_path: Path = Path("data/tvhub.db")
     lbd: str = "lbd"
@@ -129,13 +129,25 @@ def _secret(name: str, env_file: Path | None) -> str | None:
     return os.environ.get(name) or read_dotenv(env_file).get(name) or None
 
 
+def normalize_api_token(token: str | None) -> str | None:
+    """A usable API token, or None when it is missing (the one rule).
+
+    Unset, empty and whitespace-only all count as missing; a present token is stripped of
+    surrounding whitespace. serve, create_app and load_config all use this one rule.
+    """
+    if token is None:
+        return None
+    stripped = token.strip()
+    return stripped or None
+
+
 def load_config(path: Path, env_file: Path | None = None) -> Config:
     if not path.exists():
         return Config(
             tmdb_api_key=_secret("TMDB_API_KEY", env_file),
             youtube_api_key=_secret("YOUTUBE_API_KEY", env_file),
             youtube_relevance_language=_secret("YOUTUBE_RELEVANCE_LANGUAGE", env_file),
-            api_token=_secret("TVHUB_API_TOKEN", env_file),
+            api_token=normalize_api_token(_secret("TVHUB_API_TOKEN", env_file)),
         )
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     if "service_rank" in data:
@@ -215,7 +227,7 @@ def load_config(path: Path, env_file: Path | None = None) -> Config:
         youtube_api_key=_secret("YOUTUBE_API_KEY", env_file),
         youtube_relevance_language=_secret("YOUTUBE_RELEVANCE_LANGUAGE", env_file),
         roku_mode=roku_mode,
-        api_token=_secret("TVHUB_API_TOKEN", env_file),
+        api_token=normalize_api_token(_secret("TVHUB_API_TOKEN", env_file)),
         local_session=local_session,
         tv_mac=data.get("tv_mac", defaults.tv_mac),
         justwatch_rate_rps=float(data.get("justwatch_rate_rps", defaults.justwatch_rate_rps)),
