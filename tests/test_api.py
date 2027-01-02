@@ -48,6 +48,7 @@ def setup(tmp_path: Path):
     hub = build_hub(
         tmp_path / "t.db", ["tubi"], letterboxd=Letterboxd(runner), justwatch=StubJustWatch(),
         roku=lambda: Roku("x", transport=fake.transport), sleep=lambda s: None,
+        mac_file=tmp_path / "tvhub.tv-mac",
     )
     hub.startup()
     seed_slug(hub)
@@ -62,9 +63,9 @@ def film_id(client: TestClient) -> int:
 
 def test_health(setup) -> None:
     client, fake = setup
-    assert client.get("/api/health").json() == {"tv": "connected"}
+    assert client.get("/api/health").json() == {"tv": "connected", "wakeable": True, "waking": False, "wake_error": None}
     fake.down = True
-    assert client.get("/api/health").json() == {"tv": "unreachable"}
+    assert client.get("/api/health").json() == {"tv": "unreachable", "wakeable": False, "waking": False, "wake_error": None}
 
 
 def test_film_lookup_and_bad_ref(setup) -> None:

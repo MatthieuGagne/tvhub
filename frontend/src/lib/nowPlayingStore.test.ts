@@ -18,15 +18,19 @@ vi.mock('./api', () => ({
   describe: (e: unknown) => String(e),
 }));
 
+import { api } from './api';
 import { nowPlaying } from './nowPlayingStore.svelte';
 
 describe('nowPlayingStore.tvDown', () => {
   beforeEach(() => {
     nowPlaying.tvStatus = null;
+    nowPlaying.serverWakeable = false;
+    nowPlaying.serverWaking = false;
   });
 
   it.each([
     ['connected', false],
+    ['standby', true],
     ['unreachable', true],
     ['control_disabled', true],
     ['remote', true],
@@ -44,6 +48,15 @@ describe('nowPlayingStore.tvDown', () => {
     expect(nowPlaying.tvDown).toBe(true);
     nowPlaying.tvStatus = 'not_set';
     expect(nowPlaying.tvDown).toBe(true);
+  });
+
+  it('browser pollTv records the server wake state', async () => {
+    isNativeMock.mockReturnValue(false);
+    vi.mocked(api.health).mockResolvedValue({ tv: 'unreachable', wakeable: true, waking: true, wake_error: null });
+    await nowPlaying.pollTv();
+    expect(nowPlaying.tvStatus).toBe('unreachable');
+    expect(nowPlaying.serverWakeable).toBe(true);
+    expect(nowPlaying.serverWaking).toBe(true);
   });
 
   it('after a resume (invalidateTv), the first probe commits immediately', async () => {

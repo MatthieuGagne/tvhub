@@ -8,7 +8,10 @@
   import FilmPanel from './FilmPanel.svelte';
   import { SLOT_LABEL, scoreLine } from './filmCard';
   import { filmOpenFromRecommendation, type FilmOpen, type FilmOrigin } from './filmOrigin';
+  import { canHover } from './platform';
   import { REASONS, recommended } from './recommendedState.svelte';
+
+  const hover = canHover();
 
   let { onopen }: { onopen: (open: FilmOpen, origin: FilmOrigin) => void } = $props();
 
@@ -45,7 +48,7 @@
 {/snippet}
 
 <!-- A build takes minutes: the pull lets go at once and the card below shows progress. -->
-<PullToRefresh onrefresh={() => void recommended.refresh()}>
+<PullToRefresh onrefresh={() => void recommended.refresh()} refreshLabel="Build a batch">
 {#if recommended.error}<div class="card error">{recommended.error}</div>{/if}
 
 <ContinueWatching />
@@ -97,9 +100,11 @@
     </p>
   {/if}
   {#if recommended.gaveUp && recommended.data?.status === 'running'}
-    <p class="muted" role="status">Still finding films. Pull to refresh.</p>
+    <p class="muted" role="status">Still finding films.{hover ? '' : ' Pull to refresh.'}</p>
   {/if}
-  {#if recommended.data?.last_error}<p class="error">Last refresh failed: {recommended.data.last_error}</p>{/if}
+  {#if recommended.data?.last_error && recommended.data.items.length > 0}
+    <p class="error">Last refresh failed: {recommended.data.last_error}</p>
+  {/if}
   {#if recommended.data?.batch?.note}<p class="muted">{recommended.data.batch.note}</p>{/if}
 </div>
 
@@ -122,7 +127,11 @@
 {:else if recommended.data.items.length === 0}
   {#if recommended.data.status !== 'running'}
     <div class="card">
-      <p class="muted">No recommendations yet. Pull down to build a batch.</p>
+      {#if recommended.data.last_error}
+        <p class="error">Recommendations are unavailable: {recommended.data.last_error}</p>
+      {:else}
+        <p class="muted">No recommendations yet.{hover ? '' : ' Pull down to build a batch.'}</p>
+      {/if}
     </div>
   {/if}
 {:else}

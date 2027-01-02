@@ -25,7 +25,9 @@ export type Session = S['Session'];
 export type SessionLibrary = S['SessionLibrary'];
 export type OpenSession = S['OpenSession'];
 export type CurrentSessions = S['CurrentSessions'];
+export type Health = S['Health'];
 export type TvState = S['Health']['tv'];
+export type WakeStarted = S['WakeStarted'];
 export type PostLaunch = S['PostLaunch'];
 export type EcpAction = S['EcpAction'];
 export type LaunchResult = S['LaunchResult'];
@@ -146,7 +148,7 @@ const call = <T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: stri
   request<T>(method, path, body === undefined ? undefined : JSON.stringify(body), body === undefined ? undefined : 'application/json', headers);
 
 export const api = {
-  health: () => call<{ tv: TvState }>('GET', '/api/health'),
+  health: () => call<Health>('GET', '/api/health'),
   film: (ref: string, hint?: { title: string; year: number | null; justwatch_id?: string }) => {
     const q = new URLSearchParams({ ref });
     if (hint) {
@@ -237,6 +239,7 @@ export const api = {
   appIconUrl: (id: string) => apiUrl(`/api/remote/apps/${encodeURIComponent(id)}/icon`),
   launchApp: (id: string) => call<{ app_id: string }>('POST', `/api/remote/apps/${encodeURIComponent(id)}/launch`),
   nowPlaying: () => call<NowPlaying>('GET', '/api/now-playing'),
+  wake: () => call<WakeStarted>('POST', '/api/tv/wake'),
   toutvTitles: (kind: TouTvKind, cursor?: string | null) => {
     const p = new URLSearchParams({ kind });
     if (cursor) p.set('offset', cursor);

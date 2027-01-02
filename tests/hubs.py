@@ -40,6 +40,9 @@ def build_hub(
     recommend: RecommendConfig | None = None,
     letterboxd_sync: bool = False,
     roku_mode: RokuMode = "direct",
+    tv_ip: str | None = None,
+    tv_mac: str | None = None,
+    mac_file: Path | None = None,
     now: Callable[[], str] = utcnow,
     sleep: Callable[[float], None] = lambda s: None,
 ) -> Hub:
@@ -65,5 +68,12 @@ def build_hub(
         enabled=letterboxd_sync,
         sandbox=target.sandbox,
     )
-    settings = HubSettings(services=services, recommend=recommend, roku_mode=roku_mode)
+    settings = HubSettings(
+        services=services,
+        recommend=recommend,
+        roku_mode=roku_mode,
+        tv_ip=tv_ip,
+        tv_mac=tv_mac,
+        mac_file=mac_file if mac_file is not None else path.with_name("tvhub.tv-mac"),
+    )
     return Hub(target, providers, settings, now=now, sleep=sleep, sync=sync)

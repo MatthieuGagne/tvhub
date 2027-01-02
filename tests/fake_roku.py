@@ -22,6 +22,11 @@ class FakeRoku:
         self.duration_ms: int | None = None
         self.forbid_control = False  # keypress/launch return 403
         self.down = False  # every request raises ConnectError
+        # Device-info fields the wake path reads; absent unless a test sets them.
+        self.power_mode: str | None = None
+        self.network_type: str | None = None
+        self.wifi_mac: str | None = None
+        self.ethernet_mac: str | None = None
 
     @property
     def transport(self) -> httpx.MockTransport:
@@ -63,9 +68,14 @@ class FakeRoku:
                 return httpx.Response(404)
             return httpx.Response(200, content=b"\x89PNG", headers={"content-type": "image/png"})
         if route == "/query/device-info":
-            return httpx.Response(
-                200,
-                text="<device-info><model-name>Sharp Roku TV</model-name>"
-                "<software-version>14.1.4</software-version></device-info>",
-            )
+            parts = ["<model-name>Sharp Roku TV</model-name>", "<software-version>14.1.4</software-version>"]
+            for key, attr in (
+                ("power-mode", self.power_mode),
+                ("network-type", self.network_type),
+                ("wifi-mac", self.wifi_mac),
+                ("ethernet-mac", self.ethernet_mac),
+            ):
+                if attr is not None:
+                    parts.append(f"<{key}>{escape(attr)}</{key}>")
+            return httpx.Response(200, text=f"<device-info>{''.join(parts)}</device-info>")
         return httpx.Response(404)
