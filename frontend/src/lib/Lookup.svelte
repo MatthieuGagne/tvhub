@@ -84,9 +84,12 @@
   const play = (filmId: number, plan: Plan) => onTv(() => tv.play(filmId, plan, (s) => (lookup.current = s)));
   const rentOnYouTube = (videoId: string) => onTv(() => tv.youtubeLaunch(videoId));
   const rentOnTv = (app: RentalApp) => onTv(() => tv.rentalLaunch(app.service_id, app.content_id));
-  // Only the phone offers "Open on phone", and only once a poll has answered that the TV is unreachable
-  // (never while the status is unknown/not_set, nor while the TV is merely asleep in standby).
-  const openOnPhoneReady = $derived(isNative() && nowPlaying.tvStatus === 'unreachable');
+  // Only the phone offers "Open on phone", and only once a poll has answered that the TV can't be used:
+  // unreachable (no answer) or standby (screen off, still wakeable). Never while the status is unknown,
+  // not_set, control_disabled, nor while the TV is on (connected).
+  const openOnPhoneReady = $derived(
+    isNative() && (nowPlaying.tvStatus === 'unreachable' || nowPlaying.tvStatus === 'standby'),
+  );
   const openPhone = (url: string) => onTv(() => openOnPhone(url));
 
   async function close(session: Session, status: 'unfinished' | 'not_watched') {

@@ -3,6 +3,7 @@ import { syncMediaControls, updateMediaControls } from './mediaControls';
 import { deriveNow, progressDue, type NowView, type ProgressMark, type TvNow } from './nowPlaying';
 import { isNative } from './platform';
 import { tv, type TvStatus } from './tv';
+import { isOnMobileData } from './network';
 
 /** The phone talks to the TV itself; the browser asks the backend, which may only reach it remotely. */
 export type HeaderTv = TvState | TvStatus;
@@ -72,29 +73,36 @@ class NowPlayingStore {
   /** One check feeds every screen: the header, the strip and Now Playing read the same status. */
   async pollTv() {
     if (document.hidden) return;
+    // Mobile data: a selected home TV is unreachable by definition — no probe, no re-discovery, no
+    // two-probe hold. A phone with no TV selected still reaches tv.status() → 'not_set'.
+    const mobileData = await isOnMobileData();
     let next: HeaderTv;
-    try {
-      // Standby keeps the network up (Fast TV Start), so now-playing alone would look connected.
-      if (isNative()) {
-        next = await tv.status();
-      } else {
-        const health = await api.health();
-        next = health.tv;
-        this.serverWakeable = health.wakeable;
-        this.serverWaking = health.waking;
-        this.serverWakeError = health.wake_error ?? null;
+    if (mobileData && tv.canWake()) {
+      next = 'unreachable';
+    } else {
+      try {
+        // Standby keeps the network up (Fast TV Start), so now-playing alone would look connected.
+        if (isNative()) {
+          next = await tv.status();
+        } else {
+          const health = await api.health();
+          next = health.tv;
+          this.serverWakeable = health.wakeable;
+          this.serverWaking = health.waking;
+          this.serverWakeError = health.wake_error ?? null;
+        }
+      } catch (e) {
+        this.statusError = describe(e);
+        this.tvNow = null;
+        return;
       }
-      this.statusError = null;
-      this.lastChecked = Date.now();
-    } catch (e) {
-      this.statusError = describe(e);
-      this.tvNow = null;
-      return;
     }
+    this.statusError = null;
+    this.lastChecked = Date.now();
     // One failed probe (already re-tried once in withTv) must not flip a reachable TV to "unreachable";
-    // confirm with a second consecutive failure. After an invalidate (null), the first answer commits at
-    // once — there is no reachable status to protect.
-    if (next === 'unreachable' && this.tvStatus !== null && this.tvStatus !== 'unreachable') {
+    // confirm with a second consecutive failure. Mobile data is deterministic, so it skips the hold. After
+    // an invalidate (null), the first answer commits at once — there is no reachable status to protect.
+    if (!mobileData && next === 'unreachable' && this.tvStatus !== null && this.tvStatus !== 'unreachable') {
       if (!this.#confirmUnreachable) {
         this.#confirmUnreachable = true;
         return;

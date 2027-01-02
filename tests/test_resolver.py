@@ -28,13 +28,15 @@ def test_tubi_rule() -> None:
     assert rule in RULES
 
 
-def test_offer_target_urls_returns_url_for_phone_services_including_crave() -> None:
+def test_offer_target_urls_returns_url_for_every_service_with_a_link() -> None:
     crave = StreamOffer("crave", "Crave", "https://www.crave.ca/en/movie/inland-empire")
     appletv = StreamOffer("appletvplus", "Apple TV", "https://tv.apple.com/us/movie/x")
     nfb = StreamOffer("nfb", "NFB/ONF", "https://www.nfb.ca/film/foo/")
     assert offer_target_urls([TUBI, crave, appletv, nfb]) == {
         "tubi": "https://tubitv.com/movies/675222",
         "crave": "https://www.crave.ca/en/movie/inland-empire",
+        "appletv": "https://tv.apple.com/us/movie/x",
+        "nfb": "https://www.nfb.ca/film/foo/",
     }
 
 
@@ -44,9 +46,17 @@ def test_offer_target_urls_first_offer_wins() -> None:
     assert offer_target_urls([first, second]) == {"tubi": "https://tubitv.com/movies/111"}
 
 
-def test_offer_target_urls_skips_resold_channels() -> None:
+def test_offer_target_urls_skips_resold_channels_with_a_reseller_url() -> None:
     crave_channel = StreamOffer("amazoncrave", "Crave Amazon Channel", "https://app.primevideo.com/detail?gti=amzn1.dv.gti.x")
     assert offer_target_urls([crave_channel]) == {}  # resold channel opens Prime, not the Crave app
+
+
+def test_offer_target_urls_keeps_a_resold_channel_with_the_services_own_url() -> None:
+    # Shudder's Amazon/Apple TV channels carry Shudder's own watch.shudder.com URL, so they deep link too.
+    shudder_amazon = StreamOffer("amazonshudder", "Shudder Amazon Channel", "https://watch.shudder.com/interstitial/826433")
+    assert offer_target_urls([shudder_amazon]) == {"shudder": "https://watch.shudder.com/interstitial/826433"}
+    shudder_amazon_prime = StreamOffer("amazonshudder", "Shudder Amazon Channel", "https://app.primevideo.com/detail?gti=x")
+    assert offer_target_urls([shudder_amazon_prime]) == {}
 
 
 def test_offer_target_urls_own_service_wins_over_resold_channel() -> None:
