@@ -65,6 +65,40 @@ def test_diary_edit_of_synced_entry_becomes_dirty(cli) -> None:
     assert query("SELECT lb_sync_state FROM diary_entry")[0]["lb_sync_state"] == "dirty"
 
 
+def test_diary_add_on_an_existing_film_refuses_without_edit_or_rewatch(cli) -> None:
+    run, query, heat, _ = cli
+    run("diary", "add", str(heat), "--rating", "4.5", "--review", "keep")
+    with pytest.raises(SystemExit, match="already has a diary entry"):
+        run("diary", "add", str(heat), "--rating", "3.0")
+    assert len(query("SELECT * FROM diary_entry")) == 1
+
+
+def test_diary_add_rewatch_merges_untouched_fields(cli) -> None:
+    run, query, heat, _ = cli
+    run("diary", "add", str(heat), "--date", "2020-01-01", "--rating", "4.5", "--review", "keep", "--tags", "a,b", "--like")
+    run("diary", "add", str(heat), "--rewatch", "--rating", "4.0")
+    row = query("SELECT * FROM diary_entry")[0]
+    assert (row["rating"], row["review_text"], row["tags"], row["liked"], row["rewatch"]) == (4.0, "keep", "a,b", 1, 1)
+    assert len(query("SELECT * FROM diary_entry")) == 1
+
+
+def test_diary_add_rewatch_on_a_never_logged_film_inserts(cli) -> None:
+    run, query, _, alien = cli
+    run("diary", "add", str(alien), "--rewatch", "--rating", "4.0")
+    row = query("SELECT * FROM diary_entry WHERE film_id = ?", alien)[0]
+    assert (row["rating"], row["rewatch"]) == (4.0, 1)
+
+
+def test_diary_add_edit_rejects_out_of_range_rating(cli, capsys) -> None:
+    run, query, heat, _ = cli
+    run("diary", "add", str(heat), "--rating", "4.5", "--review", "keep")
+    with pytest.raises(SystemExit):
+        run("diary", "add", str(heat), "--edit", "--rating", "6.0")
+    assert "error" in capsys.readouterr().err
+    row = query("SELECT * FROM diary_entry")[0]
+    assert (row["rating"], row["review_text"]) == (4.5, "keep")
+
+
 @pytest.mark.parametrize("argv", [
     ("diary", "edit", "1", "--rating", "3"),
     ("diary", "delete", "1"),

@@ -85,11 +85,19 @@ def _write_diary_entry(
 
 
 def _changed(current: LogRequest, base: LogRequest) -> bool:
-    """Whether the entry's editable fields no longer match what the form loaded."""
+    """Whether the entry's editable fields no longer match what the form loaded.
+
+    Review is compared after the same strip-and-empty-to-None rule the request body applies, so a
+    stored empty-string review matches the form's normalized None instead of a false refusal (#307).
+    """
     return (
         current.watched_date != base.watched_date
         or current.rating != base.rating
-        or current.review != base.review
+        or _clean_review(current.review) != _clean_review(base.review)
         or current.liked != base.liked
         or current.tags != base.tags
     )
+
+
+def _clean_review(review: str | None) -> str | None:
+    return (review or "").strip() or None

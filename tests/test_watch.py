@@ -215,6 +215,21 @@ def test_edit_refused_when_the_entry_changed_elsewhere(conn) -> None:
     assert diary_row(conn, entry)["rating"] == 2.0
 
 
+def test_edit_accepts_an_entry_whose_review_is_an_empty_string(conn) -> None:
+    with conn:
+        fid = new_film(conn)
+        entry = diary_entry.insert(conn, fid, LogRequest(date(2020, 1, 1), review=""), origin="app")
+        assert diary_row(conn, entry)["review_text"] == ""
+        # The form loads review_text="" and sends base.review="" which the request body normalizes to None.
+        base = LogRequest(date(2020, 1, 1), rating=None, review=None, liked=False, tags=())
+        again = watch.record_watch(
+            conn, fid, LogRequest(date(2020, 1, 1), rating=4.0, review=None), watch.Manual(), LATER,
+            entry_choice="edit", entry_id=entry, base=base,
+        )
+    assert again == entry
+    assert diary_row(conn, entry)["rating"] == 4.0
+
+
 def test_abandoned_keeps_playlists_and_still_marks_seen(conn) -> None:
     with conn:
         fid = new_film(conn)

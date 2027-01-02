@@ -64,7 +64,7 @@ def merged_request(existing: MyEntry, args: argparse.Namespace) -> tuple[LogRequ
     )
     req = LogRequest(
         watched_date=args.date or date.today(),
-        rating=args.rating if args.rating is not None else existing.rating,
+        rating=check_rating(args.rating) if args.rating is not None else existing.rating,
         review=args.review if args.review is not None else existing.review_text,
         liked=args.like or existing.liked,
         rewatch=args.rewatch,
@@ -80,7 +80,8 @@ def log_with_choice(
     choice = entry_choice(args)
     existing = hub.film_entry(film_id)
     if existing is None:
-        return hub.log_film(film_id, log_request(args), session_id=session_id, entry_choice=choice)
+        # A first-time log never names an entry choice; `--rewatch` still marks the fresh entry.
+        return hub.log_film(film_id, log_request(args), session_id=session_id)
     if choice is None:
         raise SystemExit(f"film already has a diary entry (entry {existing.id}); use --edit or --rewatch")
     req, base = merged_request(existing, args)
