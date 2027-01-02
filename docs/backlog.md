@@ -7,6 +7,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Core library features** ||||
+| #319 Bug: red error after starting a film on the TV | Shows on every launch from the phone; a few lines on the server, no app release | S | — |
 | #307 Bug: logging a film again duplicates its diary entry or erases its review | Reviews can be lost today, and the loss reaches Letterboxd; ships before #302 | S | — |
 | #308 Edit and delete a diary entry on the phone | Only the PC command line can correct the Diary | M | #307 |
 | #304 Fill the Sandbox with a copy of the Live database | PC tests run on an empty library today, so Recommended and playlists can't be tested safely; found testing #232 | M | — |
