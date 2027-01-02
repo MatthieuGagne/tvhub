@@ -17,16 +17,17 @@ class NowPlayingStore {
   tvStatus = $state<HeaderTv | null>(null);
   /** The status check itself failed (backend unreachable, bad token). */
   statusError = $state<string | null>(null);
+  /** The server can wake the TV (browser): direct mode and (reachable now, or a known MAC for WoL). */
+  serverWakeable = $state(false);
+  /** A wake is in flight on the server (browser). */
+  serverWaking = $state(false);
+  /** The last wake's failure reason (browser), shown in the banner until the next wake. */
+  serverWakeError = $state<string | null>(null);
   /** Timestamp of the last successful status check, for the "Unknown, last checked …" label while offline. */
   lastChecked = $state<number | null>(null);
-  /** The phone talks to the TV directly; the browser asks the backend. Either way a TV that can't be
-   *  controlled is down — the browser only ever reports the backend states, never standby/not_set. */
-  tvDown = $derived(
-    this.tvStatus !== null &&
-    (isNative()
-      ? this.tvStatus !== 'connected'
-      : this.tvStatus === 'unreachable' || this.tvStatus === 'control_disabled' || this.tvStatus === 'remote'),
-  );
+  /** The phone talks to the TV directly; the browser asks the backend. Either way every non-connected
+   *  state (standby, unreachable, control_disabled, remote/not_set) is down. */
+  tvDown = $derived(this.tvStatus !== null && this.tvStatus !== 'connected');
   sessionsError = $state<string | null>(null);
   now = $state(Date.now());
   view: NowView = $derived(deriveNow(this.tvNow, this.sessions, this.now));
@@ -74,7 +75,15 @@ class NowPlayingStore {
     let next: HeaderTv;
     try {
       // Standby keeps the network up (Fast TV Start), so now-playing alone would look connected.
-      next = isNative() ? await tv.status() : (await api.health()).tv;
+      if (isNative()) {
+        next = await tv.status();
+      } else {
+        const health = await api.health();
+        next = health.tv;
+        this.serverWakeable = health.wakeable;
+        this.serverWaking = health.waking;
+        this.serverWakeError = health.wake_error ?? null;
+      }
       this.statusError = null;
       this.lastChecked = Date.now();
     } catch (e) {

@@ -246,8 +246,12 @@ export const tv = {
   /** The chosen TV's cached IP, as last resolved by a poll; null before the first one. */
   currentIp: (): string | null => currentIp(),
 
-  /** Android app: turn the screen on; when the TV's network is asleep too, Wake-on-LAN first (#71). */
+  /** Turn the screen on: the browser asks the server; the phone does it locally (#71, #232). */
   async wake(): Promise<void> {
+    if (!isNative()) {
+      await api.wake();
+      return;
+    }
     const device = currentDevice();
     if (!device) throw new RokuUnreachable('no TV chosen');
     try {

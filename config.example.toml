@@ -1,9 +1,15 @@
 # Copy to config.toml (git-ignored) and edit.
 # TV IP: on the TV, Settings > Network > About. Or run: uv run tvhub probe discover
 tv_ip = "192.168.1.100"
+# Optional: the TV's MAC for Wake-on-LAN when the TV is fully off. tvhub learns it automatically
+# whenever the TV answers; set this only for a TV that has never been seen yet.
+# tv_mac = "aa:bb:cc:dd:ee:ff"
 host = "0.0.0.0"
 port = 8765
 db_path = "data/tvhub.db"
+# Let this PC's own browser (http://localhost:8765) sign in without pasting the API token. A random
+# session secret is kept in the data directory, never TVHUB_API_TOKEN. Keep false on Cloud Run.
+local_session = true
 # lbd executable name or full path
 lbd = "lbd"
 # Python of lbd's pipx environment, used to edit and delete Letterboxd diary entries.

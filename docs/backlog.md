@@ -7,16 +7,24 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Core library features** ||||
-| #232 PC app works out of the box: token from `.env`, Roku control | The local web UI needs a manual token paste and can't reach the TV; blocks testing Letterboxd sync from the PC | M | — |
+| #307 Bug: logging a film again duplicates its diary entry or erases its review | Reviews can be lost today, and the loss reaches Letterboxd; ships before #302 | S | — |
+| #308 Edit and delete a diary entry on the phone | Only the PC command line can correct the Diary | M | #307 |
 | #89 One search for TMDB and TOU.TV | TOU.TV now shares the Apps tab (with YouTube) | L | — |
 | #304 Fill the Sandbox with a copy of the Live database | PC tests run on an empty library today, so Recommended and playlists can't be tested safely; found testing #232 | M | — |
 | **TV control** ||||
+| #309 "I gave up on it" | The phone has no way to say I disliked a film I stopped, so recommendations miss it; before #224, which fills Continue watching | S | — |
 | #224 Close the play session as unfinished when the TV stops playing | Stopped films never reach Continue watching unless closed by hand; found testing #207 | M | — |
+| #311 Credits hint and "rate it" reminder when a film ends | I miss scenes after the credits and forget to log; the reminder uses #224's rule for when a film has stopped, the hint can ship before it | M | #224 (reminder) |
+| #313 Type the title into Crave and other open-only apps | Crave, Apple TV, TV5+ and Télé-Québec can't open a film directly; starts with a 10-minute TV test that can stop it | S | TV test |
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
 | **Discovery and diary** ||||
+| #306 Check which source could replace JustWatch | JustWatch is unofficial and could block tvhub; the check may also give #300 and #303 reliable dates | S | — |
 | #300 New on my services | Browse what just arrived on my services; starts with a JustWatch data check that can stop it early | M | — |
 | #301 Surprise me: pick a film from my Watchlist | Smallest of the group, no dependencies, useful every session | S | — |
+| #314 Does it fit my evening | Length decides late in the evening and the Watchlist doesn't show it; also gives Surprise me a length to respect | S/M | #301 |
 | #302 Your year in film, counting every rewatch | No look back at the year today; the Diary must first keep each viewing instead of moving the date | M | — |
+| #310 Tap a director or actor to see their films | Names are plain text, and I often choose by director; #306's result may make checking services cheaper | M | — |
+| #312 Seen sessions on the phone | Only possible on the PC through an AI assistant; needs #302's rule for films seen long ago | M | #302 |
 | #303 Availability alerts | A Watchlist film reaching my services goes unnoticed; needs push from the server and a scheduled check | L | — |
 | **Music** ||||
 | #132 Open a YouTube Music playlist on the TV | Play my music without the remote; needs playlist source + playlist deep-link check | M | — |

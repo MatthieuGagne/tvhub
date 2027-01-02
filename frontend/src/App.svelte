@@ -43,33 +43,42 @@
   // One source for every screen: the store polls the TV and the header only reads it.
   const tvState = $derived(nowPlaying.tvStatus);
   const tvDown = $derived(nowPlaying.tvDown);
-  // A reachable TV with its screen off, or (on the phone) one whose probe failed: both may still be
-  // woken (PowerOn / WoL). The browser can't wake, so only the phone treats "unreachable" as wakeable.
-  const wakeable = $derived(tvState === 'standby' || (isNative() && tvState === 'unreachable'));
-  const standbyWake = $derived(wakeable && tv.canWake());
+  // Standby (screen off) or unreachable: either may be woken. The phone has a selected device; the
+  // browser relies on the server (which needs a known MAC for Wake-on-LAN).
+  const wakeable = $derived(tvState === 'standby' || tvState === 'unreachable');
+  const canWake = $derived(isNative() ? tv.canWake() : nowPlaying.serverWakeable);
+  const standbyWake = $derived(wakeable && canWake);
   const downMessage = $derived(
     !tvDown
       ? null
-      : tvState === 'control_disabled'
-        ? MESSAGES.tv_control_disabled
-        : tvState === 'standby'
-          ? standbyWake
-            ? 'The TV is in standby. Tap to turn it on.'
-            : 'The TV is in standby. Press Power to turn it on.'
-          : isNative() && tvState === 'unreachable' && standbyWake
-            ? "The TV isn't answering. Tap to turn it on."
-            : tvState === 'not_set'
-              ? 'No TV selected. Choose one in Settings.'
-              : tvState === 'remote'
-                ? MESSAGES.remote_mode
-                : MESSAGES.tv_unreachable,
+      : !isNative() && nowPlaying.serverWakeError && !nowPlaying.serverWaking
+        ? nowPlaying.serverWakeError
+        : tvState === 'control_disabled'
+          ? MESSAGES.tv_control_disabled
+          : tvState === 'standby'
+            ? standbyWake
+              ? 'The TV is in standby. Tap to turn it on.'
+              : 'The TV is in standby. Press Power to turn it on.'
+            : tvState === 'unreachable'
+              ? standbyWake
+                ? "The TV isn't answering. Tap to turn it on."
+                : isNative()
+                  ? MESSAGES.tv_unreachable
+                  : "The TV isn't answering. Turn it on once with its remote, or set tv_mac in config.toml."
+              : tvState === 'not_set'
+                ? 'No TV selected. Choose one in Settings.'
+                : tvState === 'remote'
+                  ? MESSAGES.remote_mode
+                  : MESSAGES.tv_unreachable,
   );
 
-  let waking = $state(false);
+  let localWaking = $state(false);
+  // Progress: the phone's wake blocks locally; the browser shows the server's in-flight flag.
+  const waking = $derived(isNative() ? localWaking : nowPlaying.serverWaking);
 
   async function wakeTv() {
     if (waking) return;
-    waking = true;
+    if (isNative()) localWaking = true;
     error = null;
     try {
       await tv.wake();
@@ -79,7 +88,7 @@
       try {
         await nowPlaying.pollTv();
       } finally {
-        waking = false;
+        if (isNative()) localWaking = false;
       }
     }
   }
