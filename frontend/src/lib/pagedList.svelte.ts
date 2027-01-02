@@ -28,25 +28,36 @@ export function createPagedList<T>(
   let loadingMore = $state(false);
   let error = $state<string | null>(null);
   let generation = 0;
+  let initialPromise: Promise<void> | null = null;
 
   async function loadInitial() {
     if (items !== null) return;
+    if (initialPromise) return initialPromise;
     const gen = generation;
     loading = true;
     error = null;
-    try {
-      const page = await fetchPage(null);
-      if (gen !== generation) return;
-      items = page.items;
-      total = page.total;
-      next = page.next;
-      hasMore = page.has_more;
-    } catch (e) {
-      if (gen !== generation) return;
-      error = describe(e);
-    } finally {
-      if (gen === generation) loading = false;
-    }
+    const promise = (async () => {
+      try {
+        const page = await fetchPage(null);
+        if (gen !== generation) return;
+        items = page.items;
+        total = page.total;
+        next = page.next;
+        hasMore = page.has_more;
+      } catch (e) {
+        if (gen !== generation) return;
+        error = describe(e);
+      } finally {
+        if (gen === generation) loading = false;
+      }
+    })();
+    initialPromise = promise;
+    // Clear only if still current, so a reset() plus a newer loadInitial is not clobbered; a failed
+    // load leaves it cleared so the next call retries instead of returning the settled promise.
+    void promise.finally(() => {
+      if (initialPromise === promise) initialPromise = null;
+    });
+    return promise;
   }
 
   async function loadMore() {
@@ -71,6 +82,7 @@ export function createPagedList<T>(
 
   function reset() {
     generation += 1;
+    initialPromise = null;
     items = null;
     total = null;
     next = null;

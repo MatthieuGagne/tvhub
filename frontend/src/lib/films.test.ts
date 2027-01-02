@@ -46,6 +46,24 @@ describe('FilmSearch', () => {
     expect(s.results.items?.map((h) => h.tmdb_id)).toEqual([1]);
   });
 
+  it('records the submitted query even when the search fails, and clears it with clearQuery', async () => {
+    vi.spyOn(api, 'search').mockRejectedValue(new Error('boom'));
+    const s = new FilmSearch();
+    s.query = 'matrix';
+    await s.submit();
+    expect(s.submittedQuery).toBe('matrix');
+    s.clearQuery();
+    expect(s.submittedQuery).toBe('');
+  });
+
+  it('round-trips the submitted query in a snapshot', async () => {
+    const s = new FilmSearch();
+    s.restore({ query: 'x', submittedQuery: 'x' });
+    const copy = new FilmSearch();
+    copy.restore(s.snapshot());
+    expect(copy.submittedQuery).toBe('x');
+  });
+
   it('round-trips a snapshot and resumes paging from it', async () => {
     const search = vi.spyOn(api, 'search').mockResolvedValue({ items: [hit(2, 'B')], has_more: false, next: null, total: null });
     const s = new FilmSearch();

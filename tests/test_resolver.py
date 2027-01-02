@@ -533,3 +533,16 @@ def test_rental_plan_never_presses_a_key_after_launch() -> None:
 def test_rental_plan_rejects_apps_that_are_not_rental_stores() -> None:
     with pytest.raises(ValueError):
         rental_plan("tubi", None)
+
+
+def test_app_toutv_service_agrees_with_rule_name() -> None:
+    """ADR 0007: the backend owns Service names, so the app's copy must carry a test it agrees."""
+    import re
+    from pathlib import Path
+
+    merge_search = (
+        Path(__file__).resolve().parents[1] / "frontend" / "src" / "lib" / "mergeSearch.ts"
+    ).read_text(encoding="utf-8")
+    match = re.search(r"TOUTV_SERVICE = '([^']+)'", merge_search)
+    assert match is not None, "TOUTV_SERVICE not found in frontend/src/lib/mergeSearch.ts"
+    assert match.group(1) == rule_for("toutv").name

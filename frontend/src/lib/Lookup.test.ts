@@ -84,7 +84,7 @@ describe('Lookup film detail rating', () => {
     await lookup.refreshFilm(key);
     const component = mount(Lookup, {
       target: document.body,
-      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {} },
+      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {}, switchSegment: () => {} },
     });
     destroy = () => unmount(component);
     flushSync();
@@ -124,7 +124,7 @@ describe('Lookup film detail rentals', () => {
     await lookup.refreshFilm(lookup.openFilm(filmOpenFromHit(hit), { kind: 'results' }));
     const component = mount(Lookup, {
       target: document.body,
-      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {} },
+      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {}, switchSegment: () => {} },
     });
     destroy = () => unmount(component);
     flushSync();
@@ -146,7 +146,7 @@ describe('Lookup film detail rentals', () => {
     await lookup.refreshFilm(lookup.openFilm(filmOpenFromHit(hit), { kind: 'results' }));
     const component = mount(Lookup, {
       target: document.body,
-      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {} },
+      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {}, switchSegment: () => {} },
     });
     destroy = () => unmount(component);
     flushSync();
@@ -175,7 +175,7 @@ describe('Lookup single rent/buy action', () => {
     await lookup.refreshFilm(lookup.openFilm(filmOpenFromHit(hit), { kind: 'results' }));
     const component = mount(Lookup, {
       target: document.body,
-      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {} },
+      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {}, switchSegment: () => {} },
     });
     destroy = () => unmount(component);
     flushSync();
@@ -198,7 +198,7 @@ describe('Lookup search pagination', () => {
 
     const component = mount(Lookup, {
       target: document.body,
-      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {} },
+      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {}, switchSegment: () => {} },
     });
     destroy = () => unmount(component);
     flushSync();
@@ -220,6 +220,35 @@ describe('Lookup search pagination', () => {
   });
 });
 
+describe('Lookup service chips', () => {
+  it('shows chips from the results and filters by a service', async () => {
+    const dune = { tmdb_id: 1, justwatch_id: 'jw1', title: 'Dune', year: 2021, poster_url: null, available: ['Netflix'] } as SearchHit;
+    const arrival = { tmdb_id: 2, justwatch_id: 'jw2', title: 'Arrival', year: 2016, poster_url: null, available: ['Crave'] } as SearchHit;
+    vi.spyOn(api, 'search').mockResolvedValue({ items: [dune, arrival], has_more: false, next: null, total: 2 });
+
+    const component = mount(Lookup, {
+      target: document.body,
+      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {}, switchSegment: () => {} },
+    });
+    destroy = () => unmount(component);
+    flushSync();
+
+    const input = document.body.querySelector<HTMLInputElement>('input')!;
+    input.value = 'dune';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    document.body.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Dune'));
+    const netflix = [...document.body.querySelectorAll('button')].find((b) => b.textContent === 'Netflix')!;
+    expect(netflix).toBeDefined();
+    netflix.click();
+    flushSync();
+    expect(document.body.textContent).toContain('Dune');
+    expect(document.body.textContent).not.toContain('Arrival');
+  });
+});
+
 describe('Lookup open on phone', () => {
   const primePlan = {
     service_id: 'prime', service_name: 'Prime Video', kind: 'deep_link' as const, channel_id: '13',
@@ -232,7 +261,7 @@ describe('Lookup open on phone', () => {
   function mountFilm() {
     return mount(Lookup, {
       target: document.body,
-      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {} },
+      props: { onback: () => {}, onopenfilm: () => {}, onupdate: () => {}, ontvproblem: () => {}, switchSegment: () => {} },
     });
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAppsView, isLibraryView, tabForView, TABS, titleForView, type View } from './navTabs';
+import { isLibraryView, isSearchView, tabForView, TABS, titleForView, type View } from './navTabs';
 
 describe('bottom navigation tabs', () => {
   it('keeps the five destinations in order and never repeats a view', () => {
@@ -20,6 +20,17 @@ describe('bottom navigation tabs', () => {
     expect(isLibraryView('lookup')).toBe(false);
   });
 
+  it('maps Search sub-views to Search and Apps to YouTube only', () => {
+    expect(tabForView('all')).toBe('search');
+    expect(tabForView('lookup')).toBe('search');
+    expect(tabForView('toutv')).toBe('search');
+    expect(tabForView('youtube')).toBe('apps');
+    expect(isSearchView('all')).toBe(true);
+    expect(isSearchView('lookup')).toBe(true);
+    expect(isSearchView('toutv')).toBe(true);
+    expect(isSearchView('youtube')).toBe(false);
+  });
+
   it('leaves Now Playing and Settings without an active tab', () => {
     expect(tabForView('nowplaying')).toBeNull();
     expect(tabForView('settings')).toBeNull();
@@ -28,8 +39,9 @@ describe('bottom navigation tabs', () => {
   it('titles each screen for the top bar', () => {
     const expected: Record<View, string> = {
       recommended: 'Home',
+      all: 'Search',
       lookup: 'Search',
-      toutv: 'Apps',
+      toutv: 'Search',
       youtube: 'Apps',
       playlists: 'Library',
       diary: 'Library',
@@ -38,11 +50,5 @@ describe('bottom navigation tabs', () => {
       settings: 'Settings',
     };
     for (const [view, title] of Object.entries(expected)) expect(titleForView(view as View)).toBe(title);
-  });
-
-  it('maps Apps sub-views to the Apps tab', () => {
-    expect(tabForView('youtube')).toBe('apps');
-    expect(isAppsView('youtube')).toBe(true);
-    expect(isAppsView('lookup')).toBe(false);
   });
 });

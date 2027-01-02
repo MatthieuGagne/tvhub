@@ -1,8 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, describe, type TouTvKind, type TouTvTitle } from './api';
-  import { tv } from './tv';
-  import FilmCard from './FilmCard.svelte';
   import FilmPanel from './FilmPanel.svelte';
   import { filmOpenFromToutv, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import type { PanelKind } from './filmCard';
@@ -10,6 +8,10 @@
   import InfiniteSentinel from './InfiniteSentinel.svelte';
   import PullToRefresh from './PullToRefresh.svelte';
   import { toutvFilmList, toutvSerieList } from './listCache.svelte';
+  import { lookup } from './lookupState.svelte';
+  import { titleMatches } from './textMatch';
+  import { toutvPlay } from './toutvPlay.svelte';
+  import TouTvTitleCard from './TouTvTitleCard.svelte';
 
   let {
     tvDown = false,
@@ -19,22 +21,14 @@
   let kind = $state<TouTvKind>('film');
   const listFor = (k: TouTvKind) => (k === 'film' ? toutvFilmList : toutvSerieList);
   let current = $derived(listFor(kind));
-  let query = $state('');
   let error = $state<string | null>(null);
   let busy = $state(false);
-  /** The title last sent to the TV; stays until dismissed or the TV goes Home. */
-  let playing = $state<TouTvTitle | null>(null);
-  let keyError = $state<string | null>(null);
   let panel = $state<{ filmId: number; kind: PanelKind; title: string } | null>(null);
 
-  function normalize(text: string): string {
-    return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  }
+  const search = lookup.search;
 
   let filtered = $derived(
-    (current.items ?? []).filter(
-      (title) => !query.trim() || normalize(title.title).includes(normalize(query.trim())),
-    ),
+    (current.items ?? []).filter((title) => titleMatches(title.title, search.query)),
   );
 
   const load = (k: TouTvKind) => listFor(k).loadInitial();
@@ -45,14 +39,14 @@
     void load(k);
   }
 
-  function search(event: SubmitEvent) {
+  function submit(event: SubmitEvent) {
     event.preventDefault();
   }
 
   /** Pull-to-refresh: re-scrapes TOU.TV, then reloads the tab on screen. */
   async function refresh() {
     error = null;
-    query = '';
+    search.clearQuery();
     busy = true;
     try {
       await api.toutvRefresh();
@@ -60,22 +54,9 @@
       toutvSerieList.reset();
       await load(kind);
     } catch (e) {
-      error = describe(e);
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function launch(title: TouTvTitle) {
-    if (tvDown) return;
-    error = null;
-    keyError = null;
-    busy = true;
-    try {
-      await tv.toutvLaunch(title.kind, title.slug);
-      playing = title;
-    } catch (e) {
-      error = describe(e);
+      // A timed-out scrape is server_unreachable, which describe() leaves empty because the global
+      // offline banner normally owns it; TOU.TV refresh is markOffline:false, so own the message here.
+      error = describe(e) || 'Could not reach TOU.TV.';
     } finally {
       busy = false;
     }
@@ -90,82 +71,55 @@
       error = describe(e);
     }
   }
-
-  /** Roku has no Stop key: Back leaves the player in TOU.TV; Home leaves the app. */
-  async function press(key: 'Back' | 'Home') {
-    keyError = null;
-    try {
-      await tv.press(key);
-      playing = null;
-    } catch (e) {
-      keyError = describe(e);
-    }
-  }
 </script>
 
 <PullToRefresh onrefresh={refresh}>
-{#if error || current.error}<div class="card error">{error ?? current.error}</div>{/if}
+{#if error || toutvPlay.error || current.error !== null}
+  <div class="card error">{error ?? toutvPlay.error ?? (current.error || 'Could not reach TOU.TV.')}</div>
+{/if}
 
 <div class="row">
   <button class:primary={kind === 'film'} onclick={() => selectKind('film')}>Films</button>
   <button class:primary={kind === 'serie'} onclick={() => selectKind('serie')}>Séries</button>
 </div>
 
-<form class="row" onsubmit={search}>
-  <input class="grow" placeholder="Search TOU.TV {kind === 'film' ? 'films' : 'series'}" bind:value={query} />
+<form class="row" onsubmit={submit}>
+  <input class="grow" placeholder="Search TOU.TV {kind === 'film' ? 'films' : 'series'}" bind:value={search.query} />
   <button class="primary" type="submit" disabled={busy}>Search</button>
 </form>
 
-{#if playing}
+{#if toutvPlay.playing}
   <div class="card playing">
     <div class="row">
       <div class="grow">
         <div class="muted">Playing on TV</div>
-        <strong>{playing.title}</strong>
+        <strong>{toutvPlay.playing.title}</strong>
       </div>
-      <button type="button" aria-label="Dismiss" onclick={() => (playing = null)}>✕</button>
+      <button type="button" aria-label="Dismiss" onclick={() => toutvPlay.dismiss()}>✕</button>
     </div>
-    {#if keyError}<p class="error">{keyError}</p>{/if}
+    {#if toutvPlay.keyError}<p class="error">{toutvPlay.keyError}</p>{/if}
     <div class="row">
-      <button type="button" disabled={tvDown} onclick={() => press('Back')}>Stop</button>
-      <button type="button" disabled={tvDown} onclick={() => press('Home')}>Home</button>
+      <button type="button" disabled={tvDown} onclick={() => toutvPlay.press('Back')}>Stop</button>
+      <button type="button" disabled={tvDown} onclick={() => toutvPlay.press('Home')}>Home</button>
     </div>
   </div>
 {/if}
 
 {#if current.items === null}
-  {#if !error && !current.error}<p class="muted">Loading…</p>{/if}
+  {#if !error && current.error === null}<p class="muted">Loading…</p>{/if}
 {:else if filtered.length === 0}
   <div class="card">
     <p class="muted">No {kind === 'film' ? 'films' : 'series'} found</p>
-    {#if query.trim()}<button type="button" onclick={() => (query = '')}>Clear search</button>{/if}
+    {#if search.query.trim()}<button type="button" onclick={() => search.clearQuery()}>Clear search</button>{/if}
   </div>
 {:else}
   {#each filtered as title (title.slug)}
-    {#if title.tmdb_id !== null}
-      <FilmCard
-        title={title.title}
-        year={title.year}
-        posterUrl={title.poster_url || title.image_url || null}
-        meta={title.info.split('|').map((part) => part.trim())}
-        tag={title.tier === 'Premium' ? 'Premium' : null}
-        menu={[
-          { label: 'Add to playlist', action: () => showPanel(title, 'playlist') },
-          { label: 'Log / rate', action: () => showPanel(title, 'log') },
-        ]}
-        onclick={() => onopen(filmOpenFromToutv(title), { kind: 'toutv' })}
-      />
-    {:else}
-      <FilmCard
-        title={title.title}
-        posterUrl={title.image_url || null}
-        wide
-        meta={title.info.split('|').map((part) => part.trim())}
-        tag={title.tier === 'Premium' ? 'Premium' : null}
-        disabled={busy || tvDown}
-        onclick={() => launch(title)}
-      />
-    {/if}
+    <TouTvTitleCard
+      {title}
+      {tvDown}
+      onopen={(t) => onopen(filmOpenFromToutv(t), { kind: 'toutv' })}
+      onpanel={showPanel}
+    />
   {/each}
 {/if}
 

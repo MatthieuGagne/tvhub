@@ -85,4 +85,25 @@ describe('createPagedList', () => {
     expect(list.items).toEqual([7, 8]);
     expect(fetchPage).not.toHaveBeenCalled();
   });
+
+  it('a concurrent loadInitial shares the in-flight load instead of returning early', async () => {
+    let resolve!: (p: Page<number>) => void;
+    const pending = new Promise<Page<number>>((r) => (resolve = r));
+    const fetchPage = vi.fn().mockReturnValueOnce(pending);
+    const list = createPagedList<number>(fetchPage);
+
+    const first = list.loadInitial();
+    const second = list.loadInitial();
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+
+    let secondDone = false;
+    void second.then(() => (secondDone = true));
+    await Promise.resolve();
+    expect(secondDone).toBe(false); // still awaiting the in-flight page, not a resolved no-op
+
+    resolve(page([1, 2], null, false, 2));
+    await Promise.all([first, second]);
+    expect(list.items).toEqual([1, 2]);
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
 });
