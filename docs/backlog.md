@@ -15,6 +15,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #301 Surprise me: pick a film from my Watchlist | Smallest of the group, no dependencies, useful every session | S | — |
 | #303 Availability alerts | A Watchlist film reaching my services goes unnoticed; needs push from the server and a scheduled check | L | #306 |
 | #308 Edit and delete a diary entry on the phone | Only the PC command line can correct the Diary | M | #307 |
+| #331 Help me turn review notes into a short review with DeepSeek | Formats review notes into a short French review in my voice; pairs with diary editing (#308) | M | — |
 | #300 New on my services | Browse what just arrived on my services; starts with a JustWatch data check that can stop it early | M | #306 |
 | **Core library features** ||||
 | #304 Fill the Sandbox with a copy of the Live database | PC tests run on an empty library today, so Recommended and playlists can't be tested safely; found testing #232 | M | — |
@@ -32,6 +33,16 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | **Music** ||||
 | #132 Open a YouTube Music playlist on the TV | Play my music without the remote; needs playlist source + playlist deep-link check | M | — |
 | #133 Now Playing shows music casting from my phone | Notification listener; the phone is the only source of "what's playing" | M | — |
+| **Reliability and architecture** (review 2027-01-01; data risk first) ||||
+| #327 Enable foreign keys on every libsql connection | On Cloud Run only the first connection per process enforces them, so dangling rows are written silently; one-line fix | S | — |
+| #326 Commit idempotent results with their side effect; keys for all retried writes | A killed instance can replay a logged film; playlists, feedback and diary edits have no key at all | M | — |
+| #320 Fence schema version; atomic one-step upgrade across CLI, service and Job | Three binaries upgrade the same Turso database unlocked, and older code runs on a newer schema | M | #327 (same `init_schema` code) |
+| #323 Stop syncing a fresh Turso replica per DB block; bound replica size | Full sync on 60+ `with` blocks and a replica in in-memory `/tmp` against the 1 GiB limit | M | — |
+| #322 Read-only GET /api/recommendations; resumable CPU-backed refills | GET writes and starts daemon threads Cloud Run throttles (ADR 0006, 0008); the last `KNOWN_WRITERS` entry | M | #254, #255 |
+| #325 Split RecommendationEngine; remove thread-shared mutable state | Refill threads write fields request threads read; 1711-line module | M | #254 |
+| #324 Split rule-holding code out of Hub and library.py by concept | 1263-line Hub across 12+ concepts, with a drifted `_normalize_title` copy | L | — |
+| #328 Slim the Cloud Run serving image | Cost and cold start: offline reco deps and LightGBM load on every API start | S/M | — |
+| #329 DB-aware health, structured logs, no upstream error text to clients | Outages go unseen and raw upstream errors reach the app; low severity | M | — |
 | **Architecture: deepen shallow modules** (reviews 2026-12-28, passes 1 and 2) ||||
 | #254 One recommendation refill run for normal and mood sources | Two copies share mutable engine state; 6 recent reco fixes landed here; absorbs #267 | M | — |
 | #255 One module for the Recommended feed lifecycle | GET mutates, spawns threads and recurses; home of #240-type bugs; absorbs #268 | M | #254 |
