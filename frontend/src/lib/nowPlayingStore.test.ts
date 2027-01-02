@@ -8,7 +8,12 @@ vi.mock('./nowPlaying', () => ({
   progressDue: () => false,
 }));
 
-const tvMock = vi.hoisted(() => ({ status: vi.fn(), nowPlaying: vi.fn(), currentIp: vi.fn(() => null) }));
+const tvMock = vi.hoisted(() => ({
+  status: vi.fn(),
+  nowPlaying: vi.fn(),
+  currentIp: vi.fn(() => null),
+  canWake: vi.fn(() => true),
+}));
 vi.mock('./tv', () => ({ tv: tvMock }));
 
 const networkMock = vi.hoisted(() => ({ getStatus: vi.fn() }));
@@ -26,6 +31,7 @@ import { nowPlaying } from './nowPlayingStore.svelte';
 describe('nowPlayingStore.tvDown', () => {
   beforeEach(() => {
     nowPlaying.tvStatus = null;
+    tvMock.canWake.mockReturnValue(true);
     networkMock.getStatus.mockResolvedValue({ connected: true, connectionType: 'wifi' });
   });
 
@@ -104,5 +110,16 @@ describe('nowPlayingStore.tvDown', () => {
     await nowPlaying.pollTv();
     expect(tvMock.status).toHaveBeenCalled(); // unknown (and VPN) keeps the probe
     expect(nowPlaying.tvStatus).toBe('connected');
+  });
+
+  it('on mobile data with no TV selected, still reports not_set', async () => {
+    isNativeMock.mockReturnValue(true);
+    nowPlaying.invalidateTv();
+    networkMock.getStatus.mockResolvedValue({ connected: true, connectionType: 'cellular' });
+    tvMock.canWake.mockReturnValue(false); // no TV chosen
+    tvMock.status.mockResolvedValue('not_set');
+    await nowPlaying.pollTv();
+    expect(tvMock.status).toHaveBeenCalled(); // reaches the normal path, not the mobile-data short-circuit
+    expect(nowPlaying.tvStatus).toBe('not_set'); // not overridden to 'unreachable'
   });
 });

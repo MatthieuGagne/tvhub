@@ -16,14 +16,13 @@ When the phone knows the Roku is unreachable, the film's watch action opens the 
 - No **Play session** is recorded for a phone open; it is fire-and-forget.
 - When the TV does not answer at all, "Open on phone" shows **and** the tap-to-wake banner stays, so an at-home TV with its network off can still be woken and played.
 - **Follow-up (2027-01-01), owner-approved:** "Open on phone" also shows in **standby** (screen off but network up), alongside the tap-to-wake banner; the TV can still be turned on. It shows for **every service whose offer has a web link**, not just the five originally verified — the URL opens the service's app or its website. A resold channel (Crave/Shudder via Amazon or Apple TV) keeps the link only when its URL is the service's own, not the reseller's. A service with no link keeps the TV button.
-- **Mobile data (owner-approved):** when the phone is on cellular data (not Wi-Fi), the home TV is unreachable by definition, so the poll reports `'unreachable'` at once — no probe, no re-discovery/subnet scan, no two-probe hold (the ten-second wrong-button delay this caused is gone). The network is re-checked every poll, so coming home brings the TV back without a refresh. Wi-Fi, VPN and an unknown type keep the normal path.
+- **Mobile data (owner-approved):** when the phone is on cellular data (not Wi-Fi), the home TV is unreachable by definition, so the poll reports `'unreachable'` at once — no probe, no re-discovery/subnet scan, no two-probe hold (the ten-second wrong-button delay this caused is gone). The network is re-checked every poll, so coming home brings the TV back without a refresh. Wi-Fi and an unknown type keep the normal path (a VPN over cellular reads 'cellular', a VPN over Wi-Fi reads 'wifi').
 
 ## Non-goals (v1)
 
 - Casting (Chromecast); the user taps Cast inside the service's app themselves.
-- Phone launch for TOU.TV and Télé-Québec: no JustWatch web URL / a custom `telequebec://` scheme. Needs separate work.
 - Series/TV (tvhub is films-only, #75).
-- Netflix/Paramount+: neither is in `RULES` (no `ServiceRule`), so they never produce a **Plan**; nothing changes for them.
+- Services not in `RULES` (Netflix, Paramount+, Starz, Criterion, …): they never produce a **Plan**, so they can't show "Open on phone". TOU.TV is not a JustWatch offer, so it never has a `target_url`; its plan keeps the TV button.
 - Phone launch on the PC browser: "Open on phone" is Android-only; the browser keeps today's behaviour.
 
 ## Current behaviour (what still holds in the code)
@@ -144,7 +143,7 @@ Overlap note: #89 reworks `Lookup.svelte` and #232 makes the PC browser control 
 
 ## Testing
 
-- Backend unit: `offer_target_urls` returns one URL per phone-eligible service (including Crave, whose `url_re` never matches) and omits Apple TV/TV5/NFB/Netflix; `Hub.film` returns `target_url` on the tubi/prime plans and `None` on a manual-only link.
+- Backend unit: `offer_target_urls` returns one URL per service with a web link (including Crave, whose `url_re` never matches, and Apple TV/NFB), skips a resold channel whose URL is the reseller's, and keeps a resold channel with the service's own URL (Shudder); `Hub.film` returns `target_url` on the tubi/prime plans and `None` on a manual-only link.
 - Contract: `openapi.json`/`api.gen.ts` regenerated; CI `check.yml` green (exit code, not grep).
 - Frontend (Vitest): `nativeStatus` returns `'unreachable'` (not `'standby'`) when a remembered TV stops answering, and still `'standby'` when its screen is off; `App.svelte` shows the wake banner for `'unreachable'` with a known device; `Lookup.svelte` renders "Open on phone" only when `isNative()` and `tvStatus === 'unreachable'` and `plan.target_url` is set, calls the helper with the URL, and keeps the disabled TV button otherwise.
 - On device (owner, after Build): away from the TV (or TV off), open a Prime film — the button reads "Open on phone" and opens the Prime app at the title (AC1); repeat for Crave/Disney+/Shudder/Tubi (AC2); with the TV reachable the Roku launch is unchanged (AC3); on a title whose service app is absent, the URL opens in the browser without an error (AC4).

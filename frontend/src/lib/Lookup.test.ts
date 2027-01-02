@@ -268,11 +268,24 @@ describe('Lookup open on phone', () => {
     expect(openOnPhoneMock).toHaveBeenCalledWith('https://app.primevideo.com/detail?gti=x');
   });
 
-  it('does not offer Open on phone while the status is unknown or not_set', async () => {
+  it('does not offer Open on phone while the status is unknown (null)', async () => {
     vi.spyOn(api, 'playlists').mockResolvedValue([]);
     vi.spyOn(api, 'film').mockResolvedValue({ ...baseDetail, plans: [primePlan] });
     isNativeMock.mockReturnValue(true);
     nowPlaying.tvStatus = null; // first poll has not answered yet
+    await lookup.refreshFilm(lookup.openFilm(filmOpenFromHit(hit), { kind: 'results' }));
+    const component = mountFilm();
+    destroy = () => unmount(component);
+    flushSync();
+
+    expect([...document.body.querySelectorAll('button')].some((b) => /open on phone/i.test(b.textContent ?? ''))).toBe(false);
+  });
+
+  it('does not offer Open on phone when no TV is selected (not_set)', async () => {
+    vi.spyOn(api, 'playlists').mockResolvedValue([]);
+    vi.spyOn(api, 'film').mockResolvedValue({ ...baseDetail, plans: [primePlan] });
+    isNativeMock.mockReturnValue(true);
+    nowPlaying.tvStatus = 'not_set';
     await lookup.refreshFilm(lookup.openFilm(filmOpenFromHit(hit), { kind: 'results' }));
     const component = mountFilm();
     destroy = () => unmount(component);
