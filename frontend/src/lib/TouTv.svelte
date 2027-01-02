@@ -54,7 +54,9 @@
       toutvSerieList.reset();
       await load(kind);
     } catch (e) {
-      error = describe(e);
+      // A timed-out scrape is server_unreachable, which describe() leaves empty because the global
+      // offline banner normally owns it; TOU.TV refresh is markOffline:false, so own the message here.
+      error = describe(e) || 'Could not reach TOU.TV.';
     } finally {
       busy = false;
     }
