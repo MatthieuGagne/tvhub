@@ -1,3 +1,4 @@
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -94,6 +95,38 @@ def test_record_launch_check(remote) -> None:
     assert (session.launch_check, session.last_position_s, session.duration_s) == ("ok", 30, 5400)
     failed = hub.start(FilmTarget(fid, "tubi", "open"))
     assert hub.record_launch_check(failed.session_id, False, None, None, None).launch_check == "failed"
+
+
+def test_record_launch_check_reads_plan_spelled_uppercase(tmp_path: Path) -> None:
+    # The live database's play_session.plan column is spelled PLAN (#249): the launch-check answer
+    # must not depend on the column's case (#319 AC1).
+    fake = FakeRoku()
+    hub = make_hub(tmp_path, fake, "remote", ["tubi"])
+    hub.startup()
+    seed_slug(hub)
+    fid = film_id(hub)
+    with sqlite3.connect(tmp_path / "t.db") as conn:
+        conn.execute('ALTER TABLE play_session RENAME COLUMN plan TO "PLAN"')
+    # Through the hub: the result and progress are saved and returned.
+    launch = hub.start(FilmTarget(fid, "tubi", "deep_link"))
+    session = hub.record_launch_check(launch.session_id, True, 30, 5400, launch.plan.link_source)
+    assert (session.plan, session.launch_check, session.last_position_s, session.duration_s) == (
+        "deep_link", "ok", 30, 5400,
+    )
+    # Through the HTTP route: a fresh session reports ok and the plan is filled in.
+    client = TestClient(create_app(hub, api_token="tok"))
+    played = client.post(
+        f"/api/films/{fid}/play", json={"service_id": "tubi", "kind": "deep_link"}, headers=AUTH
+    ).json()
+    r = client.post(
+        f"/api/sessions/{played['session_id']}/launch-check",
+        json={"ok": True, "position_s": 12, "duration_s": 60, "link_source": played["plan"]["link_source"]},
+        headers=AUTH,
+    )
+    assert r.status_code == 200
+    assert (r.json()["plan"], r.json()["launch_check"], r.json()["last_position_s"], r.json()["duration_s"]) == (
+        "deep_link", "ok", 12, 60,
+    )
 
 
 def test_attach_and_progress_work_in_remote_mode(remote) -> None:

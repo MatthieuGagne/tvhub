@@ -1,6 +1,7 @@
 """FastAPI routes. Thin: every route delegates to Hub."""
 
 import hmac
+import logging
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -58,6 +59,8 @@ from .schemas import (
     WakeStarted,
     YouTubePage,
 )
+
+log = logging.getLogger(__name__)
 
 
 def _page_limit(limit: int | None, maximum: int) -> int:
@@ -293,6 +296,8 @@ def create_app(
         status, code = http
 
         def handler(_: Request, exc: Exception, status: int = status, code: str = code) -> JSONResponse:
+            if status >= 500:
+                log.error("%s -> HTTP %d %s", type(exc).__name__, status, code, exc_info=exc)
             return JSONResponse({"error": code, "detail": str(exc)}, status_code=status)
 
         app.add_exception_handler(exc_type, handler)

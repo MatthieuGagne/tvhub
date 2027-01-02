@@ -4,6 +4,8 @@
 CLI-only. Every catalogued error is reported by the CLI as a single line.
 """
 
+from pydantic import ValidationError
+
 from .db import MigrationError
 from .deepseek import DeepSeekError, DeepSeekMissing
 from .errors import Conflict, DbUnreachable, NotFound, RemoteModeDisabled, SandboxNotSynced, SyncDisabled
@@ -36,6 +38,8 @@ CATALOGUE: dict[type[Exception], tuple[int, str] | None] = {
     NotFound: (404, "not_found"),
     Conflict: (409, "conflict"),
     ValueError: (400, "bad_request"),
+    # A pydantic ValidationError while building an answer is a server bug, not a client error.
+    ValidationError: (500, "server_error"),
     SandboxNotSynced: None,
     MigrationError: None,
 }
