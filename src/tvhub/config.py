@@ -85,6 +85,8 @@ class Config:
     youtube_relevance_language: str | None = None
     roku_mode: RokuMode = "direct"
     api_token: str | None = field(default=None, repr=False)
+    local_session: bool = False
+    tv_mac: str | None = None
     justwatch_rate_rps: float = 2.0
     tmdb_rate_rps: float = 50.0
     toutv_rate_rps: float = 2.0
@@ -195,6 +197,9 @@ def load_config(path: Path, env_file: Path | None = None) -> Config:
     roku_mode = data.get("roku_mode", defaults.roku_mode)
     if roku_mode not in ("direct", "remote"):
         raise ValueError(f'{path}: roku_mode must be "direct" or "remote", not {roku_mode!r}.')
+    local_session = data.get("local_session", defaults.local_session)
+    if not isinstance(local_session, bool):
+        raise ValueError(f"{path}: local_session must be true or false.")
     return Config(
         tv_ip=data.get("tv_ip", defaults.tv_ip),
         host=data.get("host", defaults.host),
@@ -211,6 +216,8 @@ def load_config(path: Path, env_file: Path | None = None) -> Config:
         youtube_relevance_language=_secret("YOUTUBE_RELEVANCE_LANGUAGE", env_file),
         roku_mode=roku_mode,
         api_token=_secret("TVHUB_API_TOKEN", env_file),
+        local_session=local_session,
+        tv_mac=data.get("tv_mac", defaults.tv_mac),
         justwatch_rate_rps=float(data.get("justwatch_rate_rps", defaults.justwatch_rate_rps)),
         tmdb_rate_rps=float(data.get("tmdb_rate_rps", defaults.tmdb_rate_rps)),
         toutv_rate_rps=float(data.get("toutv_rate_rps", defaults.toutv_rate_rps)),

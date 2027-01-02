@@ -60,4 +60,43 @@ describe('Recommended first render', () => {
     expect(document.body.textContent).toContain('Loading recommendations');
     expect(document.body.textContent).not.toContain('Arrival');
   });
+
+  it('offers a Build button on a mouse instead of "pull down"', () => {
+    stubHover(true);
+    recommended.data = recs(); // empty, never built
+    recommendedCache.data = recommended.data;
+    const component = mount(Recommended, { target: document.body, props: { onopen: () => {} } });
+    destroy = () => unmount(component);
+    expect(document.querySelector('.ptr-button')?.textContent).toContain('Build a batch');
+    expect(document.body.textContent).toContain('No recommendations yet.');
+    expect(document.body.textContent).not.toContain('Pull down');
+  });
+
+  it('keeps the pull instruction on touch', () => {
+    stubHover(false);
+    recommended.data = recs();
+    recommendedCache.data = recommended.data;
+    const component = mount(Recommended, { target: document.body, props: { onopen: () => {} } });
+    destroy = () => unmount(component);
+    expect(document.querySelector('.ptr-button')).toBeNull();
+    expect(document.body.textContent).toContain('Pull down to build a batch.');
+  });
+
+  it('shows the reason instead of inviting a retry when a build failed', () => {
+    stubHover(true);
+    recommended.data = recs({ items: [], status: 'failed', last_error: 'refill produced too few films' });
+    recommendedCache.data = recommended.data;
+    const component = mount(Recommended, { target: document.body, props: { onopen: () => {} } });
+    destroy = () => unmount(component);
+    expect(document.body.textContent).toContain('Recommendations are unavailable: refill produced too few films');
+    expect(document.body.textContent).not.toContain('Pull down to build');
+  });
 });
+
+function stubHover(hover: boolean) {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: () => ({ matches: hover, addEventListener: () => {}, removeEventListener: () => {} }),
+  });
+}

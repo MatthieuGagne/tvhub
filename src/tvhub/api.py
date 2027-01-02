@@ -4,6 +4,7 @@ import hmac
 from datetime import date
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse, Response
@@ -12,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from . import diary_entry
 from .core import Hub
+from .session import SESSION_COOKIE, allowed_hostname, is_loopback
 from .failures import CATALOGUE
 from .library import PlaylistSort
 from .models import LogRequest
@@ -53,6 +55,7 @@ from .schemas import (
     SyncReport,
     TouTvPage,
     TouTvTitle,
+    WakeStarted,
     YouTubePage,
 )
 
@@ -181,7 +184,71 @@ class ServicesBody(BaseModel):
     services: list[ServiceItem]
 
 
-def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None = None) -> FastAPI:
+WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+
+
+def _origin_matches(origin: str | None, host_header: str, port: int) -> bool:
+    """The request's Origin is the loopback origin it is addressed to (scheme + host + port)."""
+    if not origin:
+        return False
+    name = allowed_hostname(host_header, port)
+    if name is None:
+        return False
+    try:
+        parts = urlsplit(origin)
+        # `.hostname`/`.port` raise ValueError on a malformed authority (e.g. a non-numeric port).
+        return parts.scheme == "http" and parts.hostname == name and parts.port == port
+    except ValueError:
+        return False
+
+
+def _cookie_ok(request: Request, port: int) -> bool:
+    """A session cookie is honoured only for the PC's own loopback browser on a same-origin request.
+
+    Rejects a rebinding host (wrong Host), another LAN device (wrong peer), a page on another local
+    port (Sec-Fetch-Site is `same-site`, not `same-origin`) and, for writes, a foreign Origin.
+    """
+    host_header = request.headers.get("host", "")
+    if allowed_hostname(host_header, port) is None:
+        return False
+    if not is_loopback(request.client.host if request.client else None):
+        return False
+    if (request.headers.get("sec-fetch-site") or "").lower() != "same-origin":
+        return False
+    if request.method in WRITE_METHODS and not _origin_matches(request.headers.get("origin"), host_header, port):
+        return False
+    return True
+
+
+def _authorized(request: Request, expected_bearer: bytes, expected_cookie: bytes | None, port: int) -> bool:
+    given = request.headers.get("authorization", "").encode()
+    if hmac.compare_digest(given, expected_bearer):
+        return True
+    if expected_cookie is None:
+        return False
+    cookie = request.cookies.get(SESSION_COOKIE, "").encode()
+    if not hmac.compare_digest(cookie, expected_cookie):
+        return False
+    return _cookie_ok(request, port)
+
+
+def _drop_conditional_headers(request: Request) -> None:
+    headers = request.scope.get("headers")
+    if headers:
+        request.scope["headers"] = [
+            (key, value) for key, value in headers if key not in (b"if-none-match", b"if-modified-since")
+        ]
+
+
+def create_app(
+    hub: Hub,
+    static_dir: Path | None = None,
+    api_token: str | None = None,
+    *,
+    local_session: bool = False,
+    port: int = 8765,
+    session_secret: str | None = None,
+) -> FastAPI:
     async def request_defer(background: BackgroundTasks):
         with hub.defer_to(background.add_task):
             yield
@@ -190,14 +257,34 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
 
     if api_token:
         expected = f"Bearer {api_token}".encode()
+        expected_cookie = session_secret.encode() if (local_session and session_secret) else None
 
         @app.middleware("http")
         async def require_token(request: Request, call_next):
             if request.url.path.startswith("/api/"):
-                given = request.headers.get("authorization", "").encode()
-                if not hmac.compare_digest(given, expected):
+                if not _authorized(request, expected, expected_cookie, port):
                     return JSONResponse({"error": "unauthorized", "detail": "missing or wrong token"}, status_code=401)
             return await call_next(request)
+
+    if api_token and local_session and session_secret:
+
+        @app.middleware("http")
+        async def mint_session_cookie(request: Request, call_next):
+            path = request.url.path
+            if path.startswith("/api/"):
+                return await call_next(request)
+            host_header = request.headers.get("host", "")
+            peer = request.client.host if request.client else None
+            if allowed_hostname(host_header, port) is None or not is_loopback(peer):
+                return await call_next(request)
+            # Only the HTML document needs the forced 200 (so a revalidated cached index.html still
+            # mints the cookie); stripping the headers on assets would defeat their 304 revalidation.
+            if path == "/" or path.endswith(".html"):
+                _drop_conditional_headers(request)
+            response = await call_next(request)
+            if path == "/" or path.endswith(".html"):
+                response.set_cookie(SESSION_COOKIE, session_secret, httponly=True, samesite="strict", path="/")
+            return response
 
     # FastAPI picks the handler of the most specific class in the exception's MRO.
     for exc_type, http in CATALOGUE.items():
@@ -212,7 +299,8 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
 
     @app.get("/api/health")
     def health() -> Health:
-        return Health(tv=hub.tv_status())
+        status = hub.tv_status()
+        return Health(tv=status, wakeable=hub.tv_wakeable(status), waking=hub.waking(), wake_error=hub.wake_error())
 
     @app.get("/api/films")
     def film(
@@ -437,6 +525,12 @@ def create_app(hub: Hub, static_dir: Path | None = None, api_token: str | None =
     @app.get("/api/now-playing")
     def now_playing() -> NowPlaying:
         return hub.now_playing()
+
+    @app.post("/api/tv/wake")
+    def wake_tv(background: BackgroundTasks) -> WakeStarted:
+        if hub.begin_wake():
+            background.add_task(hub.run_wake)
+        return WakeStarted(waking=True)
 
     @app.middleware("http")
     async def cache_policy(request: Request, call_next):

@@ -238,6 +238,11 @@ def test_letterboxd_section_must_be_table_with_bool_sync(tmp_path: Path) -> None
         load_config(p, env_file=tmp_path / "none.env")
 
 
+def test_local_session_defaults_off_and_is_read(tmp_path: Path) -> None:
+    assert Config().local_session is False
+    p = tmp_path / "config.toml"
+    p.write_text('local_session = true\n', encoding="utf-8")
+    assert load_config(p, env_file=tmp_path / "none.env").local_session is True
 def test_roku_mode_defaults_to_direct_and_no_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("TVHUB_API_TOKEN", raising=False)
     path = tmp_path / "config.toml"

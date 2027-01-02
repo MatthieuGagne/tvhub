@@ -382,7 +382,14 @@ class FeedbackResult(ReasonResult):
 
 
 class Health(Schema):
-    tv: Literal["connected", "unreachable", "control_disabled", "remote"]
+    tv: Literal["connected", "standby", "unreachable", "control_disabled", "remote"]
+    wakeable: bool = False
+    waking: bool = False
+    wake_error: str | None = None
+
+
+class WakeStarted(Schema):
+    waking: bool = True
 
 
 class SyncFailure(Schema):

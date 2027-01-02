@@ -955,6 +955,18 @@ def test_tmdb_unavailable_fails_batch(tmp_path: Path):
     assert llm.calls == []
 
 
+def test_empty_history_fails_with_plain_instruction(tmp_path: Path):
+    tmdb = setup_tmdb()
+    llm = FakeLLM([])
+    engine, _, _ = make_engine(tmp_path, llm, tmdb=tmdb)
+    # No seed_film(): the library has no 5-star ratings, so there is nothing to recommend from.
+    with pytest.raises(ValueError, match="Rate a few films first"):
+        engine.refresh()
+    latest = engine.latest()
+    assert latest["status"] == "failed"
+    assert latest["error"] == "Rate a few films first"
+
+
 def test_proposal_resolution_sources_and_drop_counting(tmp_path: Path):
     tmdb = StubTmdb()
     tmdb.movies[1] = make_details(1, "Seed", 1990, votes=1000)
