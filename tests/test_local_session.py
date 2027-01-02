@@ -97,6 +97,20 @@ def test_lan_peer_mints_nothing(tmp_path: Path) -> None:
     assert minted_cookie(client) is None
 
 
+def test_no_token_loopback_browser_still_authorized_via_cookie(tmp_path: Path) -> None:
+    """#232 / #321: with no token the PC's own loopback browser still signs in via the cookie."""
+    client = make_client(tmp_path, token=None)
+    assert minted_cookie(client) == SECRET
+    assert client.get("/api/health", headers={"sec-fetch-site": "same-origin"}).status_code == 200
+
+
+def test_no_token_lan_peer_gets_no_cookie_and_401(tmp_path: Path) -> None:
+    """A non-loopback peer cannot mint the cookie, so without a token it is refused."""
+    client = make_client(tmp_path, token=None, peer=LAN)
+    assert minted_cookie(client) is None
+    assert client.get("/api/health", headers={"sec-fetch-site": "same-origin"}).status_code == 401
+
+
 # --- acceptance ---------------------------------------------------------------
 
 def test_same_origin_get_accepted_via_cookie(tmp_path: Path) -> None:

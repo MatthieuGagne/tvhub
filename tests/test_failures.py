@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, ValidationError
 
 from tvhub import cli
+from api_client import make_api_client
 from tvhub.api import create_app
 from tvhub.db import MigrationError
 from tvhub.deepseek import DeepSeekError, DeepSeekMissing
@@ -76,7 +77,7 @@ class _RaisingHub:
 
 @pytest.mark.parametrize(("exc_type", "status", "code"), HTTP, ids=lambda v: getattr(v, "__name__", str(v)))
 def test_http_maps_each_error(exc_type, status, code) -> None:
-    client = TestClient(create_app(_RaisingHub(_sample(exc_type))))  # type: ignore[arg-type]
+    client = make_api_client(_RaisingHub(_sample(exc_type)))  # type: ignore[arg-type]
     r = client.get("/api/health")
     assert r.status_code == status
     assert r.json()["error"] == code

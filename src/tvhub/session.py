@@ -50,6 +50,15 @@ def is_loopback(host: str | None) -> bool:
         return False
 
 
+def is_loopback_host(host: str | None) -> bool:
+    """True when a bind host is the PC's own loopback (localhost, 127.0.0.1, ::1).
+
+    Mirrors allowed_hostname's set (LOOPBACK_HOSTS, case-insensitive like split_host_port) so the
+    serve gate and the cookie gate agree on exactly which hosts a browser can reach without a token.
+    """
+    return (host or "").strip().lower() in LOOPBACK_HOSTS
+
+
 def split_host_port(host_header: str) -> tuple[str, int | None]:
     """Parse a Host header into (lowercased host, port-or-None); handles `[::1]:8765` and `localhost:8765`."""
     host = host_header.strip().lower()

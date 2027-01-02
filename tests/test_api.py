@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from api_client import AUTH, TEST_TOKEN, make_api_client
 from fake_roku import FakeRoku
 from hubs import build_hub
 from stub_justwatch import StubJustWatch
@@ -54,7 +55,7 @@ def setup(tmp_path: Path):
     seed_slug(hub)
     (tmp_path / "ui").mkdir()
     (tmp_path / "ui" / "index.html").write_text("<h1>tvhub</h1>", encoding="utf-8")
-    return TestClient(create_app(hub, tmp_path / "ui")), fake
+    return make_api_client(hub, tmp_path / "ui"), fake
 
 
 def film_id(client: TestClient) -> int:
@@ -146,7 +147,7 @@ def test_attach_and_progress_endpoints(setup) -> None:
 def test_offers_refresh_starts_and_reports_running(tmp_path: Path) -> None:
     hub = build_hub(tmp_path / "t.db", justwatch=StubJustWatch())
     hub.startup()
-    client = TestClient(create_app(hub))
+    client = make_api_client(hub)
     assert client.post("/api/offers/refresh").json() == {"status": "started"}
     hub.start_offer_refresh()
     assert client.post("/api/offers/refresh").json() == {"status": "running"}
@@ -180,7 +181,7 @@ def test_play_returns_before_prime_post_launch_finishes(tmp_path: Path) -> None:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(create_app(hub), host="127.0.0.1", port=port, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(create_app(hub, api_token=TEST_TOKEN), host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     try:
@@ -190,7 +191,7 @@ def test_play_returns_before_prime_post_launch_finishes(tmp_path: Path) -> None:
         assert server.started
         r = httpx.post(
             f"http://127.0.0.1:{port}/api/films/{fid}/play",
-            json={"service_id": "prime", "kind": "deep_link"}, timeout=1.5,
+            json={"service_id": "prime", "kind": "deep_link"}, headers=AUTH, timeout=1.5,
         )
         assert r.status_code == 200
         # The response arrives while the post-launch settle sleep is still blocking the background task.
@@ -248,7 +249,7 @@ def test_justwatch_failure_maps_to_502(tmp_path: Path) -> None:
     )
     hub.startup()
     seed_slug(hub)
-    r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:10331"})
+    r = make_api_client(hub).get("/api/films", params={"ref": "tmdb:10331"})
     assert (r.status_code, r.json()["error"]) == (502, "justwatch_error")
 
 
@@ -259,7 +260,7 @@ def make_client(tmp_path: Path, runner, jw: StubJustWatch | None = None) -> Test
         justwatch=jw or StubJustWatch(), roku=lambda: Roku("x", transport=fake.transport),
     )
     hub.startup()
-    return TestClient(create_app(hub))
+    return make_api_client(hub)
 
 
 def test_search_returns_results(tmp_path: Path) -> None:
@@ -399,7 +400,7 @@ def test_search_marks_subscribed_services_and_toutv_catalog_matches(tmp_path: Pa
     )
     hub.startup()
     hub.refresh_toutv_titles()
-    r = TestClient(create_app(hub)).get("/api/search", params={"q": "tootsie"})
+    r = make_api_client(hub).get("/api/search", params={"q": "tootsie"})
     assert r.status_code == 200
     assert [hit["available"] for hit in r.json()["items"]] == [["Tubi", "ICI TOU.TV"], []]
 
@@ -415,7 +416,7 @@ def test_film_detail_offers_toutv_only_when_film_is_in_catalog(tmp_path: Path) -
         )
         hub.startup()
         seed_slug(hub)
-        r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:10331"})
+        r = make_api_client(hub).get("/api/films", params={"ref": "tmdb:10331"})
         assert r.status_code == 200
         return [p["service_id"] for p in r.json()["plans"]]
 
@@ -435,7 +436,7 @@ def test_film_detail_stores_toutv_deep_link_and_play_creates_session(tmp_path: P
     hub.startup()
     hub.refresh_toutv_titles()
     seed_slug(hub)
-    r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:10331"})
+    r = make_api_client(hub).get("/api/films", params={"ref": "tmdb:10331"})
     plans = {p["service_id"]: p for p in r.json()["plans"]}
     assert plans["toutv"]["kind"] == "deep_link"
     assert plans["toutv"]["content_id"] == "night-of-the-living-dead"
@@ -483,7 +484,7 @@ def test_film_lookup_by_tmdb_ref(tmp_path: Path) -> None:
         roku=lambda: Roku("x", transport=fake.transport), tmdb=tmdb,
     )
     hub.startup()
-    r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:348"})
+    r = make_api_client(hub).get("/api/films", params={"ref": "tmdb:348"})
     assert r.status_code == 200
     body = r.json()
     assert (body["film"]["title"], body["film"]["tmdb_id"], body["film"]["letterboxd_slug"]) == (
@@ -502,7 +503,7 @@ def test_film_detail_returns_french_title(tmp_path: Path) -> None:
         roku=lambda: Roku("x", transport=fake.transport), tmdb=tmdb,
     )
     hub.startup()
-    r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:580175"})
+    r = make_api_client(hub).get("/api/films", params={"ref": "tmdb:580175"})
     assert r.status_code == 200
     assert r.json()["details"]["french_title"] == "Alcootest"
 
@@ -517,7 +518,7 @@ def test_film_detail_omits_french_title_when_same_as_english(tmp_path: Path) -> 
         roku=lambda: Roku("x", transport=fake.transport), tmdb=tmdb,
     )
     hub.startup()
-    r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:348"})
+    r = make_api_client(hub).get("/api/films", params={"ref": "tmdb:348"})
     assert r.status_code == 200
     assert r.json()["details"]["french_title"] is None
 
@@ -531,7 +532,7 @@ def test_film_lookup_tmdb_failure_maps_to_502(tmp_path: Path) -> None:
         roku=lambda: Roku("x", transport=fake.transport), tmdb=tmdb,
     )
     hub.startup()
-    client = TestClient(create_app(hub))
+    client = make_api_client(hub)
     r = client.get("/api/films", params={"ref": "tmdb:999"})
     assert (r.status_code, r.json()["error"]) == (502, "tmdb_error")
     r = client.get("/api/films", params={"ref": "tmdb:999", "title": "Hinted", "year": 2001})
@@ -547,7 +548,7 @@ def test_film_lookup_by_unknown_tmdb_maps_to_404(tmp_path: Path) -> None:
         roku=lambda: Roku("x", transport=fake.transport), tmdb=tmdb,
     )
     hub.startup()
-    r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:999"})
+    r = make_api_client(hub).get("/api/films", params={"ref": "tmdb:999"})
     assert (r.status_code, r.json()["error"]) == (404, "not_found")
 
 def test_film_lookup_by_unknown_tmdb_with_hint_is_404_and_creates_no_row(tmp_path: Path) -> None:
@@ -558,7 +559,7 @@ def test_film_lookup_by_unknown_tmdb_with_hint_is_404_and_creates_no_row(tmp_pat
         roku=lambda: Roku("x", transport=fake.transport), tmdb=tmdb,
     )
     hub.startup()
-    r = TestClient(create_app(hub)).get(
+    r = make_api_client(hub).get(
         "/api/films", params={"ref": "tmdb:999", "title": "Hinted", "year": 2001}
     )
     assert (r.status_code, r.json()["error"]) == (404, "not_found")
@@ -577,7 +578,7 @@ def test_film_lookup_justwatch_hint_reuses_existing_film(tmp_path: Path) -> None
     hub.startup()
     with hub.database.connect() as conn:
         existing = identity.find_or_create(conn, title="Alien", year=1979, justwatch_id="tm99")
-    r = TestClient(create_app(hub)).get(
+    r = make_api_client(hub).get(
         "/api/films",
         params={"ref": "tmdb:348", "title": "Alien", "year": 1979, "justwatch_id": "tm99"},
     )
@@ -595,7 +596,7 @@ def test_film_lookup_without_tmdb_key_maps_to_503(tmp_path: Path) -> None:
         roku=lambda: Roku("x", transport=fake.transport),
     )
     hub.startup()
-    r = TestClient(create_app(hub)).get("/api/films", params={"ref": "tmdb:348"})
+    r = make_api_client(hub).get("/api/films", params={"ref": "tmdb:348"})
     assert (r.status_code, r.json()["error"]) == (503, "tmdb_unavailable")
 
 
@@ -824,7 +825,7 @@ def make_toutv_client(tmp_path: Path, stub: StubTouTv) -> tuple[TestClient, Fake
         roku=lambda: Roku("x", transport=fake.transport), toutv=stub,
     )
     hub.startup()
-    return TestClient(create_app(hub)), fake
+    return make_api_client(hub), fake
 
 
 def test_toutv_titles_fetch_once_then_serve_cache_by_kind(tmp_path: Path) -> None:
@@ -1177,7 +1178,7 @@ def make_sync_client(tmp_path: Path, run=runner, *, letterboxd_sync: bool) -> Te
     )
     hub.startup()
     seed_slug(hub)
-    return TestClient(create_app(hub))
+    return make_api_client(hub)
 
 
 def log_a_session(client: TestClient) -> dict:
@@ -1235,7 +1236,7 @@ def test_sync_with_missing_lbd_returns_503(tmp_path: Path) -> None:
     )
     hub.startup()
     seed_slug(hub)
-    client = TestClient(create_app(hub))
+    client = make_api_client(hub)
     with hub.database.connect() as conn:
         fid = identity.find_or_create(conn, title="Heat", year=1995, letterboxd_slug="heat")
         diary_entry.insert(conn, fid, LogRequest(date(2026, 12, 16)), origin="app")

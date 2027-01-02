@@ -204,10 +204,12 @@ def test_token_required(remote_client) -> None:
     assert client.get("/api/health", headers=AUTH).json() == {"tv": "remote", "wakeable": False, "waking": False, "wake_error": None}
 
 
-def test_no_token_configured_means_no_check(tmp_path: Path) -> None:
+def test_no_token_configured_rejects_every_api_route(tmp_path: Path) -> None:
     hub = make_hub(tmp_path, FakeRoku(), "direct")
     hub.startup()
-    assert TestClient(create_app(hub)).get("/api/health").status_code == 200
+    client = TestClient(create_app(hub))
+    assert client.get("/api/health").status_code == 401
+    assert client.get("/api/health", headers={"Authorization": "Bearer anything"}).status_code == 401
 
 
 def test_play_response_has_action(remote_client) -> None:
