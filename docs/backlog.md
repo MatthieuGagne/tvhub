@@ -7,20 +7,18 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Top priority** (ICE review 2027-01-01) ||||
-| #307 Bug: logging a film again duplicates its diary entry or erases its review | Reviews can be lost today, and the loss reaches Letterboxd; ships before #302 | S | — |
-| #321 Fail closed when no API token is configured | A missing token serves `/api/*` unauthenticated; a security gap, so it goes before new features | S | — |
 | #306 Check which source could replace JustWatch | JustWatch is unofficial and could block tvhub; the check may also give #300 and #303 reliable dates | S | — |
 | #224 Close the play session as unfinished when the TV stops playing | Stopped films never reach Continue watching unless closed by hand; found testing #207 | M | — |
 | #301 Surprise me: pick a film from my Watchlist | Smallest of the group, no dependencies, useful every session | S | — |
 | #303 Availability alerts | A Watchlist film reaching my services goes unnoticed; needs push from the server and a scheduled check | L | #306 |
-| #308 Edit and delete a diary entry on the phone | Only the PC command line can correct the Diary | M | #307 |
+| #308 Edit and delete a diary entry on the phone | Only the PC command line can correct the Diary | M | — |
 | #331 Help me turn review notes into a short review with DeepSeek | Formats review notes into a short French review in my voice; pairs with diary editing (#308) | M | — |
 | #300 New on my services | Browse what just arrived on my services; starts with a JustWatch data check that can stop it early | M | #306 |
 | **Core library features** ||||
 | #304 Fill the Sandbox with a copy of the Live database | PC tests run on an empty library today, so Recommended and playlists can't be tested safely; found testing #232 | M | — |
 | **TV control** ||||
 | #309 "I gave up on it" | The phone has no way to say I disliked a film I stopped, so recommendations miss it; shares its menu with #318 | S | — |
-| #318 Continue watching: log or dismiss a film from Home | Resume is the only button, so finished or unwanted films stay in the list; shares its menu with #309 | S | #307 |
+| #318 Continue watching: log or dismiss a film from Home | Resume is the only button, so finished or unwanted films stay in the list; shares its menu with #309 | S | — |
 | #311 Credits hint and "rate it" reminder when a film ends | I miss scenes after the credits and forget to log; the reminder uses #224's rule for when a film has stopped, the hint can ship before it | M | #224 (reminder) |
 | #313 Type the title into Crave and other open-only apps | Crave, Apple TV, TV5+ and Télé-Québec can't open a film directly; starts with a 10-minute TV test that can stop it | S | TV test |
 | #90 Remote swipe pad and pinned volume | The screen used most while the TV is on | M | — |
