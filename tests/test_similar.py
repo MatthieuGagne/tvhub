@@ -12,6 +12,7 @@ from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
 from test_recommend import make_details
 from tvhub import db, diary_entry, identity, library, offers
+from api_client import make_api_client
 from tvhub.api import create_app
 from tvhub.justwatch import JustWatchError
 from tvhub.letterboxd import Letterboxd
@@ -68,7 +69,7 @@ def make_client(tmp_path: Path, *, justwatch=None):
         tmdb=tmdb,
     )
     hub.startup()
-    return TestClient(create_app(hub)), hub, tmdb
+    return make_api_client(hub), hub, tmdb
 
 
 def add_film(conn, tmdb_id: int, *, rating: float | None = None, justwatch_id: str | None = None) -> int:

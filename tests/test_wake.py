@@ -7,6 +7,7 @@ import pytest
 from fake_roku import FakeRoku
 from hubs import build_hub
 from fastapi.testclient import TestClient
+from api_client import make_api_client
 from tvhub.api import create_app
 from tvhub.errors import RemoteModeDisabled
 from tvhub.roku import Roku, RokuUnreachable
@@ -214,7 +215,7 @@ def wake_client(tmp_path: Path, fake: FakeRoku, *, remote: bool = False) -> Test
         roku_mode="remote" if remote else "direct",
         sleep=lambda s: None,
     )
-    return TestClient(create_app(hub))
+    return make_api_client(hub)
 
 
 def test_wake_endpoint_returns_started(tmp_path: Path) -> None:

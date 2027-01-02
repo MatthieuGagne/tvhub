@@ -64,7 +64,7 @@ def test_values_are_read(tmp_path: Path) -> None:
     assert cfg.port == 9000
     assert cfg.db_path == Path("x/y.db")
     assert cfg.lbd == "C:/bin/lbd.exe"
-    assert cfg.host == "0.0.0.0"
+    assert cfg.host == "127.0.0.1"
     assert cfg.country == "US"
 
 

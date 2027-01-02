@@ -4,7 +4,9 @@ tv_ip = "192.168.1.100"
 # Optional: the TV's MAC for Wake-on-LAN when the TV is fully off. tvhub learns it automatically
 # whenever the TV answers; set this only for a TV that has never been seen yet.
 # tv_mac = "aa:bb:cc:dd:ee:ff"
-host = "0.0.0.0"
+# Loopback by default: serve refuses any other host without a token. Set host = "0.0.0.0"
+# (and TVHUB_API_TOKEN) only to let another device on the LAN reach the API.
+host = "127.0.0.1"
 port = 8765
 db_path = "data/tvhub.db"
 # Let this PC's own browser (http://localhost:8765) sign in without pasting the API token. A random

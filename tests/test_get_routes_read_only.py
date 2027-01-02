@@ -16,6 +16,7 @@ from stub_tmdb import StubTmdb
 from stub_toutv import StubTouTv
 from stub_youtube import StubYouTube
 from tvhub import identity, library, play_session
+from api_client import make_api_client
 from tvhub.api import create_app
 from tvhub.core import Hub
 from tvhub.deepseek import DeepSeekClient
@@ -105,7 +106,7 @@ def test_every_get_route_is_listed(tmp_path: Path) -> None:
 @pytest.mark.parametrize("route", sorted(ROUTES))
 def test_get_route_leaves_user_state_alone(tmp_path: Path, route: str) -> None:
     hub, ids = seeded(tmp_path)
-    client = TestClient(create_app(hub), raise_server_exceptions=False)
+    client = make_api_client(hub, raise_server_exceptions=False)
     before = user_state(hub)
 
     response = client.get(ROUTES[route].format(**ids))
