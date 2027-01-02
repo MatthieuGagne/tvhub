@@ -534,9 +534,7 @@ class Hub:
     def record_launch_check(
         self, session_id: int, ok: bool, position_s: int | None, duration_s: int | None, link_source: str | None
     ) -> Session:
-        return Session.model_validate(
-            self._playback.record_launch_check(session_id, ok, position_s, duration_s, link_source)
-        )
+        return self._playback.record_launch_check(session_id, ok, position_s, duration_s, link_source)
 
     # --- sessions ------------------------------------------------------------
 

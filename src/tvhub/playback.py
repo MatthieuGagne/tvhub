@@ -11,6 +11,7 @@ from .errors import Conflict, NotFound
 from .models import Plan, PlanKind, TouTvKind
 from .resolver import plan_for, rental_plan, rule_for
 from .roku import Roku, RokuError
+from .schemas import Session
 
 log = logging.getLogger(__name__)
 
@@ -267,7 +268,7 @@ class Playback:
 
     def record_launch_check(
         self, session_id: int, ok: bool, position_s: int | None, duration_s: int | None, link_source: str | None
-    ) -> dict:
+    ) -> Session:
         """Store a launch verification, whether this backend or the phone ran it."""
         with self.db() as conn:
             play_session.record_launch_check(conn, session_id, "ok" if ok else "failed")
@@ -276,4 +277,4 @@ class Playback:
             row = play_session.get(conn, session_id)
         if row is None:
             raise NotFound(f"session {session_id}")
-        return dict(row)
+        return Session.from_row(row)

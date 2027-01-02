@@ -282,6 +282,7 @@ export const api = {
 
 export const MESSAGES: Record<string, string> = {
   server_unreachable: 'Server unreachable.',
+  server_error: 'The server hit an error; please try again.',
   unauthorized: 'Wrong or missing app token. Check Settings.',
   remote_mode: 'The server cannot reach the TV; use the app on home Wi-Fi.',
   tv_unreachable: 'TV not reachable. Is it on and on the same Wi-Fi?',

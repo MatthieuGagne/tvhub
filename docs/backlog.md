@@ -7,7 +7,6 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | Issue | Why at this rank | Size | Needs |
 |---|---|---|---|
 | **Top priority** (ICE review 2027-01-01) ||||
-| #319 Bug: red error after starting a film on the TV | Shows on every launch from the phone; a few lines on the server, no app release | S | — |
 | #307 Bug: logging a film again duplicates its diary entry or erases its review | Reviews can be lost today, and the loss reaches Letterboxd; ships before #302 | S | — |
 | #321 Fail closed when no API token is configured | A missing token serves `/api/*` unauthenticated; a security gap, so it goes before new features | S | — |
 | #306 Check which source could replace JustWatch | JustWatch is unofficial and could block tvhub; the check may also give #300 and #303 reliable dates | S | — |
