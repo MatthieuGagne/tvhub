@@ -38,10 +38,12 @@ class Page[T](Schema):
 
 
 class MyEntry(Schema):
+    id: int
     watched_date: str
     rating: float | None
     liked: bool
     review_text: str | None
+    tags: str | None
 
 
 class LogResult(Schema):

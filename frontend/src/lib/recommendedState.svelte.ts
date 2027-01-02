@@ -1,7 +1,7 @@
 import {
   api,
   describe,
-  type LogBody,
+  type FilmLogBody,
   type LogResult,
   type NotInterestedReason,
   type RecommendationItem,
@@ -179,7 +179,7 @@ class RecommendedStore {
 
   // Arrow fields: the component passes these three as bare callbacks (submit, ondone, onclick),
   // so they bind `this`; the other methods are always called as recommended.method().
-  submitLog = async (body: LogBody): Promise<LogResult> => {
+  submitLog = async (body: FilmLogBody): Promise<LogResult> => {
     if (!this.logging) throw new Error('no film selected');
     this.#dirty = true;
     return api.recommendationSeen(this.logging.id, body);

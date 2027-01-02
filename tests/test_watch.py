@@ -3,7 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from tvhub import db, identity, library, play_session, syncstate, watch
+from tvhub import db, diary_entry, identity, library, play_session, syncstate, watch
+from tvhub.errors import Conflict
 from tvhub.models import LogRequest
 from tvhub.resolver import RULES
 
@@ -88,8 +89,9 @@ def test_manual_and_seen_answer_write_the_full_watch(conn, origin) -> None:
 def test_rewatch_overwrites_latest_entry_and_marks_it_dirty(conn) -> None:
     with conn:
         fid = new_film(conn)
-        old = watch.record_watch(conn, fid, LogRequest(date(2019, 6, 3), rating=4.5), watch.Manual(), NOW)
-        latest = watch.record_watch(conn, fid, LogRequest(date(2020, 1, 1), rating=4.0), watch.Manual(), NOW)
+        # Two entries for one film: the older duplicate a pre-#307 app could have created.
+        old = diary_entry.insert(conn, fid, LogRequest(date(2019, 6, 3), rating=4.5), origin="app")
+        latest = diary_entry.insert(conn, fid, LogRequest(date(2020, 1, 1), rating=4.0), origin="app")
         syncstate.posted(conn, latest, NOW, "abc")
         again = watch.record_watch(
             conn,
@@ -97,6 +99,7 @@ def test_rewatch_overwrites_latest_entry_and_marks_it_dirty(conn) -> None:
             LogRequest(date(2026, 12, 20), rating=5.0, liked=True, rewatch=True, review="New"),
             watch.Manual(),
             LATER,
+            entry_choice="rewatch",
         )
     assert again == latest
     rows = {r["id"]: r for r in conn.execute("SELECT * FROM diary_entry WHERE film_id = ?", (fid,))}
@@ -115,6 +118,101 @@ def test_rewatch_without_a_prior_entry_inserts(conn) -> None:
         entry_id = watch.record_watch(conn, fid, LogRequest(date(2026, 12, 1), rewatch=True), watch.Manual(), NOW)
     row = diary_row(conn, entry_id)
     assert (row["lb_sync_state"], row["rewatch"]) == ("pending", 1)
+
+
+def count_entries(conn, film_id: int) -> int:
+    return conn.execute("SELECT COUNT(*) FROM diary_entry WHERE film_id = ?", (film_id,)).fetchone()[0]
+
+
+def test_old_request_on_an_existing_entry_is_refused(conn) -> None:
+    """An already-installed app's request (no entry_choice) never duplicates or overwrites, rewatch or not (#307)."""
+    with conn:
+        fid = new_film(conn)
+        entry = watch.record_watch(
+            conn, fid, LogRequest(date(2020, 1, 1), rating=4.5, review="Keep", liked=True, tags=("a",)),
+            watch.Manual(), NOW,
+        )
+        for req in (LogRequest(date(2026, 12, 20), rating=1.0), LogRequest(date(2026, 12, 20), rating=1.0, rewatch=True)):
+            with pytest.raises(Conflict):
+                watch.record_watch(conn, fid, req, watch.Manual(), LATER)
+    row = diary_row(conn, entry)
+    assert (row["rating"], row["review_text"], row["liked"], row["tags"]) == (4.5, "Keep", 1, "a")
+    assert count_entries(conn, fid) == 1
+
+
+def test_edit_updates_latest_and_keeps_date_rewatch_and_untouched_fields(conn) -> None:
+    with conn:
+        fid = new_film(conn)
+        entry = watch.record_watch(
+            conn, fid, LogRequest(date(2020, 1, 1), rating=4.5, review="Keep", liked=True, rewatch=True, tags=("a",)),
+            watch.Manual(), NOW,
+        )
+        base = diary_entry.from_row(diary_row(conn, entry))
+        again = watch.record_watch(
+            conn, fid, LogRequest(date(2026, 1, 1), rating=5.0, review="Keep", liked=True, tags=("a",)),
+            watch.Manual(), LATER, entry_choice="edit", entry_id=entry, base=base,
+        )
+    assert again == entry
+    row = diary_row(conn, entry)
+    assert (row["watched_date"], row["rating"], row["review_text"], row["liked"], row["rewatch"], row["tags"]) == (
+        "2020-01-01", 5.0, "Keep", 1, 1, "a",
+    )
+    assert count_entries(conn, fid) == 1
+
+
+def test_rewatch_updates_latest_with_today_and_preserves_fields(conn) -> None:
+    with conn:
+        fid = new_film(conn)
+        entry = watch.record_watch(
+            conn, fid, LogRequest(date(2020, 1, 1), rating=4.5, review="Keep", liked=True, tags=("a",)),
+            watch.Manual(), NOW,
+        )
+        base = diary_entry.from_row(diary_row(conn, entry))
+        again = watch.record_watch(
+            conn, fid, LogRequest(date(2026, 12, 20), rating=5.0, review="Keep", liked=True, tags=("a",)),
+            watch.Manual(), LATER, entry_choice="rewatch", entry_id=entry, base=base,
+        )
+    assert again == entry
+    row = diary_row(conn, entry)
+    assert (row["watched_date"], row["rating"], row["review_text"], row["liked"], row["rewatch"], row["tags"]) == (
+        "2026-12-20", 5.0, "Keep", 1, 1, "a",
+    )
+    assert count_entries(conn, fid) == 1
+
+
+@pytest.mark.parametrize("choice", ["edit", "rewatch"])
+def test_edit_or_rewatch_without_an_entry_is_refused(conn, choice) -> None:
+    with conn:
+        fid = new_film(conn)
+        with pytest.raises(Conflict):
+            watch.record_watch(conn, fid, LogRequest(date(2026, 12, 20)), watch.Manual(), NOW, entry_choice=choice)
+    assert count_entries(conn, fid) == 0
+
+
+def test_edit_refused_when_a_newer_entry_exists(conn) -> None:
+    with conn:
+        fid = new_film(conn)
+        old = diary_entry.insert(conn, fid, LogRequest(date(2020, 1, 1)), origin="app")
+        diary_entry.insert(conn, fid, LogRequest(date(2021, 1, 1)), origin="app")
+        with pytest.raises(Conflict):
+            watch.record_watch(
+                conn, fid, LogRequest(date(2026, 12, 20), rating=5.0), watch.Manual(), LATER,
+                entry_choice="edit", entry_id=old,
+            )
+
+
+def test_edit_refused_when_the_entry_changed_elsewhere(conn) -> None:
+    with conn:
+        fid = new_film(conn)
+        entry = watch.record_watch(conn, fid, LogRequest(date(2020, 1, 1), rating=4.5), watch.Manual(), NOW)
+        base = diary_entry.from_row(diary_row(conn, entry))
+        diary_entry.update(conn, entry, LogRequest(date(2020, 1, 1), rating=2.0))
+        with pytest.raises(Conflict):
+            watch.record_watch(
+                conn, fid, LogRequest(date(2020, 1, 1), rating=5.0), watch.Manual(), LATER,
+                entry_choice="edit", entry_id=entry, base=base,
+            )
+    assert diary_row(conn, entry)["rating"] == 2.0
 
 
 def test_abandoned_keeps_playlists_and_still_marks_seen(conn) -> None:

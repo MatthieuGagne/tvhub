@@ -651,20 +651,36 @@ class Hub:
         return self.session(session_id)
 
     def log_film(
-        self, film_id: int, req: LogRequest, *, session_id: int | None = None, key: str | None = None
+        self,
+        film_id: int,
+        req: LogRequest,
+        *,
+        session_id: int | None = None,
+        key: str | None = None,
+        entry_choice: watch.EntryChoice | None = None,
+        entry_id: int | None = None,
+        base: LogRequest | None = None,
     ) -> LogResult:
         """Log a watch of `film_id`, from its open session `session_id` when given.
 
         A repeat `key` returns the first result instead of logging again (#285).
         """
         def run() -> LogResult:
-            return self._log_film(film_id, req, session_id)
+            return self._log_film(film_id, req, session_id, entry_choice, entry_id, base)
 
         if key is None:
             return run()
         return idempotency.once(self._db, key, f"log film {film_id}", self.now(), run, LogResult)
 
-    def _log_film(self, film_id: int, req: LogRequest, session_id: int | None) -> LogResult:
+    def _log_film(
+        self,
+        film_id: int,
+        req: LogRequest,
+        session_id: int | None,
+        entry_choice: watch.EntryChoice | None,
+        entry_id: int | None,
+        base: LogRequest | None,
+    ) -> LogResult:
         with self._db() as conn:
             source: watch.FromSession | watch.Manual
             if session_id is None:
@@ -675,7 +691,10 @@ class Hub:
                 if self._open_session(conn, session_id)["film_id"] != film_id:
                     raise Conflict(f"session {session_id} is not a session of film {film_id}")
                 source = watch.FromSession(session_id)
-            entry_id = watch.record_watch(conn, film_id, req, source, self.now())
+            entry_id = watch.record_watch(
+                conn, film_id, req, source, self.now(),
+                entry_choice=entry_choice, entry_id=entry_id, base=base,
+            )
         self._diary_changed()
         with self._db() as conn:
             return LogResult.model_validate(library.log_result(conn, entry_id))
@@ -701,15 +720,17 @@ class Hub:
         with self._db() as conn:
             diary_entry_id = None
             if status in ("seen", "abandoned"):
-                tags = ("abandoned",) if status == "abandoned" else ()
-                req = LogRequest(
-                    watched_date=datetime.fromisoformat(now).astimezone().date(),
-                    rating=rating,
-                    review=review,
-                    liked=liked,
-                    tags=tags,
-                )
-                diary_entry_id = watch.record_watch(conn, film_id, req, watch.SeenAnswer(), now)
+                # A film already in the diary only gets its session answer recorded (#307).
+                if library.latest_diary_entry(conn, film_id) is None:
+                    tags = ("abandoned",) if status == "abandoned" else ()
+                    req = LogRequest(
+                        watched_date=datetime.fromisoformat(now).astimezone().date(),
+                        rating=rating,
+                        review=review,
+                        liked=liked,
+                        tags=tags,
+                    )
+                    diary_entry_id = watch.record_watch(conn, film_id, req, watch.SeenAnswer(), now)
             elif status == "vague":
                 library.add_seen_film(conn, film_id, "session", now)
             library.record_session_answer(conn, film_id, status, now)
@@ -844,6 +865,11 @@ class Hub:
                 raise NotFound(f"film {film_id} in playlist {playlist_id}")
         return Moved(moved=True)
 
+    def film_entry(self, film_id: int) -> MyEntry | None:
+        """The film's latest diary entry, or None; the source of the log form's pre-fill (#307)."""
+        with self._db() as conn:
+            return _my_entry(library.latest_diary_entry(conn, film_id))
+
     def diary(self, offset: int = 0, limit: int | None = None) -> DiaryPage:
         with self._db() as conn:
             rows = library.list_diary(conn, offset, limit)
@@ -959,9 +985,17 @@ class Hub:
         return Recommendations.model_validate(self.recommender.refresh())
 
     def recommendation_feedback(
-        self, item_id: int, status: Literal["seen", "not_seen", "dismissed"], req: LogRequest | None = None
+        self,
+        item_id: int,
+        status: Literal["seen", "not_seen", "dismissed"],
+        req: LogRequest | None = None,
+        entry_choice: watch.EntryChoice | None = None,
+        entry_id: int | None = None,
+        base: LogRequest | None = None,
     ) -> FeedbackResult:
-        result = self.recommender.feedback(item_id, status, req)
+        result = self.recommender.feedback(
+            item_id, status, req, entry_choice=entry_choice, entry_id=entry_id, base=base,
+        )
         if result.get("diary_entry_id") is not None:
             self._diary_changed()
         return FeedbackResult.model_validate(result)
