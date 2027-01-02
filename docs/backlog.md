@@ -15,6 +15,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #301 Surprise me: pick a film from my Watchlist | Smallest of the group, no dependencies, useful every session | S | — |
 | #303 Availability alerts | A Watchlist film reaching my services goes unnoticed; needs push from the server and a scheduled check | L | #306 |
 | #308 Edit and delete a diary entry on the phone | Only the PC command line can correct the Diary | M | #307 |
+| #331 Help me turn review notes into a short review with DeepSeek | Formats review notes into a short French review in my voice; pairs with diary editing (#308) | M | — |
 | #300 New on my services | Browse what just arrived on my services; starts with a JustWatch data check that can stop it early | M | #306 |
 | **Core library features** ||||
 | #304 Fill the Sandbox with a copy of the Live database | PC tests run on an empty library today, so Recommended and playlists can't be tested safely; found testing #232 | M | — |
