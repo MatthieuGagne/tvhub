@@ -39,6 +39,8 @@
   let error = $state<string | null>(null);
   let stale = $state(false);
   let busy = $state(false);
+  /** The fields the user changed before a stale save, re-applied after a reload (#307). */
+  let draft = $state<Partial<{ watchedDate: string; rating: number | null; review: string; liked: boolean; tags: string }> | null>(null);
   let attempt: { body: string; key: string } | null = null;
   // getRandomValues, not randomUUID: randomUUID needs a secure context, and the app may be served over LAN http.
   const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -68,18 +70,28 @@
   function choose(c: 'edit' | 'rewatch') {
     if (!existing) return;
     choice = c;
-    watchedDate = c === 'rewatch' ? defaultDate : existing.watched_date;
-    rating = existing.rating;
-    review = existing.review_text ?? '';
-    liked = existing.liked;
-    tags = existing.tags ?? '';
-    initial = {
-      watchedDate,
+    const prefill = {
+      watchedDate: c === 'rewatch' ? defaultDate : existing.watched_date,
       rating: existing.rating,
       review: existing.review_text ?? '',
       liked: existing.liked,
       tags: existing.tags ?? '',
     };
+    watchedDate = prefill.watchedDate;
+    rating = prefill.rating;
+    review = prefill.review;
+    liked = prefill.liked;
+    tags = prefill.tags;
+    initial = { ...prefill };
+    // Re-apply the user's edits from before a stale save, so they are not lost on reload.
+    if (draft) {
+      if ('watchedDate' in draft) watchedDate = draft.watchedDate!;
+      if ('rating' in draft) rating = draft.rating!;
+      if ('review' in draft) review = draft.review!;
+      if ('liked' in draft) liked = draft.liked!;
+      if ('tags' in draft) tags = draft.tags!;
+      draft = null;
+    }
   }
 
   /** The entry's fields as loaded, sent back so the server can detect a change made elsewhere (#307). */
@@ -103,6 +115,18 @@
         liked !== initial.liked ||
         tags.trim() !== initial.tags),
   );
+
+  /** The fields that differ from what the form loaded — the user's edits — as a partial draft. */
+  function changedFields(): Partial<{ watchedDate: string; rating: number | null; review: string; liked: boolean; tags: string }> {
+    if (!initial) return {};
+    const d: Partial<{ watchedDate: string; rating: number | null; review: string; liked: boolean; tags: string }> = {};
+    if (watchedDate !== initial.watchedDate) d.watchedDate = watchedDate;
+    if (rating !== initial.rating) d.rating = rating;
+    if (review.trim() !== initial.review) d.review = review;
+    if (liked !== initial.liked) d.liked = liked;
+    if (tags.trim() !== initial.tags) d.tags = tags;
+    return d;
+  }
 
   function reload() {
     stale = false;
@@ -132,9 +156,14 @@
       await submit(body, attempt.key);
       ondone();
     } catch (e) {
-      error = describe(e);
-      // A conflict on save means the entry changed while the form was open: offer to reload it.
-      stale = e instanceof ApiError && e.code === 'conflict';
+      if (e instanceof ApiError && e.code === 'conflict') {
+        // The entry changed while the form was open: keep the user's edits, offer to reload.
+        draft = changedFields();
+        stale = true;
+        error = 'This entry changed since you opened it. Reload to see the latest version.';
+      } else {
+        error = describe(e);
+      }
     } finally {
       busy = false;
     }

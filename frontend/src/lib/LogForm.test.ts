@@ -144,7 +144,7 @@ describe('LogForm existing entry', () => {
     expect(submit.mock.calls[0][0].review).toBeNull();
   });
 
-  it('a stale save offers to reload the entry', async () => {
+  it('a stale save shows a plain sentence, not the raw conflict', async () => {
     vi.spyOn(api, 'filmEntry').mockResolvedValue(entry());
     const submit = vi
       .fn<(body: FilmLogBody, key: string) => Promise<LogResult>>()
@@ -154,5 +154,30 @@ describe('LogForm existing entry', () => {
     click(/Edit my entry/i);
     form().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(document.body.textContent).toContain('Reload'));
+    expect(document.body.textContent).toContain('This entry changed since you opened it');
+    expect(document.body.textContent).not.toContain('That action is not allowed');
+  });
+
+  it('a stale save keeps the user edits across a reload', async () => {
+    vi.spyOn(api, 'filmEntry').mockResolvedValueOnce(entry()).mockResolvedValueOnce(entry({ rating: 2.0 }));
+    const submit = vi
+      .fn<(body: FilmLogBody, key: string) => Promise<LogResult>>()
+      .mockRejectedValueOnce(new ApiError(409, 'conflict', 'the diary entry changed; reload and try again'))
+      .mockResolvedValue({ diary_entry_id: 7, lb_sync_state: 'pending' });
+    mountForm(submit);
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Edit my entry'));
+    click(/Edit my entry/i);
+    const textarea = form().querySelector('textarea')!;
+    textarea.value = 'My edited review';
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    form().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Reload'));
+    click(/Reload/i);
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Edit my entry'));
+    click(/Edit my entry/i);
+    await vi.waitFor(() => expect(document.body.querySelector('.log-form')).toBeTruthy());
+    // The user's review edit is re-applied; the reloaded entry's rating (2.0) replaces the stale one.
+    expect(form().querySelector('textarea')!.value).toBe('My edited review');
   });
 });
