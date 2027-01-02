@@ -10,7 +10,15 @@ async function drain(list: PagedList<TouTvTitle>): Promise<void> {
   }
 }
 
-/** Loads every TOU.TV film and series page so "All" can filter the full catalogue (lazy, cached). */
+/** Loads every TOU.TV film and series page so "All" can filter the full catalogue (lazy, cached).
+ *  Single-flight: concurrent searches share one drain; it is cleared when it settles so a failure
+ *  (or a refresh that reset the lists) can be retried. */
+let inFlight: Promise<void> | null = null;
 export function loadToutvCatalog(): Promise<void> {
-  return Promise.all([drain(toutvFilmList), drain(toutvSerieList)]).then(() => undefined);
+  inFlight ??= Promise.all([drain(toutvFilmList), drain(toutvSerieList)])
+    .then(() => undefined)
+    .finally(() => {
+      inFlight = null;
+    });
+  return inFlight;
 }

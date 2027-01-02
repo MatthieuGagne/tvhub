@@ -72,8 +72,8 @@
 </script>
 
 <PullToRefresh onrefresh={refresh}>
-{#if error || toutvPlay.error || current.error}
-  <div class="card error">{error ?? toutvPlay.error ?? current.error}</div>
+{#if error || toutvPlay.error || current.error !== null}
+  <div class="card error">{error ?? toutvPlay.error ?? (current.error || 'Could not reach TOU.TV.')}</div>
 {/if}
 
 <div class="row">
@@ -104,7 +104,7 @@
 {/if}
 
 {#if current.items === null}
-  {#if !error && !current.error}<p class="muted">Loading…</p>{/if}
+  {#if !error && current.error === null}<p class="muted">Loading…</p>{/if}
 {:else if filtered.length === 0}
   <div class="card">
     <p class="muted">No {kind === 'film' ? 'films' : 'series'} found</p>

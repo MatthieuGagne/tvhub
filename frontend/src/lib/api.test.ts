@@ -50,6 +50,20 @@ describe('api layer', () => {
     expect(connectivity.offline).toBe(false);
   });
 
+  it('toutvTitles failure does not mark the app offline', async () => {
+    connectivity.offline = false;
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(api.toutvTitles('film')).rejects.toMatchObject({ code: 'server_unreachable' });
+    expect(connectivity.offline).toBe(false);
+  });
+
+  it('toutvRefresh failure does not mark the app offline', async () => {
+    connectivity.offline = false;
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(api.toutvRefresh()).rejects.toMatchObject({ code: 'server_unreachable' });
+    expect(connectivity.offline).toBe(false);
+  });
+
   it.each([502, 503, 504])('maps non-JSON %i gateway failure to server_unreachable', async (status) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('Bad Gateway', { status, statusText: 'Bad Gateway' })));
     await expect(api.health()).rejects.toMatchObject({ code: 'server_unreachable', status: 0 });

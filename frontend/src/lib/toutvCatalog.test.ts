@@ -59,4 +59,20 @@ describe('loadToutvCatalog', () => {
     expect(toutvFilmList.hasMore).toBe(false);
     expect(toutvFilmList.error).toBeNull();
   });
+
+  it('two concurrent calls share one drain (single-flight)', async () => {
+    let filmCalls = 0;
+    const toutv = vi.spyOn(api, 'toutvTitles').mockImplementation(async (kind) => {
+      if (kind !== 'film') return { items: [], has_more: false, next: null, total: 0 };
+      filmCalls += 1;
+      return { items: [t('F1')], has_more: false, next: null, total: 1 };
+    });
+
+    // both calls run before either awaits, so a non-single-flight implementation would fetch twice
+    await Promise.all([loadToutvCatalog(), loadToutvCatalog()]);
+
+    // one film page and one series page, not two of each
+    expect(toutv).toHaveBeenCalledTimes(2);
+    expect(filmCalls).toBe(1);
+  });
 });

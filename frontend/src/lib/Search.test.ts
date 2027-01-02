@@ -1,6 +1,6 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, type SearchHit, type TouTvTitle } from './api';
+import { api, ApiError, type SearchHit, type TouTvTitle } from './api';
 import { toutvFilmList, toutvSerieList } from './listCache.svelte';
 import { emptyLookupSnapshot, lookup } from './lookupState.svelte';
 import { recentSearches } from './recentSearches.svelte';
@@ -98,6 +98,21 @@ describe('Search "All" segment', () => {
     await submit('matrix');
     await vi.waitFor(() => expect(document.body.textContent).toContain('Matrix'));
     expect(document.body.textContent).toContain('TOU.TV unavailable');
+  });
+
+  it('shows "TOU.TV unavailable" with a Retry when the catalogue times out (empty error), never offline', async () => {
+    vi.spyOn(api, 'search').mockResolvedValue({ items: [hit(1, 'Matrix')], has_more: false, next: null, total: 1 });
+    const toutv = vi.spyOn(api, 'toutvTitles').mockRejectedValue(new ApiError(0, 'server_unreachable', 'timed out'));
+    mountSearch();
+    await submit('matrix');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('TOU.TV unavailable'));
+    expect(document.body.textContent).toContain('Retry');
+    expect(document.body.textContent).not.toContain('offline');
+
+    const retry = [...document.body.querySelectorAll('button')].find((b) => b.textContent === 'Retry')!;
+    retry.click();
+    // two drains (film + serie) on the first search, two more on retry
+    await vi.waitFor(() => expect(toutv).toHaveBeenCalledTimes(4));
   });
 
   it('clears the chip selection when the service leaves the next results', async () => {

@@ -109,6 +109,7 @@ async function request<T>(
   body?: BodyInit,
   contentType?: string,
   extraHeaders?: Record<string, string>,
+  markOffline = true,
 ): Promise<T> {
   const { token } = loadSettings();
   const headers: Record<string, string> = { ...extraHeaders };
@@ -128,22 +129,35 @@ async function request<T>(
     return data;
   } catch (e) {
     if (controller.signal.aborted) {
-      connectivity.offline = true;
+      if (markOffline) connectivity.offline = true;
       throw timedOut();
     }
     if (e instanceof ApiError) {
-      if (e.code === 'server_unreachable') connectivity.offline = true;
+      if (markOffline && e.code === 'server_unreachable') connectivity.offline = true;
       throw e;
     }
-    connectivity.offline = true;
+    if (markOffline) connectivity.offline = true;
     throw new ApiError(0, 'server_unreachable', String(e));
   } finally {
     clearTimeout(timer);
   }
 }
 
-const call = <T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, headers?: Record<string, string>) =>
-  request<T>(method, path, body === undefined ? undefined : JSON.stringify(body), body === undefined ? undefined : 'application/json', headers);
+const call = <T>(
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  path: string,
+  body?: unknown,
+  headers?: Record<string, string>,
+  opts?: { markOffline?: boolean },
+) =>
+  request<T>(
+    method,
+    path,
+    body === undefined ? undefined : JSON.stringify(body),
+    body === undefined ? undefined : 'application/json',
+    headers,
+    opts?.markOffline ?? true,
+  );
 
 export const api = {
   health: () => call<{ tv: TvState }>('GET', '/api/health'),
@@ -240,9 +254,9 @@ export const api = {
   toutvTitles: (kind: TouTvKind, cursor?: string | null) => {
     const p = new URLSearchParams({ kind });
     if (cursor) p.set('offset', cursor);
-    return call<Page<TouTvTitle>>('GET', `/api/toutv/titles?${p}`);
+    return call<Page<TouTvTitle>>('GET', `/api/toutv/titles?${p}`, undefined, undefined, { markOffline: false });
   },
-  toutvRefresh: () => call<TouTvTitle[]>('POST', '/api/toutv/refresh'),
+  toutvRefresh: () => call<TouTvTitle[]>('POST', '/api/toutv/refresh', undefined, undefined, { markOffline: false }),
   toutvLaunch: (kind: TouTvKind, slug: string) =>
     call<LaunchResult>('POST', `/api/toutv/titles/${kind}/${encodeURIComponent(slug)}/launch`),
   youtubeSearch: (q: string, cursor?: string | null) => {

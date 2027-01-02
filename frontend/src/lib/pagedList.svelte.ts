@@ -30,7 +30,7 @@ export function createPagedList<T>(
   let generation = 0;
 
   async function loadInitial() {
-    if (items !== null) return;
+    if (items !== null || loading) return;
     const gen = generation;
     loading = true;
     error = null;

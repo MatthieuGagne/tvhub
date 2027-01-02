@@ -14,6 +14,7 @@
   import type { SearchView } from './navTabs';
   import { runSearch } from './searchRun';
   import { titleMatches } from './textMatch';
+  import { loadToutvCatalog } from './toutvCatalog';
 
   let {
     onopenfilm,
@@ -91,6 +92,12 @@
       lookup.error = describe(e);
     }
   }
+
+  /** Retry a failed/empty TOU.TV catalogue read; never touches the global offline state. */
+  async function retryToutv() {
+    await loadToutvCatalog();
+    onupdate();
+  }
 </script>
 
 {#if lookup.error}<div class="card error">{lookup.error}</div>{/if}
@@ -112,8 +119,11 @@
     <div class="card loading" role="status"><span class="spinner" aria-hidden="true"></span> Loading TOU.TV…</div>
   {/if}
 
-  {#if toutvFilmList.error || toutvSerieList.error}
-    <div class="card error">TOU.TV unavailable</div>
+  {#if toutvFilmList.error !== null || toutvSerieList.error !== null}
+    <div class="card error">
+      <span>TOU.TV unavailable</span>
+      <button type="button" onclick={() => void retryToutv()}>Retry</button>
+    </div>
   {/if}
 
   {#if options.length}
