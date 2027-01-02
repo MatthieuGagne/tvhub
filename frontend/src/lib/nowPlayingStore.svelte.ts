@@ -3,6 +3,7 @@ import { syncMediaControls, updateMediaControls } from './mediaControls';
 import { deriveNow, progressDue, type NowView, type ProgressMark, type TvNow } from './nowPlaying';
 import { isNative } from './platform';
 import { tv, type TvStatus } from './tv';
+import { isOnMobileData } from './network';
 
 /** The phone talks to the TV itself; the browser asks the backend, which may only reach it remotely. */
 export type HeaderTv = TvState | TvStatus;
@@ -71,6 +72,18 @@ class NowPlayingStore {
   /** One check feeds every screen: the header, the strip and Now Playing read the same status. */
   async pollTv() {
     if (document.hidden) return;
+    if (await isOnMobileData()) {
+      // Mobile data: the home TV is unreachable by definition — no probe, no re-discovery, no two-probe
+      // hold. The next poll re-checks the network, so coming home brings the TV back on its own.
+      this.statusError = null;
+      this.lastChecked = Date.now();
+      this.#confirmUnreachable = false;
+      this.tvStatus = 'unreachable';
+      this.tvNow = null;
+      this.now = Date.now();
+      this.#writeProgress();
+      return;
+    }
     let next: HeaderTv;
     try {
       // Standby keeps the network up (Fast TV Start), so now-playing alone would look connected.
