@@ -196,9 +196,10 @@ def _origin_matches(origin: str | None, host_header: str, port: int) -> bool:
         return False
     try:
         parts = urlsplit(origin)
+        # `.hostname`/`.port` raise ValueError on a malformed authority (e.g. a non-numeric port).
+        return parts.scheme == "http" and parts.hostname == name and parts.port == port
     except ValueError:
         return False
-    return parts.scheme == "http" and parts.hostname == name and parts.port == port
 
 
 def _cookie_ok(request: Request, port: int) -> bool:

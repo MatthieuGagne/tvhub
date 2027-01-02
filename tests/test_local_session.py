@@ -138,6 +138,26 @@ def test_same_origin_write_accepted_via_cookie(tmp_path: Path) -> None:
     assert r.status_code == 200
 
 
+def test_malformed_origin_fails_closed_without_500(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    minted_cookie(client)
+    r = client.post(
+        "/api/remote/key/Home",
+        headers={"sec-fetch-site": "same-origin", "origin": "http://localhost:8765a"},
+    )
+    assert r.status_code == 401
+
+
+def test_malformed_host_port_fails_closed_without_500(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    minted_cookie(client)
+    r = client.get(
+        "/api/health",
+        headers={"sec-fetch-site": "same-origin", "host": "localhost:8765a", "cookie": f"{SESSION_COOKIE}={SECRET}"},
+    )
+    assert r.status_code == 401
+
+
 def test_wrong_cookie_rejected(tmp_path: Path) -> None:
     client = make_client(tmp_path)
     minted_cookie(client)
@@ -178,6 +198,14 @@ def test_missing_secret_file_is_created_and_stable(tmp_path: Path) -> None:
     assert load_or_create_secret(path) == first
 
 
+def test_split_host_port_handles_non_numeric_port(tmp_path: Path) -> None:
+    from tvhub.session import split_host_port
+
+    assert split_host_port("localhost:8765a") == ("localhost", None)
+    assert split_host_port("[::1]:8765a") == ("::1", None)
+    assert split_host_port("localhost:8765") == ("localhost", 8765)
+
+
 def test_empty_secret_file_is_regenerated(tmp_path: Path) -> None:
     path = tmp_path / "data" / "tvhub.session"
     path.parent.mkdir(parents=True)
@@ -210,8 +238,12 @@ def test_secret_is_not_the_token_and_not_in_responses(tmp_path: Path) -> None:
 
 
 def test_forced_200_not_304_for_cached_index(tmp_path: Path) -> None:
-    """A conditional request (the browser revalidating a cached index.html) still gets a full 200 + cookie."""
+    """A conditional request (the browser revalidating a cached index.html) still gets a full 200 + cookie.
+
+    A future `if-modified-since` would normally 304 the unchanged file; the mint middleware drops the
+    conditional headers for the document so the cookie is delivered instead.
+    """
     client = make_client(tmp_path)
-    r = client.get("/", headers={"if-none-match": "*"})
+    r = client.get("/", headers={"if-modified-since": "Wed, 21 Oct 2099 07:28:00 GMT"})
     assert r.status_code == 200
     assert r.cookies.get(SESSION_COOKIE) == SECRET

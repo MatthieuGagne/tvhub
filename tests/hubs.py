@@ -74,6 +74,6 @@ def build_hub(
         roku_mode=roku_mode,
         tv_ip=tv_ip,
         tv_mac=tv_mac,
-        mac_file=mac_file if mac_file is not None else HubSettings.mac_file,
+        mac_file=mac_file if mac_file is not None else path.with_name("tvhub.tv-mac"),
     )
     return Hub(target, providers, settings, now=now, sleep=sleep, sync=sync)

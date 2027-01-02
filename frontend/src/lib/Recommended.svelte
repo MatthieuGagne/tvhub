@@ -102,7 +102,9 @@
   {#if recommended.gaveUp && recommended.data?.status === 'running'}
     <p class="muted" role="status">Still finding films.{hover ? '' : ' Pull to refresh.'}</p>
   {/if}
-  {#if recommended.data?.last_error}<p class="error">Last refresh failed: {recommended.data.last_error}</p>{/if}
+  {#if recommended.data?.last_error && recommended.data.items.length > 0}
+    <p class="error">Last refresh failed: {recommended.data.last_error}</p>
+  {/if}
   {#if recommended.data?.batch?.note}<p class="muted">{recommended.data.batch.note}</p>{/if}
 </div>
 

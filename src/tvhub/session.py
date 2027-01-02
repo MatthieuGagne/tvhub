@@ -6,6 +6,7 @@ this cookie. The cookie value is a random secret persisted next to the database,
 """
 
 import ipaddress
+import os
 import secrets
 from pathlib import Path
 
@@ -31,7 +32,12 @@ def load_or_create_secret(path: Path) -> str:
     secret = secrets.token_urlsafe(32)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(secret + "\n", encoding="utf-8")
+        # 0600: another local user must not read the cookie secret and forge an authenticated request.
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, (secret + "\n").encode("utf-8"))
+        finally:
+            os.close(fd)
     except OSError:
         pass
     return secret
@@ -53,11 +59,17 @@ def split_host_port(host_header: str) -> tuple[str, int | None]:
             return host, None
         name = host[1:end]
         rest = host[end + 1 :]
-        port = int(rest[1:]) if rest.startswith(":") and rest[1:] else None
+        try:
+            port = int(rest[1:]) if rest.startswith(":") and rest[1:] else None
+        except ValueError:
+            port = None
         return name, port
     if host.count(":") == 1:
         name, _, port_str = host.rpartition(":")
-        return name, int(port_str) if port_str else None
+        try:
+            return name, int(port_str) if port_str else None
+        except ValueError:
+            return name, None
     return host, None
 
 
