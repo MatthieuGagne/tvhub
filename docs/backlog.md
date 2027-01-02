@@ -12,6 +12,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #304 Fill the Sandbox with a copy of the Live database | PC tests run on an empty library today, so Recommended and playlists can't be tested safely; found testing #232 | M | — |
 | **TV control** ||||
 | #309 "I gave up on it" | The phone has no way to say I disliked a film I stopped, so recommendations miss it; before #224, which fills Continue watching | S | — |
+| #318 Continue watching: log or dismiss a film from Home | Resume is the only button, so finished or unwanted films stay in the list; shares its menu with #309 | S | #307 |
 | #224 Close the play session as unfinished when the TV stops playing | Stopped films never reach Continue watching unless closed by hand; found testing #207 | M | — |
 | #311 Credits hint and "rate it" reminder when a film ends | I miss scenes after the credits and forget to log; the reminder uses #224's rule for when a film has stopped, the hint can ship before it | M | #224 (reminder) |
 | #313 Type the title into Crave and other open-only apps | Crave, Apple TV, TV5+ and Télé-Québec can't open a film directly; starts with a 10-minute TV test that can stop it | S | TV test |
@@ -44,7 +45,7 @@ Keep it current: when an issue closes, delete its row; when one is filed, insert
 | #118 Operational risks (Cloud Run cpu-throttling, Roku key parity) | Decisions/parity tests, not urgent code; deploy still uses `--cpu-throttling` | M | — |
 | **Later** ||||
 | #91 Share to tvhub | Low priority; the add-to-playlist sheet it needs exists | M | — |
-| #75 TV series alongside films | A whole new content type | XL | #89 |
+| #75 TV series alongside films | A whole new content type | XL | — |
 | #22 Share a review to the Facebook group | Low priority; Meta removed the API, so it can only build text to paste | S/M | — |
 
 Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks, XL more.
