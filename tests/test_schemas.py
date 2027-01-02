@@ -10,6 +10,7 @@ from pydantic import BaseModel, ValidationError
 
 from hubs import build_hub
 from tvhub import identity
+from api_client import make_api_client
 from tvhub.api import create_app
 from tvhub.models import LogRequest
 from tvhub.schemas import DiaryEntry, FeedbackResult, Film, Session
@@ -50,7 +51,7 @@ def test_diary_route_sends_real_booleans(tmp_path):
         fid = identity.find_or_create(conn, title="Arrival", year=2016, tmdb_id=329865)
     hub.log_film(fid, LogRequest(watched_date=date(2026, 12, 1), rating=None,
                                  review=None, liked=True, rewatch=False, tags=()))
-    item = TestClient(create_app(hub)).get("/api/diary").json()["items"][0]
+    item = make_api_client(hub).get("/api/diary").json()["items"][0]
     assert item["liked"] is True and item["rewatch"] is False
 
 
@@ -76,7 +77,7 @@ def test_playlists_route_sends_source_and_remove_when_watched(tmp_path):
     hub = build_hub(tmp_path / "t.db")
     hub.startup()
     hub.create_playlist("Later", None)
-    items = TestClient(create_app(hub)).get("/api/playlists").json()
+    items = make_api_client(hub).get("/api/playlists").json()
     later = next(item for item in items if item["name"] == "Later")
     assert later["source"] == "local" and later["remove_when_watched"] is False
 

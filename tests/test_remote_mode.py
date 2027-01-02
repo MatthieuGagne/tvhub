@@ -1,8 +1,10 @@
+import sqlite3
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from api_client import make_api_client
 from fake_roku import FakeRoku
 from hubs import build_hub
 from stub_justwatch import StubJustWatch
@@ -96,6 +98,36 @@ def test_record_launch_check(remote) -> None:
     assert hub.record_launch_check(failed.session_id, False, None, None, None).launch_check == "failed"
 
 
+def test_record_launch_check_reads_plan_spelled_uppercase(tmp_path: Path) -> None:
+    # The live database's play_session.plan column is spelled PLAN (#249): the launch-check answer
+    # must not depend on the column's case (#319 AC1).
+    fake = FakeRoku()
+    hub = make_hub(tmp_path, fake, "remote", ["tubi"])
+    hub.startup()
+    fid = film_id(hub)  # film_id() seeds the slug itself
+    with sqlite3.connect(tmp_path / "t.db") as conn:
+        conn.execute('ALTER TABLE play_session RENAME COLUMN plan TO "PLAN"')
+    # Through the hub: the result and progress are saved and returned.
+    launch = hub.start(FilmTarget(fid, "tubi", "deep_link"))
+    session = hub.record_launch_check(launch.session_id, True, 30, 5400, launch.plan.link_source)
+    assert (session.plan, session.launch_check, session.last_position_s, session.duration_s) == (
+        "deep_link", "ok", 30, 5400,
+    )
+    # Through the HTTP route: a fresh session reports ok and the plan is filled in.
+    client = make_api_client(hub)
+    played = client.post(
+        f"/api/films/{fid}/play", json={"service_id": "tubi", "kind": "deep_link"}
+    ).json()
+    r = client.post(
+        f"/api/sessions/{played['session_id']}/launch-check",
+        json={"ok": True, "position_s": 12, "duration_s": 60, "link_source": played["plan"]["link_source"]},
+    )
+    assert r.status_code == 200
+    assert (r.json()["plan"], r.json()["launch_check"], r.json()["last_position_s"], r.json()["duration_s"]) == (
+        "deep_link", "ok", 12, 60,
+    )
+
+
 def test_attach_and_progress_work_in_remote_mode(remote) -> None:
     hub, fake = remote
     session = hub.attach(film_id(hub), "41468")
@@ -172,10 +204,12 @@ def test_token_required(remote_client) -> None:
     assert client.get("/api/health", headers=AUTH).json() == {"tv": "remote", "wakeable": False, "waking": False, "wake_error": None}
 
 
-def test_no_token_configured_means_no_check(tmp_path: Path) -> None:
+def test_no_token_configured_rejects_every_api_route(tmp_path: Path) -> None:
     hub = make_hub(tmp_path, FakeRoku(), "direct")
     hub.startup()
-    assert TestClient(create_app(hub)).get("/api/health").status_code == 200
+    client = TestClient(create_app(hub))
+    assert client.get("/api/health").status_code == 401
+    assert client.get("/api/health", headers={"Authorization": "Bearer anything"}).status_code == 401
 
 
 def test_play_response_has_action(remote_client) -> None:

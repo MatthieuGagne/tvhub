@@ -5,7 +5,8 @@ import logging
 from pathlib import Path
 
 from .. import wiring
-from ..config import Config
+from ..config import Config, normalize_api_token
+from ..session import is_loopback_host
 
 UI_DIR = Path(__file__).resolve().parents[3] / "frontend" / "dist"
 
@@ -14,12 +15,22 @@ def register(sub: argparse._SubParsersAction) -> None:
     sub.add_parser("serve", help="run the web app").set_defaults(func=_serve)
 
 
+def _check_listen_host(host: str, api_token: str | None) -> None:
+    """serve refuses to listen beyond the loopback without an API token (fail closed)."""
+    if normalize_api_token(api_token) is None and not is_loopback_host(host):
+        raise ValueError(
+            f"host {host!r} is not loopback, but no API token is configured. "
+            'Set TVHUB_API_TOKEN, or set host = "127.0.0.1" to serve the PC\'s own browser only.'
+        )
+
+
 def _serve(config: Config, args: argparse.Namespace) -> None:
     import uvicorn
 
     from ..api import create_app
     from ..session import load_or_create_secret
 
+    _check_listen_host(config.host, config.api_token)
     hub = wiring.hub(config, sandbox=args.sandbox)
     logging.getLogger(__name__).info("database: %s", hub.database.describe())
     hub.startup()

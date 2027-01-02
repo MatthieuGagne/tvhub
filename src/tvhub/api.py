@@ -1,6 +1,7 @@
 """FastAPI routes. Thin: every route delegates to Hub."""
 
 import hmac
+import logging
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -12,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import diary_entry
+from .config import normalize_api_token
 from .core import Hub
 from .session import SESSION_COOKIE, allowed_hostname, is_loopback
 from .failures import CATALOGUE
@@ -60,6 +62,8 @@ from .schemas import (
     WakeStarted,
     YouTubePage,
 )
+
+log = logging.getLogger(__name__)
 
 
 def _page_limit(limit: int | None, maximum: int) -> int:
@@ -230,10 +234,11 @@ def _cookie_ok(request: Request, port: int) -> bool:
     return True
 
 
-def _authorized(request: Request, expected_bearer: bytes, expected_cookie: bytes | None, port: int) -> bool:
-    given = request.headers.get("authorization", "").encode()
-    if hmac.compare_digest(given, expected_bearer):
-        return True
+def _authorized(request: Request, expected_bearer: bytes | None, expected_cookie: bytes | None, port: int) -> bool:
+    if expected_bearer is not None:
+        given = request.headers.get("authorization", "").encode()
+        if hmac.compare_digest(given, expected_bearer):
+            return True
     if expected_cookie is None:
         return False
     cookie = request.cookies.get(SESSION_COOKIE, "").encode()
@@ -259,24 +264,27 @@ def create_app(
     port: int = 8765,
     session_secret: str | None = None,
 ) -> FastAPI:
+    api_token = normalize_api_token(api_token)
+
     async def request_defer(background: BackgroundTasks):
         with hub.defer_to(background.add_task):
             yield
 
     app = FastAPI(title="tvhub", dependencies=[Depends(request_defer)])
 
-    if api_token:
-        expected = f"Bearer {api_token}".encode()
-        expected_cookie = session_secret.encode() if (local_session and session_secret) else None
+    # The gate is always installed: without a token only the PC's own loopback browser, carrying the
+    # session cookie minted below, is authorised. A non-loopback request without the token is refused.
+    expected = f"Bearer {api_token}".encode() if api_token else None
+    expected_cookie = session_secret.encode() if (local_session and session_secret) else None
 
-        @app.middleware("http")
-        async def require_token(request: Request, call_next):
-            if request.url.path.startswith("/api/"):
-                if not _authorized(request, expected, expected_cookie, port):
-                    return JSONResponse({"error": "unauthorized", "detail": "missing or wrong token"}, status_code=401)
-            return await call_next(request)
+    @app.middleware("http")
+    async def require_token(request: Request, call_next):
+        if request.url.path.startswith("/api/"):
+            if not _authorized(request, expected, expected_cookie, port):
+                return JSONResponse({"error": "unauthorized", "detail": "missing or wrong token"}, status_code=401)
+        return await call_next(request)
 
-    if api_token and local_session and session_secret:
+    if local_session and session_secret:
 
         @app.middleware("http")
         async def mint_session_cookie(request: Request, call_next):
@@ -303,6 +311,11 @@ def create_app(
         status, code = http
 
         def handler(_: Request, exc: Exception, status: int = status, code: str = code) -> JSONResponse:
+            # Log only genuine server bugs (500). The 502/503 entries are expected upstream
+            # conditions (TV unreachable, TMDB/DeepSeek/Letterboxd unavailable) and their `str(exc)`
+            # can carry personal data (film titles), so they must not be logged at ERROR.
+            if status == 500:
+                log.error("%s -> HTTP %d %s", type(exc).__name__, status, code, exc_info=exc)
             return JSONResponse({"error": code, "detail": str(exc)}, status_code=status)
 
         app.add_exception_handler(exc_type, handler)

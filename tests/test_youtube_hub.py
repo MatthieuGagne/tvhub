@@ -6,6 +6,7 @@ from fake_roku import FakeRoku
 from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_youtube import StubYouTube
+from api_client import make_api_client
 from tvhub.api import create_app
 from tvhub.letterboxd import Letterboxd
 from tvhub.models import YouTubeVideo
@@ -29,7 +30,7 @@ def make_client(tmp_path: Path, stub: StubYouTube) -> tuple[TestClient, FakeRoku
         roku=lambda: Roku("x", transport=fake.transport), youtube=stub, sleep=lambda s: None,
     )
     hub.startup()
-    return TestClient(create_app(hub)), fake
+    return make_api_client(hub), fake
 
 
 def test_youtube_search_maps_hits(tmp_path: Path) -> None:
@@ -93,7 +94,7 @@ def test_youtube_launch_remote_carries_post_launch_action(tmp_path: Path) -> Non
         roku_mode="remote",
     )
     hub.startup()
-    client = TestClient(create_app(hub))
+    client = make_api_client(hub)
     r = client.post("/api/youtube/videos/dQw4w9WgXcQ/launch")
     assert r.status_code == 200
     assert r.json()["session_id"] is None

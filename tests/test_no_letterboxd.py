@@ -6,6 +6,7 @@ from fake_roku import FakeRoku
 from hubs import build_hub
 from stub_justwatch import StubJustWatch
 from stub_tmdb import StubTmdb
+from api_client import make_api_client
 from tvhub.api import create_app
 from tvhub.letterboxd import LbdMissing, Letterboxd
 from tvhub.models import SearchHit
@@ -27,7 +28,7 @@ def test_whole_app_without_letterboxd(tmp_path: Path) -> None:
         sleep=lambda s: None, tmdb=tmdb,
     )
     hub.startup()
-    client = TestClient(create_app(hub))
+    client = make_api_client(hub)
     result = client.get("/api/search", params={"q": "charade"}).json()["items"][0]
     tmdb.movies[result["tmdb_id"]] = TmdbDetails(
         result["tmdb_id"], result["title"], result["year"], 90, "Someone", None
