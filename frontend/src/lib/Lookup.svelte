@@ -13,7 +13,7 @@
   import { filmOpenFromHit, originLabel, type FilmOpen, type FilmOrigin } from './filmOrigin';
   import { filmByTmdb } from './films.svelte';
   import { lookup } from './lookupState.svelte';
-  import { reconcileSelection } from './mergeSearch';
+  import { reconcileSelection, serviceOptions } from './mergeSearch';
   import type { SearchView } from './navTabs';
   import { nowPlaying } from './nowPlayingStore.svelte';
   import { openOnPhone } from './openOnPhone';
@@ -42,9 +42,9 @@
   const busy = $derived(lookup.busy || search.searching);
   let detailPanel = $state<{ filmKey: string; kind: PanelKind } | null>(null);
 
-  // Service filter chips (same rule as "All"): union of available services, clear when one leaves the results.
+  // Service filter chips: union of available services, cleared when one leaves the results (shared rule).
   let selectedService = $state<string | null>(null);
-  const options = $derived([...new Set((search.results.items ?? []).flatMap((h) => h.available))]);
+  const options = $derived(serviceOptions(search.results.items ?? []));
   const hitVisible = (hit: SearchHit) => !selectedService || hit.available.includes(selectedService);
   $effect(() => {
     selectedService = reconcileSelection(selectedService, options);
@@ -57,19 +57,13 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (await runSearch('lookup', onupdate)) {
-      lookup.film = null;
-      lookup.hitPanel = null;
-    }
+    await runSearch('lookup', onupdate);
   }
 
   async function rerun(query: string, segment: 'all' | 'lookup') {
     search.query = query;
     if (segment !== 'lookup') await switchSegment(segment);
-    if (await runSearch(segment, onupdate)) {
-      lookup.film = null;
-      lookup.hitPanel = null;
-    }
+    await runSearch(segment, onupdate);
   }
 
   function openHit(hit: SearchHit) {

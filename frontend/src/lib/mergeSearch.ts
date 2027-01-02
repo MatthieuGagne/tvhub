@@ -17,6 +17,11 @@ export function mergeResults(tmdb: SearchHit[], toutv: TouTvTitle[]): MergedRow[
   ];
 }
 
+/** Union of service names across TMDB hits (no TOU.TV rows). */
+export function serviceOptions(hits: SearchHit[]): string[] {
+  return [...new Set(hits.flatMap((h) => h.available))];
+}
+
 /** Union of service names across rows; TOU.TV rows contribute TOUTV_SERVICE. */
 export function chipOptions(rows: MergedRow[]): string[] {
   const names = new Set<string>();

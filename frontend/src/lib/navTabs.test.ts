@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAppsView, isLibraryView, isSearchView, tabForView, TABS, titleForView, type View } from './navTabs';
+import { isLibraryView, isSearchView, tabForView, TABS, titleForView, type View } from './navTabs';
 
 describe('bottom navigation tabs', () => {
   it('keeps the five destinations in order and never repeats a view', () => {
@@ -29,8 +29,6 @@ describe('bottom navigation tabs', () => {
     expect(isSearchView('lookup')).toBe(true);
     expect(isSearchView('toutv')).toBe(true);
     expect(isSearchView('youtube')).toBe(false);
-    expect(isAppsView('youtube')).toBe(true);
-    expect(isAppsView('toutv')).toBe(false);
   });
 
   it('leaves Now Playing and Settings without an active tab', () => {

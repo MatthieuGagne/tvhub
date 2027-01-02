@@ -52,3 +52,4 @@ describe('reconcileSelection', () => {
     expect(reconcileSelection(null, ['Crave'])).toBeNull();
   });
 });
+

@@ -59,7 +59,6 @@ export function titleForView(view: View): string {
 }
 
 export type LibraryView = 'playlists' | 'diary';
-export type AppsView = 'youtube';
 
 export function isLibraryView(view: View): view is LibraryView {
   return view === 'playlists' || view === 'diary';
@@ -67,8 +66,4 @@ export function isLibraryView(view: View): view is LibraryView {
 
 export function isSearchView(view: View): view is SearchView {
   return view === 'all' || view === 'lookup' || view === 'toutv';
-}
-
-export function isAppsView(view: View): view is AppsView {
-  return view === 'youtube';
 }

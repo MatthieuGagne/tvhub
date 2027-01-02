@@ -56,6 +56,12 @@
     selectedService = reconcileSelection(selectedService, options);
   });
 
+  // "All" merges the TOU.TV catalogue, so drain it whenever there is a submitted query to merge against
+  // (covers arriving at "All" after a TMDB search). Cached: a repeat visit re-reads nothing.
+  $effect(() => {
+    if (search.submittedQuery.trim()) void loadToutvCatalog();
+  });
+
   const emptyBox = $derived(!search.query.trim() && search.results.items === null);
 
   function submit(event: SubmitEvent) {
