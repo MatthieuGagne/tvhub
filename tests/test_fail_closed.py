@@ -38,9 +38,13 @@ def test_normalize_api_token(raw, expected) -> None:
     [
         ("127.0.0.1", True),
         ("localhost", True),
+        ("Localhost", True),
+        (" 127.0.0.1 ", True),
         ("::1", True),
         ("0.0.0.0", False),
         ("192.168.1.5", False),
+        ("127.0.0.2", False),
+        ("127.0.1.1", False),
         ("", False),
         (None, False),
     ],

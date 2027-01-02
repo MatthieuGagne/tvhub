@@ -16,7 +16,7 @@ from stub_tmdb import StubTmdb
 from stub_toutv import StubTouTv
 from stub_youtube import StubYouTube
 from tvhub import identity, library, play_session
-from api_client import AUTH, make_api_client
+from api_client import make_api_client
 from tvhub.api import create_app
 from tvhub.core import Hub
 from tvhub.deepseek import DeepSeekClient
@@ -109,7 +109,7 @@ def test_get_route_leaves_user_state_alone(tmp_path: Path, route: str) -> None:
     client = make_api_client(hub, raise_server_exceptions=False)
     before = user_state(hub)
 
-    response = client.get(ROUTES[route].format(**ids), headers=AUTH)
+    response = client.get(ROUTES[route].format(**ids))
 
     assert response.status_code != 500, response.text
     changed = sorted(t for t, rows in user_state(hub).items() if rows != before[t])
