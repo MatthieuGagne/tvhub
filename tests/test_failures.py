@@ -2,12 +2,10 @@ import re
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import BaseModel, ValidationError
 
 from tvhub import cli
 from api_client import make_api_client
-from tvhub.api import create_app
 from tvhub.db import MigrationError
 from tvhub.deepseek import DeepSeekError, DeepSeekMissing
 from tvhub.errors import Conflict, DbUnreachable, NotFound, RemoteModeDisabled, SandboxNotSynced, SyncDisabled
@@ -87,7 +85,7 @@ def test_http_maps_each_error(exc_type, status, code) -> None:
 def test_internal_validation_error_is_500_not_bad_request(caplog) -> None:
     # A pydantic ValidationError raised while *building* an answer is a server bug, not a client
     # error: it must map to 500 "server_error", never 400 "bad_request" (#319 R3).
-    client = TestClient(create_app(_RaisingHub(_sample(ValidationError))))  # type: ignore[arg-type]
+    client = make_api_client(_RaisingHub(_sample(ValidationError)))  # type: ignore[arg-type]
     r = client.get("/api/health")
     assert r.status_code == 500
     assert r.json()["error"] == "server_error"

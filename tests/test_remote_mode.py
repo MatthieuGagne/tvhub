@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from api_client import make_api_client
 from fake_roku import FakeRoku
 from hubs import build_hub
 from stub_justwatch import StubJustWatch
@@ -113,14 +114,13 @@ def test_record_launch_check_reads_plan_spelled_uppercase(tmp_path: Path) -> Non
         "deep_link", "ok", 30, 5400,
     )
     # Through the HTTP route: a fresh session reports ok and the plan is filled in.
-    client = TestClient(create_app(hub, api_token="tok"))
+    client = make_api_client(hub)
     played = client.post(
-        f"/api/films/{fid}/play", json={"service_id": "tubi", "kind": "deep_link"}, headers=AUTH
+        f"/api/films/{fid}/play", json={"service_id": "tubi", "kind": "deep_link"}
     ).json()
     r = client.post(
         f"/api/sessions/{played['session_id']}/launch-check",
         json={"ok": True, "position_s": 12, "duration_s": 60, "link_source": played["plan"]["link_source"]},
-        headers=AUTH,
     )
     assert r.status_code == 200
     assert (r.json()["plan"], r.json()["launch_check"], r.json()["last_position_s"], r.json()["duration_s"]) == (
