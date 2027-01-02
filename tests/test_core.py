@@ -457,8 +457,10 @@ def test_film_without_tmdb_details_shows_empty_items(env) -> None:
 def test_film_shows_my_latest_diary_entry(env) -> None:
     hub, *_ = env
     fid = film_id(hub)
-    hub.log_film(fid, LogRequest(date(2025, 1, 2), rating=3.0, review="Old take"))
-    hub.log_film(fid, LogRequest(date(2026, 5, 6), rating=4.5, liked=True, review="Better now"))
+    # Two entries for one film: the older duplicate a pre-#307 app could have created.
+    with hub.database.connect() as conn:
+        diary_entry.insert(conn, fid, LogRequest(date(2025, 1, 2), rating=3.0, review="Old take"), "app")
+        diary_entry.insert(conn, fid, LogRequest(date(2026, 5, 6), rating=4.5, liked=True, review="Better now"), "app")
     entry = hub.film(fid).my_entry
     assert (entry.watched_date, entry.rating, entry.liked, entry.review_text) == (
         "2026-05-06", 4.5, True, "Better now",
@@ -700,7 +702,7 @@ def test_current_sessions_open_carries_library_state(env) -> None:
         )
         library.add_playlist_entry(conn, library.local_playlist_id(conn, "Watchlist"), fid, hub.now())
     assert hub.current_sessions().open.library == SessionLibrary(
-        my_entry=MyEntry(watched_date="2026-12-01", rating=4.5, liked=True, review_text="Great"),
+        my_entry=MyEntry(id=1, watched_date="2026-12-01", rating=4.5, liked=True, review_text="Great", tags=None),
         playlists=["Watchlist"],
     )
 
@@ -872,6 +874,92 @@ def test_log_film_failure_frees_the_key_for_a_retry(env) -> None:
     with pytest.raises(Conflict):
         hub.log_film(fid, LogRequest(date(2026, 12, 16)), session_id=session_id, key="k1")
     hub.log_film(fid, LogRequest(date(2026, 12, 16)), key="k1")
+    assert len(hub.diary().items) == 1
+
+
+def test_log_film_edit_changes_only_the_rating(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    first = hub.log_film(fid, LogRequest(date(2026, 12, 16), rating=4.5, review="Keep", liked=True, tags=("a",))).diary_entry_id
+    base = LogRequest(date(2026, 12, 16), rating=4.5, review="Keep", liked=True, tags=("a",))
+    again = hub.log_film(
+        fid, LogRequest(date(2026, 12, 16), rating=4.0, review="Keep", liked=True, tags=("a",)),
+        entry_choice="edit", entry_id=first, base=base,
+    )
+    assert again.diary_entry_id == first
+    entry = hub.diary_entry(first)
+    assert (entry.watched_date, entry.rating, entry.review_text, entry.liked, entry.tags) == (
+        "2026-12-16", 4.0, "Keep", True, "a",
+    )
+    assert len(hub.diary().items) == 1
+
+
+def test_log_film_rewatch_uses_today_and_keeps_untouched_fields(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    first = hub.log_film(fid, LogRequest(date(2020, 1, 1), rating=4.5, review="Keep", liked=True, tags=("a",))).diary_entry_id
+    base = LogRequest(date(2020, 1, 1), rating=4.5, review="Keep", liked=True, tags=("a",))
+    again = hub.log_film(
+        fid, LogRequest(date(2026, 12, 16), rating=4.0, review="Keep", liked=True, tags=("a",)),
+        entry_choice="rewatch", entry_id=first, base=base,
+    )
+    assert again.diary_entry_id == first
+    entry = hub.diary_entry(first)
+    assert (entry.watched_date, entry.rating, entry.review_text, entry.liked, entry.rewatch, entry.tags) == (
+        "2026-12-16", 4.0, "Keep", True, True, "a",
+    )
+    assert len(hub.diary().items) == 1
+
+
+def test_log_film_edit_keeps_the_rewatch_flag(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    first = hub.log_film(fid, LogRequest(date(2020, 1, 1), rating=4.5, rewatch=True)).diary_entry_id
+    base = LogRequest(date(2020, 1, 1), rating=4.5, rewatch=True)
+    hub.log_film(fid, LogRequest(date(2020, 1, 1), rating=3.0, rewatch=False), entry_choice="edit", entry_id=first, base=base)
+    assert hub.diary_entry(first).rewatch is True
+
+
+def test_log_film_without_a_choice_refuses_an_existing_entry(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    hub.log_film(fid, LogRequest(date(2020, 1, 1), rating=4.5))
+    with pytest.raises(Conflict):
+        hub.log_film(fid, LogRequest(date(2026, 12, 16), rating=1.0))
+    with pytest.raises(Conflict):
+        hub.log_film(fid, LogRequest(date(2026, 12, 16), rating=1.0, rewatch=True))
+    assert len(hub.diary().items) == 1
+
+
+def test_film_entry_returns_the_latest_entry(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    assert hub.film_entry(fid) is None
+    hub.log_film(fid, LogRequest(date(2020, 1, 1), rating=4.5, review="Keep", tags=("a", "b")))
+    entry = hub.film_entry(fid)
+    assert entry is not None
+    assert (entry.id, entry.rating, entry.review_text, entry.tags) == (1, 4.5, "Keep", "a,b")
+
+
+def test_answer_seen_skips_the_diary_when_already_logged(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    hub.log_film(fid, LogRequest(date(2020, 1, 1), rating=4.5))
+    result = hub.answer_seen(SEED_TMDB, "seen", rating=3.0)
+    assert result["diary_entry_id"] is None
+    assert len(hub.diary().items) == 1
+
+
+def test_log_film_repeat_key_returns_first_result_not_a_stale_refusal(env) -> None:
+    hub, *_ = env
+    fid = film_id(hub)
+    first = hub.log_film(fid, LogRequest(date(2026, 12, 16), rating=4.5), key="k1")
+    stale_base = LogRequest(date(2026, 12, 16), rating=3.0)  # the entry changed since the form loaded
+    again = hub.log_film(
+        fid, LogRequest(date(2026, 12, 16), rating=4.5), key="k1",
+        entry_choice="edit", entry_id=first.diary_entry_id, base=stale_base,
+    )
+    assert again == first
     assert len(hub.diary().items) == 1
 
 

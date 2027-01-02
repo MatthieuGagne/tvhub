@@ -69,6 +69,9 @@ export type RecommendationFeedbackBody = {
   liked?: boolean;
   rewatch?: boolean;
   tags?: string[];
+  entry_choice?: 'edit' | 'rewatch' | null;
+  entry_id?: number | null;
+  base?: LogBody | null;
 };
 
 export class ApiError extends Error {
@@ -173,6 +176,7 @@ export const api = {
     return call<FilmDetail>('GET', `/api/films?${q}`);
   },
   filmById: (id: number) => call<FilmDetail>('GET', `/api/films/${id}`),
+  filmEntry: (id: number) => call<MyEntry | null>('GET', `/api/films/${id}/entry`),
   filmSimilar: (id: number) => call<FilmSimilar>('GET', `/api/films/${id}/similar`),
   search: (q: string, cursor?: string | null) => {
     const p = new URLSearchParams({ q });
@@ -238,8 +242,19 @@ export const api = {
   clearMood: () => call<Recommendations>('DELETE', '/api/recommendations/mood'),
   recommendationFeedback: (id: number, body: RecommendationFeedbackBody) =>
     call<S['FeedbackResult']>('POST', `/api/recommendations/${id}/feedback`, body),
-  recommendationSeen: async (id: number, body: LogBody): Promise<LogResult> => {
-    const { diary_entry_id, lb_sync_state } = await api.recommendationFeedback(id, { status: 'seen', ...body });
+  recommendationSeen: async (id: number, body: FilmLogBody): Promise<LogResult> => {
+    const { diary_entry_id, lb_sync_state } = await api.recommendationFeedback(id, {
+      status: 'seen',
+      watched_date: body.watched_date,
+      rating: body.rating,
+      review: body.review,
+      liked: body.liked,
+      rewatch: body.rewatch,
+      tags: body.tags,
+      entry_choice: body.entry_choice,
+      entry_id: body.entry_id,
+      base: body.base,
+    });
     if (diary_entry_id == null || lb_sync_state == null) {
       throw new Error('the seen answer logged no diary entry');
     }

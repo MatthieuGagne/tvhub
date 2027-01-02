@@ -516,7 +516,14 @@ class RecommendationEngine:
         }
 
     def feedback(
-        self, item_id: int, status: Literal["seen", "not_seen", "dismissed"], req: LogRequest | None = None
+        self,
+        item_id: int,
+        status: Literal["seen", "not_seen", "dismissed"],
+        req: LogRequest | None = None,
+        *,
+        entry_choice: watch.EntryChoice | None = None,
+        entry_id: int | None = None,
+        base: LogRequest | None = None,
     ) -> dict:
         if status not in ("seen", "not_seen", "dismissed"):
             raise ValueError(f"invalid feedback status: {status!r}")
@@ -530,8 +537,11 @@ class RecommendationEngine:
             result: dict[str, Any] = {}
             if status == "seen":
                 assert req is not None
-                entry_id = watch.record_watch(conn, item["film_id"], req, watch.Manual(), now)
-                result = library.log_result(conn, entry_id)
+                written = watch.record_watch(
+                    conn, item["film_id"], req, watch.Manual(), now,
+                    entry_choice=entry_choice, entry_id=entry_id, base=base,
+                )
+                result = library.log_result(conn, written)
             library.set_recommendation_feedback(conn, item_id, status, now)
             expires_at = None if status in ("seen", "dismissed") else self._future(self.config.cooldown_days)
             library.upsert_recommendation_exclusion(conn, item["film_id"], status, now, expires_at)

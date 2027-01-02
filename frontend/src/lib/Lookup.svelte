@@ -131,6 +131,7 @@
   {@const activeLog = lookup.logging}
   <LogForm
     title={activeLog.title}
+    filmId={activeLog.film_id}
     defaultDate={new Date(activeLog.started_at).toLocaleDateString('en-CA')}
     submit={(body, key) => api.logFilm(activeLog.film_id, { ...body, session_id: activeLog.id }, key)}
     ondone={logged}

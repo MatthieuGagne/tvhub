@@ -24,5 +24,5 @@
     {/snippet}
   </Sheet>
 {:else}
-  <LogForm {title} defaultDate={today()} submit={(body, key) => api.logFilm(filmId, body, key)} {ondone} {onclose} />
+  <LogForm {title} {filmId} defaultDate={today()} submit={(body, key) => api.logFilm(filmId, body, key)} {ondone} {onclose} />
 {/if}

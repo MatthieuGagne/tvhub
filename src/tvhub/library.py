@@ -142,7 +142,7 @@ def get_tmdb_meta(
 
 def latest_diary_entry(conn: sqlite3.Connection, film_id: int) -> sqlite3.Row | None:
     return conn.execute(
-        """SELECT id, watched_date, rating, liked, review_text FROM diary_entry
+        """SELECT id, watched_date, rating, liked, review_text, rewatch, tags FROM diary_entry
            WHERE film_id = ? AND lb_sync_state != 'deleted'
            ORDER BY watched_date DESC, id DESC LIMIT 1""",
         (film_id,),

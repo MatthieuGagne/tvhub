@@ -5,7 +5,7 @@ import argparse
 from .. import wiring
 from ..config import Config
 from ..playback import FilmTarget
-from .common import add_film_refs, add_log_options, log_request, resolve_cli_ref
+from .common import add_film_refs, add_log_options, log_with_choice, resolve_cli_ref
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -69,7 +69,7 @@ def _log(config: Config, args: argparse.Namespace) -> None:
     hub = wiring.hub(config, sandbox=args.sandbox)
     hub.startup()
     film_id = hub.session(args.session_id).film_id
-    result = hub.log_film(film_id, log_request(args), session_id=args.session_id)
+    result = log_with_choice(hub, film_id, args, session_id=args.session_id)
     print(f"diary entry {result.diary_entry_id}: {result.lb_sync_state}")
 
 

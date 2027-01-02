@@ -99,6 +99,7 @@
   {@const target = logging}
   <LogForm
     title={target.title}
+    filmId={target.film_id}
     defaultDate={new Date(target.started_at).toLocaleDateString('en-CA')}
     submit={(body, key) => api.logFilm(target.film_id, { ...body, session_id: target.id }, key)}
     ondone={logged}

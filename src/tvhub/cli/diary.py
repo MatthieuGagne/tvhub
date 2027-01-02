@@ -8,7 +8,7 @@ from ..config import Config
 from ..models import check_rating
 from ..schemas import DiaryEntry
 from .common import (
-    add_film_refs, add_log_options, add_yes, log_request, require_yes,
+    add_film_refs, add_log_options, add_yes, log_with_choice, require_yes,
     resolve_cli_ref, year_str,
 )
 
@@ -80,7 +80,7 @@ def _show(config: Config, args: argparse.Namespace) -> None:
 
 def _add(config: Config, args: argparse.Namespace) -> None:
     hub = wiring.hub(config, sandbox=args.sandbox)
-    result = hub.log_film(resolve_cli_ref(hub, args.ref), log_request(args))
+    result = log_with_choice(hub, resolve_cli_ref(hub, args.ref), args)
     print(f"diary entry {result.diary_entry_id}: {result.lb_sync_state}")
 
 

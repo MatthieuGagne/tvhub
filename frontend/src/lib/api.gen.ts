@@ -174,6 +174,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/films/{film_id}/entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Film Entry */
+        get: operations["film_entry_api_films__film_id__entry_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sessions/{session_id}/close": {
         parameters: {
             query?: never;
@@ -932,6 +949,11 @@ export interface components {
              * @default []
              */
             tags: string[];
+            /** Entry Choice */
+            entry_choice?: ("edit" | "rewatch") | null;
+            /** Entry Id */
+            entry_id?: number | null;
+            base?: components["schemas"]["LogBody"] | null;
         };
         /** FeedbackResult */
         FeedbackResult: {
@@ -1029,6 +1051,18 @@ export interface components {
              * @description The open session this watch comes from; it finishes and links to the diary entry.
              */
             session_id?: number | null;
+            /**
+             * Entry Choice
+             * @description The app's explicit choice when the film already has an entry; its absence is an old-style request (#307).
+             */
+            entry_choice?: ("edit" | "rewatch") | null;
+            /**
+             * Entry Id
+             * @description The entry the form loaded; the save is refused if it is no longer the latest.
+             */
+            entry_id?: number | null;
+            /** @description The entry's fields as the form loaded them, to detect a change made elsewhere. */
+            base?: components["schemas"]["LogBody"] | null;
         };
         /** FilmSimilar */
         FilmSimilar: {
@@ -1262,6 +1296,8 @@ export interface components {
         };
         /** MyEntry */
         MyEntry: {
+            /** Id */
+            id: number;
             /** Watched Date */
             watched_date: string;
             /** Rating */
@@ -1270,6 +1306,8 @@ export interface components {
             liked: boolean;
             /** Review Text */
             review_text: string | null;
+            /** Tags */
+            tags: string | null;
         };
         /** NowPlaying */
         NowPlaying: {
@@ -2186,6 +2224,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    film_entry_api_films__film_id__entry_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                film_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyEntry"] | null;
                 };
             };
             /** @description Validation Error */

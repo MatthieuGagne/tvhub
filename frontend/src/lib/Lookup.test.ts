@@ -47,6 +47,7 @@ let destroy: (() => void) | null = null;
 
 beforeEach(() => {
   vi.spyOn(api, 'filmSimilar').mockResolvedValue({ seen: false, similar: [], loved: [] });
+  vi.spyOn(api, 'filmEntry').mockResolvedValue(null);
   isNativeMock.mockReturnValue(false);
 });
 
@@ -73,7 +74,7 @@ describe('Lookup film detail rating', () => {
       .mockResolvedValueOnce(baseDetail)
       .mockResolvedValueOnce({
         ...baseDetail,
-        my_entry: { watched_date: '2026-12-22', rating: 4.5, liked: false, review_text: null },
+        my_entry: { id: 1, watched_date: '2026-12-22', rating: 4.5, liked: false, review_text: null, tags: null },
       });
     const logFilm = vi
       .spyOn(api, 'logFilm')
@@ -92,8 +93,8 @@ describe('Lookup film detail rating', () => {
     button(document.body, /log \/ rate/i).click();
     flushSync();
 
+    await vi.waitFor(() => expect(document.body.querySelector('.log-form')).not.toBeNull());
     const form = document.body.querySelector<HTMLFormElement>('.log-form');
-    expect(form).not.toBeNull();
     const rating = form!.querySelector<HTMLSelectElement>('select')!;
     const option = rating.querySelector<HTMLOptionElement>('option[value="4.5"]')!;
     option.selected = true;

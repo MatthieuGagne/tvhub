@@ -36,7 +36,7 @@
   >
     {#if item.reason}<p>{item.reason}</p>{/if}
     {#if recommended.logging?.id === item.id}
-      <LogForm title={item.title} defaultDate={today()} submit={recommended.submitLog} ondone={recommended.logged} onclose={() => (recommended.logging = null)} />
+      <LogForm title={item.title} filmId={item.film_id} defaultDate={today()} submit={recommended.submitLog} ondone={recommended.logged} onclose={() => (recommended.logging = null)} />
     {/if}
     {#if recommended.panel?.itemId === item.id}
       <FilmPanel kind={recommended.panel.kind} filmId={item.film_id} title={item.title} ondone={() => (recommended.panel = null)} onclose={() => (recommended.panel = null)} />

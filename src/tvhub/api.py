@@ -20,6 +20,7 @@ from .failures import CATALOGUE
 from .library import PlaylistSort
 from .models import LogRequest
 from .playback import FilmTarget, Launch, RentalTarget, TouTvTarget, YouTubeTarget
+from .watch import EntryChoice
 from .schemas import (
     Added,
     AppLaunched,
@@ -40,6 +41,7 @@ from .schemas import (
     LogResult,
     MoodSet,
     Moved,
+    MyEntry,
     NowPlaying,
     OfferRefresh,
     Playlist,
@@ -121,6 +123,11 @@ class FilmLogBody(LogBody):
     session_id: int | None = Field(
         default=None, description="The open session this watch comes from; it finishes and links to the diary entry."
     )
+    entry_choice: EntryChoice | None = Field(
+        default=None, description="The app's explicit choice when the film already has an entry; its absence is an old-style request (#307)."
+    )
+    entry_id: int | None = Field(default=None, description="The entry the form loaded; the save is refused if it is no longer the latest.")
+    base: LogBody | None = Field(default=None, description="The entry's fields as the form loaded them, to detect a change made elsewhere.")
 
 
 class AddFilmBody(BaseModel):
@@ -168,6 +175,9 @@ class FeedbackBody(_LogFields, BaseModel):
     liked: bool = False
     rewatch: bool = False
     tags: list[str] = []
+    entry_choice: EntryChoice | None = None
+    entry_id: int | None = None
+    base: LogBody | None = None
 
 
 class ReasonBody(BaseModel):
@@ -355,7 +365,15 @@ def create_app(
     def log_film(
         film_id: int, body: FilmLogBody, idempotency_key: str | None = Header(default=None)
     ) -> LogResult:
-        return hub.log_film(film_id, body.log_request(), session_id=body.session_id, key=idempotency_key)
+        base = body.base.log_request() if body.base is not None else None
+        return hub.log_film(
+            film_id, body.log_request(), session_id=body.session_id, key=idempotency_key,
+            entry_choice=body.entry_choice, entry_id=body.entry_id, base=base,
+        )
+
+    @app.get("/api/films/{film_id}/entry")
+    def film_entry(film_id: int) -> MyEntry | None:
+        return hub.film_entry(film_id)
 
     @app.post("/api/sessions/{session_id}/close")
     def close(session_id: int, body: CloseBody) -> Session:
@@ -457,7 +475,10 @@ def create_app(
     @app.post("/api/recommendations/{item_id}/feedback")
     def recommendation_feedback(item_id: int, body: FeedbackBody) -> FeedbackResult:
         req = body.log_request() if body.status == "seen" else None
-        return hub.recommendation_feedback(item_id, body.status, req)
+        base = body.base.log_request() if body.base is not None else None
+        return hub.recommendation_feedback(
+            item_id, body.status, req, entry_choice=body.entry_choice, entry_id=body.entry_id, base=base,
+        )
 
     @app.post("/api/recommendations/{item_id}/reason")
     def recommendation_reason(item_id: int, body: ReasonBody) -> ReasonResult:

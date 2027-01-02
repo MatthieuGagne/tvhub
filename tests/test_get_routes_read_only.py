@@ -41,6 +41,7 @@ ROUTES = {
     "/api/health": "/api/health",
     "/api/films": "/api/films?ref=tmdb:10331",
     "/api/films/{film_id}": "/api/films/{film_id}",
+    "/api/films/{film_id}/entry": "/api/films/{film_id}/entry",
     "/api/films/{film_id}/similar": "/api/films/{film_id}/similar",
     "/api/search": "/api/search?q=night",
     "/api/sessions/current": "/api/sessions/current",
